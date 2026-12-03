@@ -3,15 +3,22 @@
 namespace App\Http\Controllers;
 
 use App\Enums\UserRole;
+use App\Models\AuthToken;
+use App\Models\MailMessage;
 use App\Models\Partner;
+use App\Models\TelegramLoginCode;
 use App\Models\User;
+use App\Services\AuditLogger;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 
 final class AuthController extends Controller
 {
+    private const TOKEN_TTL_HOURS = 24;
+
     public function register(Request $request): JsonResponse
     {
         $data = $request->validate([
@@ -22,26 +29,28 @@ final class AuthController extends Controller
         ]);
 
         $partner = Partner::firstOrCreate(
-            ['email' => $data['email']],
+            ['email' => strtolower($data['email'])],
             [
                 'name' => $data['name'],
                 'country_code' => strtoupper($data['country_code'] ?? 'US'),
             ]
         );
 
-        $token = Str::random(60);
         $user = User::create([
             'name' => $data['name'],
-            'email' => $data['email'],
+            'email' => strtolower($data['email']),
             'password' => $data['password'],
             'role' => UserRole::Customer,
             'partner_id' => $partner->id,
-            'api_token' => hash('sha256', $token),
         ]);
 
+        $issued = $this->issueToken($user, 'web-register');
+        AuditLogger::record('auth.register', 'user', (string) $user->id, ['email' => $user->email], $user, $request);
+
         return response()->json([
-            'user' => $user->load('partner'),
-            'token' => $token,
+            'user' => $this->serializeUser($user),
+            'token' => $issued['plain'],
+            'expires_at' => $issued['expires_at']->toIso8601String(),
         ], 201);
     }
 
@@ -52,33 +61,335 @@ final class AuthController extends Controller
             'password' => ['required', 'string'],
         ]);
 
-        $user = User::where('email', $data['email'])->first();
+        $user = User::with('partner')->where('email', strtolower($data['email']))->first();
         if (!$user || !Hash::check($data['password'], $user->password)) {
-            return response()->json(['error' => 'Invalid credentials'], 401);
+            AuditLogger::record('auth.login_failed', 'user', null, ['email' => strtolower($data['email'])], null, $request);
+            return response()->json(['error' => 'invalid_credentials', 'message' => 'Invalid email or password.'], 401);
         }
 
-        $token = Str::random(60);
-        $user->api_token = hash('sha256', $token);
-        $user->save();
+        $issued = $this->issueToken($user, 'web-login');
+        AuditLogger::record('auth.login', 'user', (string) $user->id, ['role' => $user->role->value], $user, $request);
 
         return response()->json([
-            'user' => $user->load('partner'),
-            'token' => $token,
+            'user' => $this->serializeUser($user),
+            'token' => $issued['plain'],
+            'expires_at' => $issued['expires_at']->toIso8601String(),
+        ]);
+    }
+
+    public function logout(Request $request): JsonResponse
+    {
+        /** @var AuthToken|null $token */
+        $token = $request->attributes->get('auth_token');
+        /** @var User|null $user */
+        $user = $request->attributes->get('auth_user');
+
+        if ($token) {
+            $token->revoked_at = now();
+            $token->save();
+        }
+        if ($user) {
+            AuditLogger::record('auth.logout', 'user', (string) $user->id, [], $user, $request);
+        }
+
+        return response()->json(['logged_out' => true]);
+    }
+
+    public function refresh(Request $request): JsonResponse
+    {
+        /** @var AuthToken|null $old */
+        $old = $request->attributes->get('auth_token');
+        /** @var User|null $user */
+        $user = $request->attributes->get('auth_user');
+
+        if (!$user || !$old) {
+            return response()->json(['error' => 'unauthenticated'], 401);
+        }
+
+        $old->revoked_at = now();
+        $old->save();
+
+        $issued = $this->issueToken($user, 'web-refresh');
+
+        return response()->json([
+            'user' => $this->serializeUser($user),
+            'token' => $issued['plain'],
+            'expires_at' => $issued['expires_at']->toIso8601String(),
         ]);
     }
 
     public function me(Request $request): JsonResponse
     {
-        $bearer = $request->bearerToken();
-        if (!$bearer) {
-            return response()->json(['error' => 'Unauthenticated'], 401);
-        }
-
-        $user = User::with('partner')->where('api_token', hash('sha256', $bearer))->first();
+        /** @var User|null $user */
+        $user = $request->attributes->get('auth_user');
         if (!$user) {
-            return response()->json(['error' => 'Invalid token'], 401);
+            return response()->json(['error' => 'unauthenticated'], 401);
         }
 
-        return response()->json(['user' => $user]);
+        return response()->json(['user' => $this->serializeUser($user)]);
+    }
+
+    public function forgotPassword(Request $request): JsonResponse
+    {
+        $data = $request->validate(['email' => ['required', 'email']]);
+        $email = strtolower($data['email']);
+        $user = User::where('email', $email)->first();
+
+        $resetToken = null;
+        if ($user) {
+            $resetToken = Str::random(40);
+            DB::table('password_reset_tokens')->updateOrInsert(
+                ['email' => $email],
+                ['token' => hash('sha256', $resetToken), 'created_at' => now()]
+            );
+
+            MailMessage::create([
+                'model' => 'res.users',
+                'res_id' => $user->id,
+                'channel' => 'email',
+                'recipient' => $email,
+                'subject' => 'Stockly Password Reset Request',
+                'body' => "Reset token (valid 30 minutes): {$resetToken}",
+                'status' => 'sent',
+            ]);
+
+            AuditLogger::record('auth.password_reset_requested', 'user', (string) $user->id, [], $user, $request);
+        }
+
+        $resp = ['message' => 'If that email exists, a password reset link has been queued.'];
+        if (app()->environment('local', 'testing') && $resetToken !== null) {
+            $resp['dev_reset_token'] = $resetToken;
+        }
+
+        return response()->json($resp);
+    }
+
+    public function resetPassword(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'email' => ['required', 'email'],
+            'token' => ['required', 'string'],
+            'password' => ['required', 'string', 'min:8'],
+        ]);
+
+        $email = strtolower($data['email']);
+        $record = DB::table('password_reset_tokens')->where('email', $email)->first();
+
+        if (
+            !$record ||
+            !hash_equals($record->token, hash('sha256', $data['token'])) ||
+            now()->subMinutes(30)->gt($record->created_at)
+        ) {
+            return response()->json(['error' => 'invalid_reset_token', 'message' => 'Reset token is invalid or expired.'], 422);
+        }
+
+        $user = User::where('email', $email)->first();
+        if (!$user) {
+            return response()->json(['error' => 'not_found'], 404);
+        }
+
+        $user->password = $data['password'];
+        $user->save();
+
+        // Revoke all existing sessions on password reset
+        AuthToken::where('user_id', $user->id)->whereNull('revoked_at')->update(['revoked_at' => now()]);
+        DB::table('password_reset_tokens')->where('email', $email)->delete();
+
+        AuditLogger::record('auth.password_reset_completed', 'user', (string) $user->id, [], $user, $request);
+
+        return response()->json(['reset' => true]);
+    }
+
+    /**
+     * Official Telegram Login Widget verification (HMAC-SHA256).
+     */
+    public function telegramWidgetLogin(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'id' => ['required'],
+            'first_name' => ['required', 'string', 'max:120'],
+            'last_name' => ['nullable', 'string', 'max:120'],
+            'username' => ['nullable', 'string', 'max:64'],
+            'photo_url' => ['nullable', 'string', 'max:512'],
+            'auth_date' => ['required', 'integer'],
+            'hash' => ['required', 'string', 'size:64'],
+        ]);
+
+        $botToken = trim((string) config('services.telegram.token', ''));
+        if ($botToken === '') {
+            return response()->json([
+                'error' => 'telegram_not_configured',
+                'message' => 'Telegram Bot Token is not configured on the server. Use Telegram Bot /login code instead.',
+            ], 503);
+        }
+
+        if (abs(time() - (int) $data['auth_date']) > 300) {
+            return response()->json(['error' => 'telegram_auth_expired', 'message' => 'Telegram auth payload expired.'], 401);
+        }
+
+        $checkFields = [];
+        foreach (['auth_date', 'first_name', 'id', 'last_name', 'photo_url', 'username'] as $field) {
+            if (isset($data[$field]) && $data[$field] !== '' && $data[$field] !== null) {
+                $checkFields[] = "{$field}={$data[$field]}";
+            }
+        }
+        sort($checkFields, SORT_STRING);
+        $dataCheckString = implode("\n", $checkFields);
+
+        $secretKey = hash('sha256', $botToken, true);
+        $expectedHash = hash_hmac('sha256', $dataCheckString, $secretKey);
+
+        if (!hash_equals($expectedHash, strtolower($data['hash']))) {
+            return response()->json(['error' => 'invalid_telegram_signature', 'message' => 'Telegram signature mismatch.'], 401);
+        }
+
+        $fullName = trim($data['first_name'] . ' ' . ($data['last_name'] ?? ''));
+        $user = $this->findOrCreateTelegramUser((string) $data['id'], $data['username'] ?? null, $fullName);
+        $issued = $this->issueToken($user, 'telegram-widget');
+
+        AuditLogger::record('auth.telegram_widget_login', 'user', (string) $user->id, [
+            'telegram_chat_id' => (string) $data['id'],
+        ], $user, $request);
+
+        return response()->json([
+            'user' => $this->serializeUser($user),
+            'token' => $issued['plain'],
+            'expires_at' => $issued['expires_at']->toIso8601String(),
+        ]);
+    }
+
+    /**
+     * Issued internally by Telegram Bot `/login` command (requires X-Internal-Secret).
+     */
+    public function issueTelegramCode(Request $request): JsonResponse
+    {
+        $configuredSecret = trim((string) config('services.internal_secret', ''));
+        $providedSecret = trim((string) $request->header('X-Internal-Secret', ''));
+        if ($configuredSecret !== '' && !hash_equals($configuredSecret, $providedSecret)) {
+            return response()->json(['error' => 'unauthorized'], 401);
+        }
+
+        $data = $request->validate([
+            'telegram_chat_id' => ['required', 'string', 'max:64'],
+            'telegram_username' => ['nullable', 'string', 'max:64'],
+            'telegram_name' => ['nullable', 'string', 'max:120'],
+        ]);
+
+        $plainCode = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+        $expiresAt = now()->addMinutes(5);
+
+        TelegramLoginCode::create([
+            'code_hash' => hash('sha256', $plainCode),
+            'telegram_chat_id' => $data['telegram_chat_id'],
+            'telegram_username' => $data['telegram_username'] ?? null,
+            'telegram_name' => $data['telegram_name'] ?? null,
+            'expires_at' => $expiresAt,
+        ]);
+
+        return response()->json([
+            'code' => $plainCode,
+            'expires_at' => $expiresAt->toIso8601String(),
+        ], 201);
+    }
+
+    /**
+     * Public endpoint verifying the 6-digit Telegram `/login` code and returning a session token.
+     */
+    public function verifyTelegramCode(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'code' => ['required', 'string', 'size:6'],
+        ]);
+
+        $record = TelegramLoginCode::where('code_hash', hash('sha256', trim($data['code'])))->first();
+        if (!$record || !$record->isValid()) {
+            return response()->json(['error' => 'invalid_code', 'message' => 'Login code is invalid or expired.'], 401);
+        }
+
+        $record->used_at = now();
+        $record->save();
+
+        $user = $this->findOrCreateTelegramUser(
+            $record->telegram_chat_id,
+            $record->telegram_username,
+            $record->telegram_name ?: 'Telegram User'
+        );
+        $issued = $this->issueToken($user, 'telegram-code');
+
+        AuditLogger::record('auth.telegram_code_login', 'user', (string) $user->id, [
+            'telegram_chat_id' => $record->telegram_chat_id,
+        ], $user, $request);
+
+        return response()->json([
+            'user' => $this->serializeUser($user),
+            'token' => $issued['plain'],
+            'expires_at' => $issued['expires_at']->toIso8601String(),
+        ]);
+    }
+
+    private function findOrCreateTelegramUser(string $chatId, ?string $username, string $displayName): User
+    {
+        $adminIds = config('services.telegram.admin_chat_ids', []);
+        $role = in_array($chatId, $adminIds, true) ? UserRole::Admin : UserRole::Customer;
+
+        $partner = Partner::where('telegram_chat_id', $chatId)->first();
+        if (!$partner) {
+            $partner = Partner::create([
+                'name' => $displayName,
+                'email' => "tg_{$chatId}@telegram.stockly.local",
+                'country_code' => 'US',
+                'telegram_chat_id' => $chatId,
+                'telegram_username' => $username,
+            ]);
+        } elseif ($username && !$partner->telegram_username) {
+            $partner->telegram_username = $username;
+            $partner->save();
+        }
+
+        $user = User::where('partner_id', $partner->id)->first();
+        if (!$user) {
+            $email = $partner->email ?: "tg_{$chatId}@telegram.stockly.local";
+            $user = User::firstOrCreate(
+                ['email' => $email],
+                [
+                    'name' => $partner->name,
+                    'password' => Str::random(32),
+                    'role' => $role,
+                    'partner_id' => $partner->id,
+                ]
+            );
+        } elseif ($role === UserRole::Admin && $user->role !== UserRole::Admin) {
+            $user->role = UserRole::Admin;
+            $user->save();
+        }
+
+        return $user->load('partner');
+    }
+
+    private function issueToken(User $user, string $name): array
+    {
+        $plain = 'stk_' . Str::random(56);
+        $expiresAt = now()->addHours(self::TOKEN_TTL_HOURS);
+
+        AuthToken::create([
+            'user_id' => $user->id,
+            'name' => $name,
+            'token_hash' => hash('sha256', $plain),
+            'expires_at' => $expiresAt,
+        ]);
+
+        return ['plain' => $plain, 'expires_at' => $expiresAt];
+    }
+
+    private function serializeUser(User $user): array
+    {
+        return [
+            'id' => $user->id,
+            'name' => $user->name,
+            'email' => $user->email,
+            'role' => $user->role->value,
+            'partner_id' => $user->partner_id,
+            'partner' => $user->partner,
+        ];
     }
 }

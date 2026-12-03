@@ -9,8 +9,8 @@ import (
 	"stockly/inventory-go/internal/domain"
 )
 
-// EvaluatePrice ports Odoo 20 product.pricelist._resolve_applicable_rule_and_price
-// and product.pricelist.item._compute_price().
+// EvaluatePrice resolves the highest-precedence applicable pricelist rule
+// and computes the final unit price with rounding and margin bounds.
 func EvaluatePrice(product domain.Product, pricelist domain.Pricelist, qty float64, now time.Time) domain.PriceEvaluation {
 	if qty <= 0 {
 		qty = 1
@@ -20,8 +20,7 @@ func EvaluatePrice(product domain.Product, pricelist domain.Pricelist, qty float
 		baseListPrice = product.Price
 	}
 
-	// Copy and sort rules by Odoo 20 _order:
-	// "applied_on, min_quantity desc, categ_id desc, id desc"
+	// Sort rules by specificity: applied_on ASC, min_quantity DESC, category_id DESC, id DESC
 	items := make([]domain.PricelistItem, len(pricelist.Items))
 	copy(items, pricelist.Items)
 	sort.SliceStable(items, func(i, j int) bool {
@@ -121,7 +120,7 @@ func computeRulePrice(rule domain.PricelistItem, basePrice float64) float64 {
 
 	discount := rule.PriceDiscount
 	if rule.ComputePrice == domain.ComputeMarkup {
-		// In Odoo 20, markup stores negative discount.
+		// Markup mode applies a negative discount percentage.
 		discount = -math.Abs(rule.PriceDiscount)
 	}
 

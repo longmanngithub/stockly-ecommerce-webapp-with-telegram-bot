@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowDownRight, ArrowUpRight, Download, RefreshCw } from "lucide-react";
+import { ArrowUpRight, Download, RefreshCw } from "lucide-react";
 import { AppShell } from "@/components/shell/AppShell";
 import {
   CategoryRadialChart,
@@ -12,439 +12,458 @@ import {
   MonthlyOrdersChart,
   SegmentedMeter,
 } from "@/components/charts/Charts";
+import { ProductThumb } from "@/components/ui/ProductThumb";
+import { SlideDrawer } from "@/components/ui/SlideDrawer";
+import { StatusBadge } from "@/components/ui/StatusBadge";
 import {
-  apiFetch,
+  api,
+  parseApiError,
   type CategoryShare,
   type CountryShare,
   type MonthlyOrderPoint,
   type Product,
-  type ProductSaleRow,
   type SummaryReport,
 } from "@/lib/api";
 
-type PeriodFilter = "all" | "weekly" | "monthly";
-
-export default function OverviewPage() {
-  const [search, setSearch] = useState("");
-  const [catPeriod, setCatPeriod] = useState<PeriodFilter>("monthly");
-  const [countryPeriod, setCountryPeriod] = useState<PeriodFilter>("all");
-  const [sortBy, setSortBy] = useState<"items_sold" | "stock" | "new_price">("items_sold");
-  const [loading, setLoading] = useState(true);
-  const [syncStatus, setSyncStatus] = useState<string | null>(null);
-
-  const [products, setProducts] = useState<Product[]>([]);
+export default function DashboardPage() {
+  const [period, setPeriod] = useState<"all" | "weekly" | "monthly">("all");
   const [summary, setSummary] = useState<SummaryReport | null>(null);
   const [monthly, setMonthly] = useState<MonthlyOrderPoint[]>([]);
   const [categories, setCategories] = useState<CategoryShare[]>([]);
   const [countries, setCountries] = useState<CountryShare[]>([]);
-  const [productSales, setProductSales] = useState<ProductSaleRow[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [selectedSku, setSelectedSku] = useState<Product | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [syncing, setSyncing] = useState(false);
+  const [error, setError] = useState("");
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (selectedPeriod: "all" | "weekly" | "monthly") => {
     setLoading(true);
+    setError("");
     try {
-      const [prodRes, sumRes, monRes, catRes, ctryRes, psRes] = await Promise.allSettled([
-        apiFetch<{ data: Product[] }>("/api/proxy/inventory/api/v1/products"),
-        apiFetch<SummaryReport>("/api/proxy/reports/api/reports/summary?period=monthly"),
-        apiFetch<{ data: MonthlyOrderPoint[] }>("/api/proxy/reports/api/reports/monthly-orders"),
-        apiFetch<{ data: CategoryShare[] }>(`/api/proxy/reports/api/reports/top-categories?period=${catPeriod}`),
-        apiFetch<{ data: CountryShare[] }>(`/api/proxy/reports/api/reports/sales-by-country?period=${countryPeriod}`),
-        apiFetch<{ data: ProductSaleRow[] }>("/api/proxy/reports/api/reports/product-sales"),
+      const [sumRes, monRes, catRes, ctryRes, prodRes] = await Promise.all([
+        api.summary(selectedPeriod),
+        api.monthlyOrders(),
+        api.topCategories(selectedPeriod),
+        api.salesByCountry(selectedPeriod),
+        api.listProducts({ per_page: 25, sort: "stock" }),
       ]);
-
-      if (prodRes.status === "fulfilled") setProducts(prodRes.value.data || []);
-      if (sumRes.status === "fulfilled") setSummary(sumRes.value);
-      if (monRes.status === "fulfilled") setMonthly(monRes.value.data || []);
-      if (catRes.status === "fulfilled") setCategories(catRes.value.data || []);
-      if (ctryRes.status === "fulfilled") setCountries(ctryRes.value.data || []);
-      if (psRes.status === "fulfilled") setProductSales(psRes.value.data || []);
+      setSummary(sumRes);
+      setMonthly(monRes.data);
+      setCategories(catRes.data);
+      setCountries(ctryRes.data);
+      setProducts(prodRes.data);
+    } catch (err) {
+      setError(parseApiError(err, "Failed to load dashboard telemetry"));
     } finally {
       setLoading(false);
     }
-  }, [catPeriod, countryPeriod]);
+  }, []);
 
   useEffect(() => {
-    void loadData();
-  }, [loadData]);
+    loadData(period);
+  }, [period, loadData]);
 
-  const handleSyncReports = async () => {
-    setSyncStatus("[SYNCING...]");
+  async function handleSync() {
+    setSyncing(true);
+    setError("");
     try {
-      const res = await apiFetch<{ synced_orders: number }>("/api/proxy/reports/api/reports/sync", {
-        method: "POST",
-      });
-      setSyncStatus(`[SYNCED ${res.synced_orders} ORDERS]`);
-      await loadData();
+      await api.syncReports();
+      await loadData(period);
     } catch (err) {
-      setSyncStatus(`[ERROR: ${err instanceof Error ? err.message : "sync failed"}]`);
+      setError(parseApiError(err, "Sync failed"));
+    } finally {
+      setSyncing(false);
     }
-  };
+  }
 
-  const lowStockCount = useMemo(
-    () => products.filter((p) => p.is_low_stock).length,
-    [products]
-  );
-
-  const mergedRows = useMemo(() => {
-    const salesBySku = new Map(productSales.map((r) => [r.sku.toUpperCase(), r]));
-    const q = search.trim().toLowerCase();
-
-    const rows = products.map((p) => {
-      const sale = salesBySku.get(p.sku.toUpperCase());
-      return {
-        sku: p.sku,
-        name: p.name,
-        category: p.category_name,
-        stock: p.free_qty,
-        minQty: p.min_qty,
-        isLow: p.is_low_stock,
-        oldPrice: p.old_price || p.list_price,
-        salePct: p.sale_discount_pct,
-        newPrice: p.list_price,
-        itemsSold: sale?.items_sold ?? 0,
-      };
-    });
-
-    const filtered = q
-      ? rows.filter((r) => r.sku.toLowerCase().includes(q) || r.name.toLowerCase().includes(q))
-      : rows;
-
-    return filtered.sort((a, b) => {
-      if (sortBy === "stock") return b.stock - a.stock;
-      if (sortBy === "new_price") return b.newPrice - a.newPrice;
-      return b.itemsSold - a.itemsSold;
-    });
-  }, [products, productSales, search, sortBy]);
-
-  const ordersDelta = summary?.orders_delta_pct ?? 0;
-  const custDelta = summary?.customers_delta_pct ?? 0;
-  const revDelta = summary?.revenue_delta_pct ?? 0;
+  const lowStockCount = products.filter((p) => p.is_low_stock).length;
 
   return (
     <AppShell
       title="Retail Inventory"
-      subtitle="ODOO 20 PORT // GO INVENTORY · LARAVEL ORDERS · DJANGO REPORTS"
+      subtitle="Unified stock, reservation, fulfillment, and revenue telemetry"
       lowStockCount={lowStockCount}
-      searchQuery={search}
-      onSearchChange={setSearch}
     >
-      {/* Top Action Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
-        <div className="flex items-center gap-3">
-          <span className="label-tech">
-            {loading ? "[LOADING TELEMETRY...]" : `SYNC: ${summary?.last_sync?.finished_at ? new Date(summary.last_sync.finished_at).toLocaleTimeString() : "READY"}`}
-          </span>
-          {syncStatus && (
-            <span className="font-mono-tech text-[11px] text-[var(--text-primary)]">
-              {syncStatus}
-            </span>
-          )}
-        </div>
-        <div className="flex items-center gap-2">
-          <button type="button" onClick={handleSyncReports} className="nd-btn-secondary !min-h-[38px] !px-4">
-            <RefreshCw className="w-3.5 h-3.5" strokeWidth={1.5} />
-            Sync Reports
-          </button>
-          <Link href="/orders" className="nd-btn-primary !min-h-[38px] !px-4">
-            New Order
-          </Link>
-        </div>
-      </div>
+      <div className="space-y-5">
+        {error && (
+          <div className="nd-card p-3.5 border-[var(--accent)] text-xs font-mono text-[var(--accent)]">
+            {error}
+          </div>
+        )}
 
-      {/* Main Bento Grid: 12-col layout matching reference screenshot */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
-        {/* Left 9 columns */}
-        <div className="xl:col-span-9 space-y-5">
-          {/* 3 KPI Hero Cards */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {/* KPI 1: Total Orders (Monochrome Inverted Hero) */}
-            <section className="nd-card-invert p-5 flex flex-col justify-between gap-4">
-              <div>
-                <div className="flex items-center justify-between">
-                  <span className="font-mono-tech text-[11px] tracking-[0.08em] uppercase opacity-75">
-                    Total Orders (30D)
-                  </span>
-                  <span
-                    className={`font-mono-tech text-[11px] inline-flex items-center gap-0.5 ${
-                      ordersDelta >= 0 ? "text-[var(--success)]" : "text-[var(--accent)]"
-                    }`}
-                  >
-                    {ordersDelta >= 0 ? (
-                      <ArrowUpRight className="w-3.5 h-3.5" strokeWidth={1.5} />
-                    ) : (
-                      <ArrowDownRight className="w-3.5 h-3.5" strokeWidth={1.5} />
-                    )}
-                    {Math.abs(ordersDelta)}%
-                  </span>
-                </div>
-                <div className="mt-2 font-doto text-[44px] leading-none tracking-[-0.03em]">
-                  {summary?.total_orders ?? 0}
-                </div>
-                <p className="mt-1 font-mono-tech text-[11px] opacity-65">
-                  {summary?.prev_orders ?? 0} prior period · {summary?.cancelled_orders ?? 0} cancelled
-                </p>
-              </div>
-              <HeroSparkline points={summary?.sparkline ?? []} inverted />
-            </section>
-
-            {/* KPI 2: Total Customers (AA-Compliant Monochrome + Segmented Bar) */}
-            <section className="nd-card p-5 flex flex-col justify-between gap-4">
-              <div>
-                <div className="flex items-center justify-between">
-                  <span className="label-tech">Total Customers</span>
-                  <span
-                    className={`font-mono-tech text-[11px] inline-flex items-center gap-0.5 ${
-                      custDelta >= 0 ? "text-[var(--success)]" : "text-[var(--accent)]"
-                    }`}
-                  >
-                    <ArrowUpRight className="w-3.5 h-3.5" strokeWidth={1.5} />
-                    {Math.abs(custDelta)}%
-                  </span>
-                </div>
-                <div className="mt-2 font-doto text-[44px] leading-none tracking-[-0.03em] text-[var(--text-display)]">
-                  {summary?.total_customers ?? 0}
-                </div>
-                <p className="mt-1 font-mono-tech text-[11px] text-[var(--text-secondary)]">
-                  {summary?.prev_customers ?? 0} active prior period
-                </p>
-              </div>
-
-              <div className="space-y-2">
-                <SegmentedMeter
-                  value={summary?.source_split.web_pct ?? 75}
-                  max={100}
-                  segments={18}
-                  heightClass="h-4"
-                  label="Web vs Telegram order split"
-                />
-                <div className="flex items-center justify-between font-mono-tech text-[11px] text-[var(--text-secondary)]">
-                  <span>WEB {summary?.source_split.web_pct ?? 0}%</span>
-                  <span>TELEGRAM {summary?.source_split.telegram_pct ?? 0}%</span>
-                </div>
-              </div>
-            </section>
-
-            {/* KPI 3: Total Revenue (Dot-Matrix 7-Day Heatmap) */}
-            <section className="nd-card p-5 flex flex-col justify-between gap-4">
-              <div>
-                <div className="flex items-center justify-between">
-                  <span className="label-tech">Total Revenue</span>
-                  <span
-                    className={`font-mono-tech text-[11px] inline-flex items-center gap-0.5 ${
-                      revDelta >= 0 ? "text-[var(--success)]" : "text-[var(--accent)]"
-                    }`}
-                  >
-                    <ArrowUpRight className="w-3.5 h-3.5" strokeWidth={1.5} />
-                    {Math.abs(revDelta)}%
-                  </span>
-                </div>
-                <div className="mt-2 font-doto text-[40px] leading-none tracking-[-0.03em] text-[var(--text-display)]">
-                  ${Math.round(summary?.total_revenue ?? 0).toLocaleString()}
-                </div>
-                <p className="mt-1 font-mono-tech text-[11px] text-[var(--text-secondary)]">
-                  ${Math.round(summary?.prev_revenue ?? 0).toLocaleString()} prior period
-                </p>
-              </div>
-              <DotMatrixHeatmap days={summary?.heatmap_7d ?? []} />
-            </section>
+        {/* Top Controls */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-1 p-1 rounded-full border border-[var(--border-visible)] bg-[var(--surface)]">
+            {(["all", "weekly", "monthly"] as const).map((tab) => (
+              <button
+                key={tab}
+                type="button"
+                onClick={() => setPeriod(tab)}
+                className={`h-9 px-4 rounded-full text-xs font-mono uppercase tracking-[0.06em] transition-colors ${
+                  period === tab
+                    ? "bg-[var(--surface-invert)] text-[var(--text-on-invert)]"
+                    : "text-[var(--text-secondary)] hover:text-[var(--text-display)]"
+                }`}
+              >
+                {tab === "all" ? "All Time" : tab}
+              </button>
+            ))}
           </div>
 
-          {/* Monthly Orders Bar Chart */}
-          <section className="nd-card p-5">
-            <div className="flex flex-wrap items-center justify-between gap-3 mb-2">
-              <div>
-                <h2 className="text-base font-medium text-[var(--text-display)]">
-                  Total Orders
-                </h2>
-                <p className="label-tech mt-0.5">MONTHLY CONFIRMED VS CANCELLED</p>
-              </div>
-              <div className="flex items-center gap-4 font-mono-tech text-[11px] text-[var(--text-secondary)]">
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 bg-[var(--text-display)] inline-block" aria-hidden="true" />
-                  CONFIRMED
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 hatch-fill border border-[var(--border-visible)] inline-block" aria-hidden="true" />
-                  CANCELLED
-                </span>
-              </div>
-            </div>
-            <MonthlyOrdersChart data={monthly} />
-          </section>
-
-          {/* Product Sales Table */}
-          <section className="nd-card p-5">
-            <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-              <div>
-                <h2 className="text-base font-medium text-[var(--text-display)]">
-                  Product Sales & Live Stock
-                </h2>
-                <p className="label-tech mt-0.5">
-                  GO INVENTORY QUANTS × DJANGO SALES ANALYSIS
-                </p>
-              </div>
-              <div className="inline-flex items-center gap-1 rounded-full border border-[var(--border-visible)] p-0.5">
-                {(
-                  [
-                    ["items_sold", "SOLD"],
-                    ["stock", "STOCK"],
-                    ["new_price", "PRICE"],
-                  ] as const
-                ).map(([key, label]) => (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() => setSortBy(key)}
-                    className={`h-7 px-3 rounded-full font-mono-tech text-[10px] tracking-[0.08em] ${
-                      sortBy === key
-                        ? "bg-[var(--text-display)] text-[var(--black)]"
-                        : "text-[var(--text-secondary)]"
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-left">
-                <thead>
-                  <tr className="border-b border-[var(--border-visible)]">
-                    <th className="py-2.5 pr-4 label-tech font-normal">Item</th>
-                    <th className="py-2.5 px-3 label-tech font-normal text-right">Stock</th>
-                    <th className="py-2.5 px-3 label-tech font-normal text-right">Old Price</th>
-                    <th className="py-2.5 px-3 label-tech font-normal text-right">Sale</th>
-                    <th className="py-2.5 px-3 label-tech font-normal text-right">New Price</th>
-                    <th className="py-2.5 pl-3 label-tech font-normal text-right">Items Sold</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {mergedRows.map((row) => (
-                    <tr
-                      key={row.sku}
-                      className="border-b border-[var(--border)] last:border-b-0 hover:bg-[var(--surface-raised)] transition-colors"
-                    >
-                      <td className="py-3 pr-4">
-                        <div className="flex items-center gap-2.5">
-                          <span
-                            className={`w-2 h-2 rounded-full shrink-0 ${
-                              row.isLow ? "bg-[var(--accent)]" : "bg-[var(--border-visible)]"
-                            }`}
-                            title={row.isLow ? "Low stock alert" : "Stock healthy"}
-                          />
-                          <div>
-                            <div className="text-sm font-medium text-[var(--text-display)]">
-                              {row.name}
-                            </div>
-                            <div className="font-mono-tech text-[11px] text-[var(--text-secondary)]">
-                              {row.sku} · {row.category}
-                            </div>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono-tech text-sm">
-                        <span className={row.isLow ? "text-[var(--accent)] font-bold" : "text-[var(--text-primary)]"}>
-                          {row.stock}
-                        </span>
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono-tech text-sm text-[var(--text-secondary)]">
-                        ${row.oldPrice.toFixed(2)}
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono-tech text-sm text-[var(--success)]">
-                        {row.salePct > 0 ? `${row.salePct}%` : "—"}
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono-tech text-sm text-[var(--text-display)]">
-                        ${row.newPrice.toFixed(2)}
-                      </td>
-                      <td className="py-3 pl-3 text-right font-mono-tech text-sm text-[var(--text-display)]">
-                        {row.itemsSold}
-                      </td>
-                    </tr>
-                  ))}
-                  {mergedRows.length === 0 && (
-                    <tr>
-                      <td colSpan={6} className="py-10 text-center font-mono-tech text-xs text-[var(--text-disabled)]">
-                        [NO MATCHING PRODUCTS]
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </section>
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={handleSync}
+              disabled={syncing}
+              className="nd-btn-secondary h-10 px-4 gap-2"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${syncing ? "animate-spin" : ""}`} />
+              <span>{syncing ? "Syncing..." : "Sync Orders"}</span>
+            </button>
+            <a href={api.exportCsvUrl()} className="nd-btn-primary h-10 px-4 gap-2">
+              <Download className="w-3.5 h-3.5" />
+              <span>Export CSV</span>
+            </a>
+          </div>
         </div>
 
-        {/* Right 3 columns */}
-        <div className="xl:col-span-3 space-y-5">
-          {/* Top Categories */}
-          <section className="nd-card p-5 flex flex-col justify-between gap-5">
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-medium text-[var(--text-display)]">
-                Top Categories
-              </h2>
-              <Link href="/catalog" className="label-tech hover:text-[var(--text-display)]">
-                VIEW ↗
+        {/* 3 Hero Telemetry Cards */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="rounded-[16px] p-5 bg-[var(--surface-invert)] text-[var(--text-on-invert)] border border-[var(--border-visible)] space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="text-[11px] font-mono uppercase tracking-[0.08em] opacity-70">
+                  Total Revenue
+                </div>
+                <div className="text-3xl font-bold tracking-[-0.03em] tabular-nums mt-1">
+                  ${(summary?.total_revenue ?? 0).toLocaleString("en-US", {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2,
+                  })}
+                </div>
+              </div>
+              <span className="px-2.5 py-1 rounded-full bg-white/15 text-[11px] font-mono tabular-nums whitespace-nowrap">
+                {(summary?.orders_delta_pct ?? 0) >= 0 ? "+" : ""}
+                {summary?.orders_delta_pct ?? 0}% MoM
+              </span>
+            </div>
+            <HeroSparkline points={summary?.sparkline || []} inverted />
+          </div>
+
+          <div className="rounded-[16px] p-5 bg-[var(--accent)] text-white border border-[var(--accent)] space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="text-[11px] font-mono uppercase tracking-[0.08em] text-white/80">
+                  Confirmed Orders
+                </div>
+                <div className="text-3xl font-bold tracking-[-0.03em] tabular-nums mt-1">
+                  {summary?.total_orders ?? 0}
+                </div>
+              </div>
+              <span className="px-2.5 py-1 rounded-full bg-black/20 text-[11px] font-mono tabular-nums whitespace-nowrap">
+                {summary?.total_customers ?? 0} Customers
+              </span>
+            </div>
+            <SegmentedMeter
+              value={summary?.total_orders ?? 0}
+              max={Math.max((summary?.total_orders ?? 1) + 10, 50)}
+              segments={20}
+              tone="invert"
+              heightClass="h-3"
+              label="Confirmed order volume"
+            />
+            <div className="flex items-center justify-between text-[11px] font-mono text-white/85">
+              <span>Fulfillment Velocity</span>
+              <span className="tabular-nums">{summary?.total_customers ?? 0} accounts active</span>
+            </div>
+          </div>
+
+          <div className="nd-card p-5 space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="text-[11px] font-mono uppercase tracking-[0.08em] text-[var(--text-secondary)]">
+                  Weekly Order Cadence
+                </div>
+                <div className="text-3xl font-bold tracking-[-0.03em] text-[var(--text-display)] tabular-nums mt-1">
+                  {summary?.heatmap_7d.reduce((s, d) => s + d.orders, 0) ?? 0}
+                </div>
+              </div>
+              <Link
+                href="/reports"
+                className="text-[11px] font-mono uppercase tracking-[0.06em] text-[var(--text-secondary)] hover:text-[var(--text-display)] inline-flex items-center gap-1"
+              >
+                Reports <ArrowUpRight className="w-3.5 h-3.5" />
               </Link>
             </div>
-            <CategoryRadialChart data={categories} />
-            <div className="grid grid-cols-3 gap-1 p-1 rounded-full border border-[var(--border-visible)]">
-              {(["all", "weekly", "monthly"] as PeriodFilter[]).map((p) => (
-                <button
-                  key={p}
-                  type="button"
-                  onClick={() => setCatPeriod(p)}
-                  className={`h-8 rounded-full font-mono-tech text-[10px] tracking-[0.06em] uppercase ${
-                    catPeriod === p
-                      ? "bg-[var(--text-display)] text-[var(--black)]"
-                      : "text-[var(--text-secondary)]"
-                  }`}
-                >
-                  {p === "all" ? "All Time" : p}
-                </button>
-              ))}
-            </div>
-          </section>
+            <DotMatrixHeatmap days={summary?.heatmap_7d || []} />
+          </div>
+        </div>
 
-          {/* Sales by Country */}
-          <section className="nd-card p-5 flex flex-col justify-between gap-4">
-            <div className="flex items-center justify-between">
+        {/* Asymmetric 12-Col Analytics & Product Table */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          <div className="lg:col-span-8 space-y-5">
+            <div className="nd-card p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-medium text-[var(--text-display)]">
+                    Monthly Order Throughput
+                  </h2>
+                  <p className="text-xs font-mono text-[var(--text-secondary)]">
+                    Confirmed orders vs cancelled returns by month
+                  </p>
+                </div>
+                <div className="flex items-center gap-4 text-[11px] font-mono text-[var(--text-secondary)]">
+                  <span className="flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 bg-[var(--text-display)]" /> Confirmed
+                  </span>
+                  <span className="flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 hatch-fill border border-[var(--border-visible)]" /> Cancelled
+                  </span>
+                </div>
+              </div>
+              <MonthlyOrdersChart data={monthly} />
+            </div>
+
+            <div className="nd-card p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-medium text-[var(--text-display)]">
+                    Product Availability & Pricing
+                  </h2>
+                  <p className="text-xs font-mono text-[var(--text-secondary)]">
+                    Click any item to inspect live reservation and reorder thresholds
+                  </p>
+                </div>
+                <Link
+                  href="/catalog"
+                  className="text-xs font-mono uppercase tracking-[0.06em] text-[var(--text-secondary)] hover:text-[var(--text-display)] inline-flex items-center gap-1"
+                >
+                  Open Catalog <ArrowUpRight className="w-3.5 h-3.5" />
+                </Link>
+              </div>
+
+              {loading && products.length === 0 ? (
+                <div className="py-10 text-center text-xs font-mono text-[var(--text-secondary)]">
+                  Loading catalog metrics...
+                </div>
+              ) : (
+                <>
+                  {/* Mobile Stacked Cards */}
+                  <div className="md:hidden space-y-2.5">
+                    {products.slice(0, 8).map((p) => (
+                      <button
+                        key={p.sku}
+                        type="button"
+                        onClick={() => setSelectedSku(p)}
+                        className="w-full text-left p-3.5 rounded-[12px] border border-[var(--border)] bg-[var(--surface-raised)] space-y-2.5"
+                      >
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <ProductThumb sku={p.sku} categoryName={p.category_name} imageUrl={p.image_url} size="sm" />
+                            <div className="min-w-0">
+                              <div className="text-sm font-medium text-[var(--text-display)] truncate">
+                                {p.name}
+                              </div>
+                              <div className="text-[11px] font-mono text-[var(--text-secondary)]">
+                                {p.sku} · {p.category_name}
+                              </div>
+                            </div>
+                          </div>
+                          {p.is_low_stock ? (
+                            <StatusBadge value="low" label="Low Stock" />
+                          ) : (
+                            <span className="text-xs font-mono font-bold tabular-nums text-[var(--text-display)]">
+                              ${p.price.toFixed(2)}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center justify-between text-xs font-mono text-[var(--text-secondary)]">
+                          <span>Free: {Math.round(p.free_qty)} units</span>
+                          <span>Reserved: {Math.round(p.reserved_qty)}</span>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Desktop Table */}
+                  <div className="hidden md:block overflow-x-auto">
+                    <table className="w-full text-left border-collapse">
+                      <thead>
+                        <tr className="border-b border-[var(--border)] text-[10px] font-mono uppercase tracking-[0.08em] text-[var(--text-secondary)]">
+                          <th className="py-2.5 pr-3">Product</th>
+                          <th className="py-2.5 px-3">Free Stock</th>
+                          <th className="py-2.5 px-3">Reserved</th>
+                          <th className="py-2.5 px-3">Sale Price</th>
+                          <th className="py-2.5 pl-3 text-right">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[var(--border)] text-sm">
+                        {products.slice(0, 8).map((p) => (
+                          <tr
+                            key={p.sku}
+                            onClick={() => setSelectedSku(p)}
+                            className="cursor-pointer hover:bg-[var(--surface-raised)] transition-colors"
+                          >
+                            <td className="py-3 pr-3">
+                              <div className="flex items-center gap-3">
+                                <ProductThumb
+                                  sku={p.sku}
+                                  categoryName={p.category_name}
+                                  imageUrl={p.image_url}
+                                  size="sm"
+                                />
+                                <div className="min-w-0">
+                                  <div className="font-medium text-[var(--text-display)] truncate max-w-[220px]">
+                                    {p.name}
+                                  </div>
+                                  <div className="text-[11px] font-mono text-[var(--text-secondary)]">
+                                    {p.sku} · {p.category_name}
+                                  </div>
+                                </div>
+                              </div>
+                            </td>
+                            <td className="py-3 px-3 font-mono tabular-nums text-[var(--text-display)]">
+                              {Math.round(p.free_qty)}
+                            </td>
+                            <td className="py-3 px-3 font-mono tabular-nums text-[var(--text-secondary)]">
+                              {Math.round(p.reserved_qty)}
+                            </td>
+                            <td className="py-3 px-3 font-mono tabular-nums text-[var(--text-display)]">
+                              ${p.price.toFixed(2)}
+                            </td>
+                            <td className="py-3 pl-3 text-right">
+                              <StatusBadge
+                                value={p.is_low_stock ? "low" : "sale"}
+                                label={p.is_low_stock ? "Low Stock" : "Healthy"}
+                              />
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+
+          <div className="lg:col-span-4 space-y-5">
+            <div className="nd-card p-5 space-y-4">
+              <div className="flex items-center justify-between">
+                <h2 className="text-base font-medium text-[var(--text-display)]">
+                  Top Categories
+                </h2>
+                <Link
+                  href="/reports"
+                  className="text-[11px] font-mono uppercase tracking-[0.06em] text-[var(--text-secondary)] hover:text-[var(--text-display)]"
+                >
+                  Details →
+                </Link>
+              </div>
+              <CategoryRadialChart data={categories} />
+            </div>
+
+            <div className="nd-card p-5 space-y-4">
               <h2 className="text-base font-medium text-[var(--text-display)]">
                 Sales by Country
               </h2>
-              <Link href="/reports" className="label-tech hover:text-[var(--text-display)]">
-                REPORT ↗
-              </Link>
+              <CountryBarsChart data={countries} />
             </div>
-            <CountryBarsChart data={countries} />
-            <div className="grid grid-cols-3 gap-1 p-1 rounded-full border border-[var(--border-visible)]">
-              {(["all", "weekly", "monthly"] as PeriodFilter[]).map((p) => (
-                <button
-                  key={p}
-                  type="button"
-                  onClick={() => setCountryPeriod(p)}
-                  className={`h-8 rounded-full font-mono-tech text-[10px] tracking-[0.06em] uppercase ${
-                    countryPeriod === p
-                      ? "bg-[var(--text-display)] text-[var(--black)]"
-                      : "text-[var(--text-secondary)]"
-                  }`}
-                >
-                  {p === "all" ? "All Time" : p}
-                </button>
-              ))}
-            </div>
-          </section>
 
-          {/* Export Statistics CTA */}
-          <a
-            href="/api/proxy/reports/api/reports/export.csv"
-            download="stockly-sales-report.csv"
-            className="nd-btn-primary w-full justify-center"
-          >
-            <Download className="w-4 h-4" strokeWidth={1.5} />
-            Export Statistics
-          </a>
+            <div className="nd-card p-5 space-y-3 bg-[var(--surface-raised)]">
+              <div className="text-[11px] font-mono uppercase tracking-[0.08em] text-[var(--text-secondary)]">
+                Quick Operations
+              </div>
+              <div className="grid grid-cols-1 gap-2">
+                <Link href="/orders?new=1" className="nd-btn-primary h-11 justify-center">
+                  Create Sales Order
+                </Link>
+                <Link href="/inventory" className="nd-btn-secondary h-11 justify-center">
+                  Inspect Warehouse Quants
+                </Link>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
+
+      {/* Product Quick Inspect SlideDrawer */}
+      <SlideDrawer
+        open={Boolean(selectedSku)}
+        onClose={() => setSelectedSku(null)}
+        title={selectedSku?.name || ""}
+        subtitle={selectedSku ? `${selectedSku.sku} · ${selectedSku.category_name}` : ""}
+        footer={
+          selectedSku && (
+            <div className="grid grid-cols-2 gap-2.5">
+              <Link
+                href={`/inventory?search=${encodeURIComponent(selectedSku.sku)}`}
+                className="nd-btn-secondary h-11 justify-center"
+              >
+                Adjust Stock
+              </Link>
+              <Link
+                href={`/catalog?search=${encodeURIComponent(selectedSku.sku)}`}
+                className="nd-btn-primary h-11 justify-center"
+              >
+                Edit Catalog
+              </Link>
+            </div>
+          )
+        }
+      >
+        {selectedSku && (
+          <div className="space-y-5">
+            <div className="flex items-center gap-4">
+              <ProductThumb
+                sku={selectedSku.sku}
+                categoryName={selectedSku.category_name}
+                imageUrl={selectedSku.image_url}
+                size="lg"
+              />
+              <div>
+                <div className="text-2xl font-bold tabular-nums text-[var(--text-display)]">
+                  ${selectedSku.price.toFixed(2)}
+                </div>
+                <div className="mt-1">
+                  <StatusBadge
+                    value={selectedSku.is_low_stock ? "low" : "sale"}
+                    label={selectedSku.is_low_stock ? "Below Reorder Point" : "Healthy Stock"}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              {[
+                { label: "On Hand", value: Math.round(selectedSku.qty_available) },
+                { label: "Reserved", value: Math.round(selectedSku.reserved_qty) },
+                { label: "Free to Promise", value: Math.round(selectedSku.free_qty) },
+                { label: "Reorder Min", value: Math.round(selectedSku.min_qty) },
+              ].map((stat) => (
+                <div
+                  key={stat.label}
+                  className="p-3.5 rounded-[12px] border border-[var(--border)] bg-[var(--surface-raised)]"
+                >
+                  <div className="text-[10px] font-mono uppercase tracking-[0.08em] text-[var(--text-secondary)]">
+                    {stat.label}
+                  </div>
+                  <div className="text-xl font-bold font-mono tabular-nums text-[var(--text-display)] mt-1">
+                    {stat.value}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {selectedSku.description && (
+              <div className="p-4 rounded-[12px] border border-[var(--border)] bg-[var(--surface-raised)] text-sm text-[var(--text-secondary)]">
+                {selectedSku.description}
+              </div>
+            )}
+          </div>
+        )}
+      </SlideDrawer>
     </AppShell>
   );
 }

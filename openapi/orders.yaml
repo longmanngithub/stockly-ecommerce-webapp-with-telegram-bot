@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: Stockly Orders API (Laravel)
   version: 1.0.0
-  description: Port of Odoo 20 sale, sale_stock, mail, and base modules.
+  description: Enterprise sales order processing, stock orchestration, notifications, and identity service.
 paths:
   /api/health:
     get:
@@ -17,7 +17,7 @@ paths:
         "200":
           description: Orders list
     post:
-      summary: Place an order (supports Lab 2 {sku, quantity} or multi-line Odoo order)
+      summary: Place an order (supports single-SKU or multi-line order payload)
       parameters:
         - name: Idempotency-Key
           in: header

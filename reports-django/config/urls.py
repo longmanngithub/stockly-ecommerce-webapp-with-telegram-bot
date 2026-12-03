@@ -6,6 +6,7 @@ from reports.views import (
     HealthView,
     MonthlyOrdersView,
     ProductSalesView,
+    ReadyView,
     SummaryView,
     SyncOrdersView,
     TopCategoriesView,
@@ -13,6 +14,8 @@ from reports.views import (
 
 urlpatterns = [
     path("api/health", HealthView.as_view(), name="health"),
+    path("api/healthz", HealthView.as_view(), name="healthz"),
+    path("api/readyz", ReadyView.as_view(), name="readyz"),
     path("api/reports/daily-sales", DailySalesView.as_view(), name="daily-sales"),
     path("api/reports/summary", SummaryView.as_view(), name="summary"),
     path("api/reports/monthly-orders", MonthlyOrdersView.as_view(), name="monthly-orders"),

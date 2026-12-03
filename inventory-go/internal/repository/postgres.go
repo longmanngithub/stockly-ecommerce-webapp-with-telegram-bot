@@ -19,9 +19,18 @@ type PostgresRepository struct {
 }
 
 func NewPostgresRepository(ctx context.Context, databaseURL string) (*PostgresRepository, error) {
-	pool, err := pgxpool.New(ctx, databaseURL)
+	cfg, err := pgxpool.ParseConfig(databaseURL)
 	if err != nil {
-		return nil, fmt.Errorf("pgxpool.New: %w", err)
+		return nil, fmt.Errorf("pgxpool.ParseConfig: %w", err)
+	}
+	cfg.MaxConns = 20
+	cfg.MinConns = 2
+	cfg.MaxConnLifetime = 30 * time.Minute
+	cfg.MaxConnIdleTime = 5 * time.Minute
+
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		return nil, fmt.Errorf("pgxpool.NewWithConfig: %w", err)
 	}
 	if err := pool.Ping(ctx); err != nil {
 		pool.Close()
@@ -33,6 +42,10 @@ func NewPostgresRepository(ctx context.Context, databaseURL string) (*PostgresRe
 		return nil, err
 	}
 	return repo, nil
+}
+
+func (r *PostgresRepository) Ping(ctx context.Context) error {
+	return r.pool.Ping(ctx)
 }
 
 func (r *PostgresRepository) Close() {
@@ -68,6 +81,7 @@ CREATE TABLE IF NOT EXISTS inventory.products (
   active BOOLEAN NOT NULL DEFAULT TRUE,
   sale_ok BOOLEAN NOT NULL DEFAULT TRUE,
   image_tag VARCHAR(64) NOT NULL DEFAULT '',
+  image_url TEXT NOT NULL DEFAULT '',
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -171,6 +185,12 @@ CREATE TABLE IF NOT EXISTS inventory.idempotency_keys (
   response_body JSONB NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE inventory.products ADD COLUMN IF NOT EXISTS image_url TEXT NOT NULL DEFAULT '';
+CREATE INDEX IF NOT EXISTS idx_stock_moves_prod_state ON inventory.stock_moves (product_id, state);
+CREATE INDEX IF NOT EXISTS idx_stock_pickings_origin_state ON inventory.stock_pickings (origin, state);
+CREATE INDEX IF NOT EXISTS idx_idempotency_created_at ON inventory.idempotency_keys (created_at);
+DELETE FROM inventory.idempotency_keys WHERE created_at < NOW() - INTERVAL '24 hours';
 `
 	if _, err := r.pool.Exec(ctx, ddl); err != nil {
 		return fmt.Errorf("apply inventory ddl: %w", err)
@@ -276,7 +296,7 @@ SELECT
   p.id, p.sku, COALESCE(p.barcode, ''), p.name, p.description, p.type, p.is_storable,
   COALESCE(p.category_id, 0), COALESCE(c.name, ''), COALESCE(c.parent_path, ''),
   p.list_price::float8, p.old_price::float8, p.standard_price::float8,
-  p.uom_name, p.active, p.sale_ok, p.image_tag,
+  p.uom_name, p.active, p.sale_ok, p.image_tag, COALESCE(p.image_url, ''),
   COALESCE(q.quantity, 0)::float8 AS qty_available,
   COALESCE(q.reserved_quantity, 0)::float8 AS reserved_qty,
   COALESCE((
@@ -303,7 +323,7 @@ func scanProductRow(row pgx.Row) (domain.Product, error) {
 		&p.ID, &p.SKU, &p.Barcode, &p.Name, &p.Description, &typ, &p.IsStorable,
 		&p.CategoryID, &p.CategoryName, &p.CategoryPath,
 		&p.ListPrice, &p.OldPrice, &p.StandardPrice,
-		&p.UoMName, &p.Active, &p.SaleOK, &p.ImageTag,
+		&p.UoMName, &p.Active, &p.SaleOK, &p.ImageTag, &p.ImageURL,
 		&p.QtyAvailable, &p.ReservedQty, &p.IncomingQty, &p.OutgoingQty, &p.MinQty,
 	)
 	if err != nil {
@@ -393,9 +413,9 @@ func (r *PostgresRepository) CreateProduct(ctx context.Context, in domain.Create
 
 	var id int64
 	err = tx.QueryRow(ctx, `
-		INSERT INTO inventory.products (sku, barcode, name, description, type, is_storable, category_id, list_price, old_price, standard_price)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id
-	`, strings.TrimSpace(in.SKU), in.Barcode, in.Name, in.Description, string(in.Type), isStorable, catID, in.ListPrice, oldPrice, in.StandardPrice).Scan(&id)
+		INSERT INTO inventory.products (sku, barcode, name, description, type, is_storable, category_id, list_price, old_price, standard_price, image_url)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id
+	`, strings.TrimSpace(in.SKU), in.Barcode, in.Name, in.Description, string(in.Type), isStorable, catID, in.ListPrice, oldPrice, in.StandardPrice, strings.TrimSpace(in.ImageURL)).Scan(&id)
 	if err != nil {
 		return domain.Product{}, err
 	}
@@ -461,12 +481,16 @@ func (r *PostgresRepository) UpdateProduct(ctx context.Context, sku string, in d
 	if in.SaleOK != nil {
 		saleOK = *in.SaleOK
 	}
+	imageURL := current.ImageURL
+	if in.ImageURL != nil {
+		imageURL = strings.TrimSpace(*in.ImageURL)
+	}
 
 	_, err = r.pool.Exec(ctx, `
 		UPDATE inventory.products
-		SET name=$1, description=$2, category_id=$3, list_price=$4, old_price=$5, standard_price=$6, active=$7, sale_ok=$8, updated_at=NOW()
-		WHERE id=$9
-	`, name, desc, catID, listPrice, oldPrice, stdPrice, active, saleOK, current.ID)
+		SET name=$1, description=$2, category_id=$3, list_price=$4, old_price=$5, standard_price=$6, active=$7, sale_ok=$8, image_url=$9, updated_at=NOW()
+		WHERE id=$10
+	`, name, desc, catID, listPrice, oldPrice, stdPrice, active, saleOK, imageURL, current.ID)
 	if err != nil {
 		return domain.Product{}, err
 	}

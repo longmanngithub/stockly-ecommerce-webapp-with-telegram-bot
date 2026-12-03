@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: Stockly Inventory API (Go)
   version: 1.0.0
-  description: Port of Odoo 20 product and stock modules (quants, moves, pickings, pricelists, orderpoints).
+  description: Enterprise product catalog and stock management service (quants, moves, pickings, pricelists, reorder rules).
 paths:
   /health:
     get:
@@ -95,7 +95,7 @@ paths:
           description: Created
   /api/v1/products/{sku}/price:
     get:
-      summary: Evaluate Odoo 20 pricelist rules for SKU and quantity
+      summary: Evaluate tiered pricelist rules for SKU and quantity
       parameters:
         - name: sku
           in: path

@@ -4,9 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"log"
+	"log/slog"
+	"math"
 	"net/http"
+	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/sync/errgroup"
@@ -19,6 +22,7 @@ type InventoryService struct {
 	repo               repository.Repository
 	lowStockWebhookURL string
 	httpClient         *http.Client
+	reservationsTotal  atomic.Int64
 }
 
 func NewInventoryService(repo repository.Repository, lowStockWebhookURL string) *InventoryService {
@@ -29,8 +33,67 @@ func NewInventoryService(repo repository.Repository, lowStockWebhookURL string) 
 	}
 }
 
+func (s *InventoryService) Ping(ctx context.Context) error {
+	return s.repo.Ping(ctx)
+}
+
+func (s *InventoryService) ReservationsCount() int64 {
+	return s.reservationsTotal.Load()
+}
+
 func (s *InventoryService) ListProducts(ctx context.Context, search string, categoryID int64) ([]domain.Product, error) {
 	return s.repo.ListProducts(ctx, search, categoryID)
+}
+
+func (s *InventoryService) ListProductsQuery(ctx context.Context, q domain.ProductQuery) ([]domain.Product, domain.PaginationMeta, error) {
+	all, err := s.repo.ListProducts(ctx, q.Search, q.CategoryID)
+	if err != nil {
+		return nil, domain.PaginationMeta{}, err
+	}
+
+	filtered := all
+	if q.LowStock {
+		filtered = make([]domain.Product, 0)
+		for _, p := range all {
+			if p.IsLowStock {
+				filtered = append(filtered, p)
+			}
+		}
+	}
+
+	switch strings.ToLower(strings.TrimSpace(q.Sort)) {
+	case "price":
+		sort.Slice(filtered, func(i, j int) bool { return filtered[i].ListPrice < filtered[j].ListPrice })
+	case "price_desc":
+		sort.Slice(filtered, func(i, j int) bool { return filtered[i].ListPrice > filtered[j].ListPrice })
+	case "stock":
+		sort.Slice(filtered, func(i, j int) bool { return filtered[i].FreeQty < filtered[j].FreeQty })
+	case "name":
+		sort.Slice(filtered, func(i, j int) bool { return filtered[i].Name < filtered[j].Name })
+	}
+
+	total := len(filtered)
+	if q.PerPage <= 0 {
+		return filtered, domain.PaginationMeta{Page: 1, PerPage: total, Total: total, TotalPages: 1}, nil
+	}
+
+	page := q.Page
+	if page <= 0 {
+		page = 1
+	}
+	totalPages := int(math.Ceil(float64(total) / float64(q.PerPage)))
+	if totalPages < 1 {
+		totalPages = 1
+	}
+	start := (page - 1) * q.PerPage
+	if start >= total {
+		return []domain.Product{}, domain.PaginationMeta{Page: page, PerPage: q.PerPage, Total: total, TotalPages: totalPages}, nil
+	}
+	end := start + q.PerPage
+	if end > total {
+		end = total
+	}
+	return filtered[start:end], domain.PaginationMeta{Page: page, PerPage: q.PerPage, Total: total, TotalPages: totalPages}, nil
 }
 
 func (s *InventoryService) GetBySKU(ctx context.Context, sku string) (domain.Product, error) {
@@ -126,6 +189,7 @@ func (s *InventoryService) Reserve(ctx context.Context, origin string, lines []d
 	if err != nil {
 		return domain.Picking{}, err
 	}
+	s.reservationsTotal.Add(1)
 	s.notifyLowStockIfNeeded(ctx, lines)
 	return picking, nil
 }
@@ -233,7 +297,7 @@ func (s *InventoryService) notifyLowStockIfNeeded(ctx context.Context, lines []d
 		req.Header.Set("Content-Type", "application/json")
 		resp, err := s.httpClient.Do(req)
 		if err != nil {
-			log.Printf("low-stock webhook failed: %v", err)
+			slog.Warn("low-stock webhook failed", "error", err.Error())
 			return
 		}
 		_ = resp.Body.Close()

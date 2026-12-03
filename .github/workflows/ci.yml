@@ -1,0 +1,100 @@
+name: Stockly Enterprise CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  hygiene-check:
+    name: Repository Hygiene
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify clean domain naming
+        run: |
+          if git grep -ni "odoo" -- ':!.agents/*'; then
+            echo "Found forbidden domain reference"
+            exit 1
+          fi
+
+  inventory-go:
+    name: Go Inventory (vet + race tests)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+          cache-dependency-path: inventory-go/go.sum
+      - name: Vet and Test
+        working-directory: inventory-go
+        run: |
+          go vet ./...
+          go test -v -race ./...
+
+  orders-laravel:
+    name: Laravel Orders (PHP 8.4 + PHPUnit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.4"
+          extensions: pdo_sqlite, mbstring
+      - name: Install & Test
+        working-directory: orders-laravel
+        run: |
+          composer install --no-interaction --prefer-dist
+          cp -n .env.example .env || true
+          php artisan key:generate
+          php artisan test
+
+  reports-django:
+    name: Django Reporting (Python 3.13)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install & Test
+        working-directory: reports-django
+        run: |
+          pip install -r requirements.txt
+          python manage.py test -v 2
+
+  bot-telegram:
+    name: Telegram Bot (Vitest + tsc)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: bot-telegram/package-lock.json
+      - name: Install, Test & Typecheck
+        working-directory: bot-telegram
+        run: |
+          npm ci
+          npm test
+          npm run build
+
+  web:
+    name: Next.js Frontend (Lint + Build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install, Lint & Build
+        working-directory: web
+        run: |
+          npm ci
+          npm run lint
+          npm run build

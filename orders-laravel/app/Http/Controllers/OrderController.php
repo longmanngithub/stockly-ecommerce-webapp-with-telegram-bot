@@ -2,8 +2,10 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\UserRole;
 use App\Http\Requests\StoreOrderRequest;
 use App\Models\SaleOrder;
+use App\Models\User;
 use App\Services\OrderService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -14,16 +16,36 @@ final class OrderController extends Controller
     {
         $query = SaleOrder::with(['partner', 'lines'])->latest('id');
 
+        /** @var User|null $authUser */
+        $authUser = $request->attributes->get('auth_user');
+        $isInternal = $request->attributes->get('is_internal_service') === true;
+
+        // Customer BOLA/IDOR isolation: customers only ever see their own partner's orders
+        if (!$isInternal && $authUser && $authUser->role === UserRole::Customer) {
+            $query->where('partner_id', (int) ($authUser->partner_id ?? 0));
+        } elseif ($partnerId = $request->query('partner_id')) {
+            $query->where('partner_id', (int) $partnerId);
+        }
+
         if ($status = $request->query('status')) {
             if ($status === 'confirmed') {
                 $query->whereIn('state', ['sale', 'confirmed']);
-            } else {
+            } elseif ($status !== 'all') {
                 $query->where('state', $status);
             }
         }
 
-        if ($partnerId = $request->query('partner_id')) {
-            $query->where('partner_id', (int) $partnerId);
+        if ($source = $request->query('source')) {
+            if ($source !== 'all') {
+                $query->where('source', $source);
+            }
+        }
+
+        if ($search = trim((string) $request->query('search', ''))) {
+            $query->where(function ($q) use ($search) {
+                $q->where('name', 'like', "%{$search}%")
+                  ->orWhereHas('partner', fn ($pq) => $pq->where('name', 'like', "%{$search}%"));
+            });
         }
 
         if ($chatId = $request->query('telegram_chat_id')) {
@@ -34,18 +56,50 @@ final class OrderController extends Controller
             $query->where('updated_at', '>=', $since);
         }
 
-        $orders = $query->limit(250)->get();
+        $perPageRaw = $request->query('per_page');
+        if ($perPageRaw === 'all') {
+            $orders = $query->limit(500)->get();
+            return response()->json([
+                'data' => $orders->map(fn (SaleOrder $o) => $this->serializeOrder($o)),
+                'meta' => [
+                    'page' => 1,
+                    'per_page' => $orders->count(),
+                    'total' => $orders->count(),
+                    'total_pages' => 1,
+                ],
+            ]);
+        }
 
-        // Shape compatible with both Odoo detail UI and Lab 3 Django sync_orders
-        $data = $orders->map(fn (SaleOrder $o) => $this->serializeOrder($o));
+        $perPage = min(100, max(5, (int) ($perPageRaw ?? 15)));
+        $paginator = $query->paginate($perPage);
+        $data = collect($paginator->items())->map(fn (SaleOrder $o) => $this->serializeOrder($o));
 
-        return response()->json(['data' => $data]);
+        return response()->json([
+            'data' => $data,
+            'meta' => [
+                'page' => $paginator->currentPage(),
+                'per_page' => $paginator->perPage(),
+                'total' => $paginator->total(),
+                'total_pages' => $paginator->lastPage(),
+            ],
+        ]);
     }
 
     public function store(StoreOrderRequest $request, OrderService $svc): JsonResponse
     {
+        $payload = $request->validated();
+
+        /** @var User|null $authUser */
+        $authUser = $request->attributes->get('auth_user');
+        $isInternal = $request->attributes->get('is_internal_service') === true;
+
+        // If authenticated as customer, bind order to their own partner_id
+        if (!$isInternal && $authUser && $authUser->role === UserRole::Customer && $authUser->partner_id) {
+            $payload['partner_id'] = $authUser->partner_id;
+        }
+
         $order = $svc->place(
-            $request->validated(),
+            $payload,
             $request->header('Idempotency-Key'),
             $request->attributes->get('request_id')
         );
@@ -53,9 +107,12 @@ final class OrderController extends Controller
         return response()->json($this->serializeOrder($order), 201);
     }
 
-    public function show(string $idOrRef): JsonResponse
+    public function show(string $idOrRef, Request $request): JsonResponse
     {
         $order = $this->findOrder($idOrRef);
+        if (!$this->canAccessOrder($request, $order)) {
+            return response()->json(['error' => 'forbidden', 'message' => 'You cannot view another customer’s order.'], 403);
+        }
 
         return response()->json($this->serializeOrder($order, includeMessages: true));
     }
@@ -76,13 +133,18 @@ final class OrderController extends Controller
 
     public function cancel(string $idOrRef, Request $request, OrderService $svc): JsonResponse
     {
-        $order = $svc->cancel(
-            $this->findOrder($idOrRef),
+        $order = $this->findOrder($idOrRef);
+        if (!$this->canAccessOrder($request, $order)) {
+            return response()->json(['error' => 'forbidden', 'message' => 'You cannot cancel another customer’s order.'], 403);
+        }
+
+        $updated = $svc->cancel(
+            $order,
             $request->input('reason'),
             $request->attributes->get('request_id')
         );
 
-        return response()->json($this->serializeOrder($order, includeMessages: true));
+        return response()->json($this->serializeOrder($updated, includeMessages: true));
     }
 
     public function lock(string $idOrRef, OrderService $svc): JsonResponse
@@ -93,6 +155,23 @@ final class OrderController extends Controller
     public function unlock(string $idOrRef, OrderService $svc): JsonResponse
     {
         return response()->json($this->serializeOrder($svc->setLock($this->findOrder($idOrRef), false), true));
+    }
+
+    private function canAccessOrder(Request $request, SaleOrder $order): bool
+    {
+        if ($request->attributes->get('is_internal_service') === true) {
+            return true;
+        }
+        /** @var User|null $authUser */
+        $authUser = $request->attributes->get('auth_user');
+        if (!$authUser) {
+            return false;
+        }
+        if ($authUser->role !== UserRole::Customer) {
+            return true;
+        }
+
+        return (int) $order->partner_id === (int) $authUser->partner_id;
     }
 
     private function findOrder(string $idOrRef): SaleOrder
@@ -132,7 +211,7 @@ final class OrderController extends Controller
             'note' => $order->note,
             'date_order' => ($order->date_order ?? $order->created_at)?->toIso8601String(),
             'created_at' => $order->created_at?->toIso8601String(),
-            // Lab 3 single-line convenience attributes
+            // Unified payload shape for storefront, admin UI, and reporting sync
             'sku' => $firstLine?->sku ?? '',
             'quantity' => (int) ($order->lines->sum('product_uom_qty')),
             'partner' => $order->partner,

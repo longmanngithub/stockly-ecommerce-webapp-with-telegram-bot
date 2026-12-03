@@ -1,5 +1,5 @@
-# Odoo 20 reference source (kept locally outside repo)
-odoo-20.0.post20261201/
+# Local reference snapshot (excluded from git)
+*-20.0.post*/
 
 # Environment & secrets
 .env

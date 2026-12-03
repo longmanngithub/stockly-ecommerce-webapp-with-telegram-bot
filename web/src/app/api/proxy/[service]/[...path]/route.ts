@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getServerSession, isStaffRole } from "@/lib/session";
 
 const SERVICE_URLS: Record<string, string> = {
   inventory: (process.env.INVENTORY_URL || "http://localhost:8080").replace(/\/$/, ""),
@@ -8,10 +9,10 @@ const SERVICE_URLS: Record<string, string> = {
 };
 
 const ALLOWED_PREFIXES: Record<string, string[]> = {
-  inventory: ["health", "products/", "api/v1/"],
+  inventory: ["health", "healthz", "readyz", "products/", "api/v1/"],
   orders: ["api/"],
   reports: ["api/"],
-  bot: ["health", "simulate"],
+  bot: ["health", "healthz", "readyz", "simulate"],
 };
 
 async function handleProxy(
@@ -24,7 +25,6 @@ async function handleProxy(
     return NextResponse.json({ error: "unknown_service" }, { status: 404 });
   }
 
-  // Reject path traversal, encoded dots, and authority injection characters
   const rawSegments = path || [];
   for (const seg of rawSegments) {
     const decoded = decodeURIComponent(seg);
@@ -47,6 +47,34 @@ async function handleProxy(
     return NextResponse.json({ error: "forbidden_path" }, { status: 403 });
   }
 
+  const session = await getServerSession();
+  const isStaff = isStaffRole(session?.user?.role);
+
+  // Enforce server-side authorization boundary in BFF:
+  // - Read-only inventory catalog is public for /shop browsing
+  // - Orders endpoints require a valid session cookie
+  // - Reports, inventory mutations, and bot simulator require staff role
+  const isInventoryPublicRead =
+    service === "inventory" &&
+    (req.method === "GET" || req.method === "HEAD") &&
+    (joinedPath.startsWith("products/") ||
+      joinedPath.startsWith("api/v1/products") ||
+      joinedPath.startsWith("api/v1/categories") ||
+      joinedPath.startsWith("api/v1/pricelists"));
+
+  if (service === "reports" || service === "bot" || (service === "inventory" && !isInventoryPublicRead)) {
+    if (!session) {
+      return NextResponse.json({ error: "unauthenticated", message: "Sign in required." }, { status: 401 });
+    }
+    if (!isStaff) {
+      return NextResponse.json({ error: "forbidden", message: "Staff access required." }, { status: 403 });
+    }
+  }
+
+  if (service === "orders" && !session) {
+    return NextResponse.json({ error: "unauthenticated", message: "Please sign in to access orders." }, { status: 401 });
+  }
+
   const targetUrl = `${baseUrl}/${joinedPath}${req.nextUrl.search}`;
 
   const headers = new Headers();
@@ -56,11 +84,13 @@ async function handleProxy(
   if (reqId) headers.set("x-request-id", reqId);
   const idemKey = req.headers.get("idempotency-key");
   if (idemKey) headers.set("idempotency-key", idemKey);
-  const authHeader = req.headers.get("authorization");
-  if (authHeader) headers.set("authorization", authHeader);
+
+  if (session?.token) {
+    headers.set("authorization", `Bearer ${session.token}`);
+  }
 
   const internalSecret = (process.env.INTERNAL_SERVICE_SECRET || "").trim();
-  if (internalSecret) {
+  if (internalSecret && isStaff) {
     headers.set("x-internal-secret", internalSecret);
   }
 

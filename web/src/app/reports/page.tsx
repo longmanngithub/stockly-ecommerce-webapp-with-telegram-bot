@@ -3,114 +3,338 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { Download, RefreshCw } from "lucide-react";
 import { AppShell } from "@/components/shell/AppShell";
-import { apiFetch, type DailySaleRow, type SummaryReport } from "@/lib/api";
+import { CountryBarsChart, MonthlyOrdersChart } from "@/components/charts/Charts";
+import { PopoverSelect } from "@/components/ui/PopoverSelect";
+import {
+  api,
+  parseApiError,
+  type CountryShare,
+  type DailySaleRow,
+  type MonthlyOrderPoint,
+  type Product,
+  type ProductSaleRow,
+  type SummaryReport,
+} from "@/lib/api";
 
 export default function ReportsPage() {
-  const [daily, setDaily] = useState<DailySaleRow[]>([]);
-  const [summary, setSummary] = useState<SummaryReport | null>(null);
-  const [syncMsg, setSyncMsg] = useState<string | null>(null);
+  const [period, setPeriod] = useState<"all" | "weekly" | "monthly">("all");
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
+  const [skuFilter, setSkuFilter] = useState("");
 
-  const load = useCallback(async () => {
-    const [dRes, sRes] = await Promise.allSettled([
-      apiFetch<DailySaleRow[]>("/api/proxy/reports/api/reports/daily-sales"),
-      apiFetch<SummaryReport>("/api/proxy/reports/api/reports/summary?period=monthly"),
-    ]);
-    if (dRes.status === "fulfilled") setDaily(dRes.value || []);
-    if (sRes.status === "fulfilled") setSummary(sRes.value);
-  }, []);
+  const [summary, setSummary] = useState<SummaryReport | null>(null);
+  const [monthly, setMonthly] = useState<MonthlyOrderPoint[]>([]);
+  const [countries, setCountries] = useState<CountryShare[]>([]);
+  const [productSales, setProductSales] = useState<ProductSaleRow[]>([]);
+  const [dailyRows, setDailyRows] = useState<DailySaleRow[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [syncing, setSyncing] = useState(false);
+  const [error, setError] = useState("");
+
+  const loadAll = useCallback(async () => {
+    setError("");
+    try {
+      const [sumRes, monRes, ctryRes, psRes, dsRes, prodRes] = await Promise.all([
+        api.summary(period),
+        api.monthlyOrders(),
+        api.salesByCountry(period),
+        api.productSales(),
+        api.dailySales({
+          from: fromDate || undefined,
+          to: toDate || undefined,
+          sku: skuFilter || undefined,
+        }),
+        api.listProducts({ per_page: 50 }),
+      ]);
+      setSummary(sumRes);
+      setMonthly(monRes.data);
+      setCountries(ctryRes.data);
+      setProductSales(psRes.data);
+      setDailyRows(Array.isArray(dsRes) ? dsRes : []);
+      setProducts(prodRes.data);
+    } catch (err) {
+      setError(parseApiError(err, "Unable to fetch analytics data"));
+    }
+  }, [period, fromDate, toDate, skuFilter]);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    loadAll();
+  }, [loadAll]);
 
-  const handleSync = async () => {
-    setSyncMsg("[RUNNING SYNC_ORDERS...]");
+  async function handleSync() {
+    setSyncing(true);
+    setError("");
     try {
-      const res = await apiFetch<{ synced_orders: number; synced_lines: number }>(
-        "/api/proxy/reports/api/reports/sync",
-        { method: "POST" }
-      );
-      setSyncMsg(`[SYNCED ${res.synced_orders} ORDERS · ${res.synced_lines} LINES]`);
-      await load();
+      await api.syncReports();
+      await loadAll();
     } catch (err) {
-      setSyncMsg(`[ERROR: ${err instanceof Error ? err.message : "sync failed"}]`);
+      setError(parseApiError(err, "Analytics sync failed"));
+    } finally {
+      setSyncing(false);
     }
-  };
+  }
+
+  const lowStockCount = products.filter((p) => p.is_low_stock).length;
 
   return (
     <AppShell
-      title="Sales Analysis"
-      subtitle="ODOO SALE.REPORT // DJANGO ORM AGGREGATION"
+      title="Analytics & Reports"
+      subtitle="Cohort breakdowns, daily sales ledger, regional revenue, and CSV exports"
+      lowStockCount={lowStockCount}
     >
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
-        <div className="flex items-center gap-3">
-          <span className="label-tech">
-            30D REVENUE: ${(summary?.total_revenue ?? 0).toFixed(2)} · ORDERS: {summary?.total_orders ?? 0}
-          </span>
-          {syncMsg && <span className="font-mono-tech text-xs">{syncMsg}</span>}
+      <div className="space-y-5">
+        {error && (
+          <div className="nd-card p-3.5 border-[var(--accent)] text-xs font-mono text-[var(--accent)]">
+            {error}
+          </div>
+        )}
+
+        {/* Filter & Export Bar */}
+        <div className="nd-card p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            {(["all", "weekly", "monthly"] as const).map((tab) => (
+              <button
+                key={tab}
+                type="button"
+                onClick={() => setPeriod(tab)}
+                className={`h-10 px-4 rounded-full text-xs font-mono uppercase tracking-[0.06em] transition-colors ${
+                  period === tab
+                    ? "bg-[var(--surface-invert)] text-[var(--text-on-invert)]"
+                    : "border border-[var(--border)] text-[var(--text-secondary)] hover:text-[var(--text-display)]"
+                }`}
+              >
+                {tab === "all" ? "All Time" : tab}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="date"
+              aria-label="From date"
+              value={fromDate}
+              onChange={(e) => setFromDate(e.target.value)}
+              className="h-11 px-3 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-xs font-mono text-[var(--text-display)]"
+            />
+            <input
+              type="date"
+              aria-label="To date"
+              value={toDate}
+              onChange={(e) => setToDate(e.target.value)}
+              className="h-11 px-3 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-xs font-mono text-[var(--text-display)]"
+            />
+            <PopoverSelect
+              value={skuFilter}
+              onChange={setSkuFilter}
+              className="w-40"
+              ariaLabel="Filter by SKU"
+              options={[
+                { value: "", label: "All SKUs" },
+                ...products.map((p) => ({ value: p.sku, label: `${p.sku} · ${p.name}` })),
+              ]}
+            />
+            <button
+              type="button"
+              onClick={handleSync}
+              disabled={syncing}
+              className="nd-btn-secondary h-11 px-4 gap-2"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${syncing ? "animate-spin" : ""}`} />
+              <span>{syncing ? "Syncing..." : "Sync"}</span>
+            </button>
+            <a href={api.exportCsvUrl()} className="nd-btn-primary h-11 px-4 gap-2">
+              <Download className="w-3.5 h-3.5" />
+              <span>Export CSV</span>
+            </a>
+          </div>
         </div>
-        <div className="flex gap-2">
-          <button type="button" onClick={handleSync} className="nd-btn-primary !min-h-[38px] !px-4">
-            <RefreshCw className="w-3.5 h-3.5" strokeWidth={1.5} />
-            Sync Orders
-          </button>
-          <a
-            href="/api/proxy/reports/api/reports/export.csv"
-            download="stockly-sales-report.csv"
-            className="nd-btn-secondary !min-h-[38px] !px-4"
-          >
-            <Download className="w-3.5 h-3.5" strokeWidth={1.5} />
-            Export CSV
-          </a>
+
+        {/* Summary KPI Strip */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          {[
+            {
+              label: "Total Revenue",
+              val: `$${(summary?.total_revenue ?? 0).toLocaleString("en-US", { minimumFractionDigits: 2 })}`,
+            },
+            { label: "Confirmed Orders", val: String(summary?.total_orders ?? 0) },
+            { label: "Cancelled Orders", val: String(summary?.cancelled_orders ?? 0) },
+            {
+              label: "Telegram Share",
+              val: `${summary?.source_split?.telegram_pct ?? 0}% (${summary?.source_split?.telegram_count ?? 0})`,
+            },
+          ].map((k) => (
+            <div key={k.label} className="nd-card p-4">
+              <div className="text-[10px] font-mono uppercase tracking-[0.08em] text-[var(--text-secondary)]">
+                {k.label}
+              </div>
+              <div className="text-2xl font-bold font-mono tabular-nums text-[var(--text-display)] mt-1">
+                {k.val}
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {/* Charts */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <div className="lg:col-span-8 nd-card p-5 space-y-3">
+            <h2 className="text-base font-medium text-[var(--text-display)]">
+              Monthly Orders & Returns
+            </h2>
+            <MonthlyOrdersChart data={monthly} />
+          </div>
+          <div className="lg:col-span-4 nd-card p-5 space-y-3">
+            <h2 className="text-base font-medium text-[var(--text-display)]">
+              Regional Breakdown
+            </h2>
+            <CountryBarsChart data={countries} />
+          </div>
+        </div>
+
+        {/* Product Leaderboard */}
+        <div className="nd-card p-5 space-y-3">
+          <h2 className="text-base font-medium text-[var(--text-display)]">
+            SKU Sales Performance
+          </h2>
+          <div className="md:hidden space-y-2.5">
+            {productSales.map((row) => (
+              <div
+                key={row.sku}
+                className="p-3.5 rounded-[12px] border border-[var(--border)] bg-[var(--surface-raised)] space-y-1.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-medium text-sm text-[var(--text-display)]">
+                    {row.name}
+                  </span>
+                  <span className="font-mono font-bold text-sm tabular-nums text-[var(--text-display)]">
+                    ${row.revenue.toFixed(2)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-xs font-mono text-[var(--text-secondary)]">
+                  <span>
+                    {row.sku} · {row.category}
+                  </span>
+                  <span>{row.items_sold} sold</span>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="hidden md:block overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-[var(--border)] text-[10px] font-mono uppercase tracking-[0.08em] text-[var(--text-secondary)]">
+                  <th className="py-2.5 pr-3">SKU</th>
+                  <th className="py-2.5 px-3">Product</th>
+                  <th className="py-2.5 px-3">Category</th>
+                  <th className="py-2.5 px-3 text-right">Units Sold</th>
+                  <th className="py-2.5 px-3 text-right">Unit Price</th>
+                  <th className="py-2.5 pl-3 text-right">Revenue</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--border)] text-sm">
+                {productSales.map((row) => (
+                  <tr key={row.sku}>
+                    <td className="py-3 pr-3 font-mono font-bold text-[var(--text-display)]">
+                      {row.sku}
+                    </td>
+                    <td className="py-3 px-3 text-[var(--text-primary)]">{row.name}</td>
+                    <td className="py-3 px-3 text-xs font-mono text-[var(--text-secondary)]">
+                      {row.category}
+                    </td>
+                    <td className="py-3 px-3 text-right font-mono tabular-nums">
+                      {row.items_sold}
+                    </td>
+                    <td className="py-3 px-3 text-right font-mono tabular-nums text-[var(--text-secondary)]">
+                      ${row.new_price.toFixed(2)}
+                    </td>
+                    <td className="py-3 pl-3 text-right font-mono font-bold tabular-nums text-[var(--text-display)]">
+                      ${row.revenue.toFixed(2)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        {/* Daily Ledger */}
+        <div className="nd-card p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-base font-medium text-[var(--text-display)]">
+              Daily Sales Ledger ({dailyRows.length})
+            </h2>
+            {(fromDate || toDate || skuFilter) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setFromDate("");
+                  setToDate("");
+                  setSkuFilter("");
+                }}
+                className="text-xs font-mono text-[var(--accent)] hover:underline"
+              >
+                Clear filters
+              </button>
+            )}
+          </div>
+
+          <div className="md:hidden space-y-2">
+            {dailyRows.slice(0, 30).map((r, i) => (
+              <div
+                key={`${r.day}-${r.sku}-${i}`}
+                className="p-3 rounded-[10px] border border-[var(--border)] bg-[var(--surface-raised)] flex items-center justify-between text-xs font-mono"
+              >
+                <div>
+                  <div className="text-[var(--text-display)] font-bold">{r.sku}</div>
+                  <div className="text-[var(--text-secondary)]">
+                    {r.day || "—"} · {r.units} units
+                  </div>
+                </div>
+                <span className="font-bold tabular-nums text-[var(--text-display)]">
+                  ${r.revenue.toFixed(2)}
+                </span>
+              </div>
+            ))}
+          </div>
+
+          <div className="hidden md:block overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-[var(--border)] text-[10px] font-mono uppercase tracking-[0.08em] text-[var(--text-secondary)]">
+                  <th className="py-2.5 pr-3">Date</th>
+                  <th className="py-2.5 px-3">SKU</th>
+                  <th className="py-2.5 px-3">Product</th>
+                  <th className="py-2.5 px-3 text-right">Units</th>
+                  <th className="py-2.5 pl-3 text-right">Revenue</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--border)] text-sm">
+                {dailyRows.slice(0, 40).map((r, i) => (
+                  <tr key={`${r.day}-${r.sku}-${i}`}>
+                    <td className="py-2.5 pr-3 font-mono text-xs text-[var(--text-secondary)]">
+                      {r.day || "—"}
+                    </td>
+                    <td className="py-2.5 px-3 font-mono font-bold text-[var(--text-display)]">
+                      {r.sku}
+                    </td>
+                    <td className="py-2.5 px-3 text-[var(--text-primary)]">{r.product_name}</td>
+                    <td className="py-2.5 px-3 text-right font-mono tabular-nums">{r.units}</td>
+                    <td className="py-2.5 pl-3 text-right font-mono font-bold tabular-nums text-[var(--text-display)]">
+                      ${r.revenue.toFixed(2)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {dailyRows.length === 0 && (
+            <div className="py-8 text-center text-xs font-mono text-[var(--text-secondary)]">
+              No daily records match the current date or SKU filters.
+            </div>
+          )}
         </div>
       </div>
-
-      <section className="nd-card p-5">
-        <h2 className="text-base font-medium text-[var(--text-display)] mb-1">
-          Daily Sales Breakdown (`/api/reports/daily-sales`)
-        </h2>
-        <p className="label-tech mb-4">
-          EXCLUDES CANCELLED ORDERS · AGGREGATED IN POSTGRESQL VIA TRUNCDATE &amp; SUM
-        </p>
-
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-left">
-            <thead>
-              <tr className="border-b border-[var(--border-visible)]">
-                <th className="py-2.5 pr-3 label-tech font-normal">Date</th>
-                <th className="py-2.5 px-3 label-tech font-normal">SKU</th>
-                <th className="py-2.5 px-3 label-tech font-normal">Product</th>
-                <th className="py-2.5 px-3 label-tech font-normal text-right">Units</th>
-                <th className="py-2.5 pl-3 label-tech font-normal text-right">Revenue</th>
-              </tr>
-            </thead>
-            <tbody>
-              {daily.map((r, idx) => (
-                <tr key={`${r.day}-${r.sku}-${idx}`} className="border-b border-[var(--border)] last:border-b-0">
-                  <td className="py-3 pr-3 font-mono-tech text-xs text-[var(--text-secondary)]">
-                    {r.day}
-                  </td>
-                  <td className="py-3 px-3 font-mono-tech text-xs font-bold text-[var(--text-display)]">
-                    {r.sku}
-                  </td>
-                  <td className="py-3 px-3 text-sm">{r.product_name}</td>
-                  <td className="py-3 px-3 text-right font-mono-tech text-sm">{r.units}</td>
-                  <td className="py-3 pl-3 text-right font-mono-tech text-sm text-[var(--text-display)]">
-                    ${Number(r.revenue).toFixed(2)}
-                  </td>
-                </tr>
-              ))}
-              {daily.length === 0 && (
-                <tr>
-                  <td colSpan={5} className="py-10 text-center font-mono-tech text-xs text-[var(--text-disabled)]">
-                    [NO DAILY SALES SYNCED YET — CLICK SYNC ORDERS]
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </section>
     </AppShell>
   );
 }

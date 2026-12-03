@@ -1,5 +1,5 @@
 from unittest.mock import Mock, patch
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
@@ -9,6 +9,17 @@ from reports.services import sync_orders_from_laravel
 class ReportsIntegrationTests(TestCase):
     def setUp(self):
         self.client = APIClient()
+
+    def test_probes_and_internal_secret_guard(self):
+        self.assertEqual(self.client.get("/api/healthz").status_code, 200)
+        self.assertEqual(self.client.get("/api/readyz").status_code, 200)
+
+        with override_settings(INTERNAL_SERVICE_SECRET="secret-xyz"):
+            self.assertEqual(self.client.get("/api/reports/daily-sales").status_code, 403)
+            self.assertEqual(
+                self.client.get("/api/reports/daily-sales", HTTP_X_INTERNAL_SECRET="secret-xyz").status_code,
+                200,
+            )
 
     @patch("reports.services.requests.get")
     def test_sync_orders_idempotent_and_cancellation_updates_daily_sales(self, mock_get):
@@ -81,11 +92,9 @@ class ReportsIntegrationTests(TestCase):
         resp_mock.raise_for_status.return_value = None
         mock_get.return_value = resp_mock
 
-        # First sync
         run1 = sync_orders_from_laravel("http://orders.test")
         self.assertEqual(run1.synced_orders, 2)
 
-        # Repeat sync (idempotent upsert)
         run2 = sync_orders_from_laravel("http://orders.test")
         self.assertEqual(run2.synced_orders, 2)
 
@@ -98,7 +107,7 @@ class ReportsIntegrationTests(TestCase):
         self.assertEqual(summary.json()["total_orders"], 2)
         self.assertAlmostEqual(summary.json()["total_revenue"], 346.20, places=2)
 
-        # Now order 102 is cancelled in Laravel -> re-sync must exclude it from confirmed daily sales!
+        # Cancel order 102 -> re-sync must exclude it from confirmed daily sales
         confirmed_payload["data"][1]["state"] = "cancel"
         sync_orders_from_laravel("http://orders.test")
 
@@ -107,7 +116,6 @@ class ReportsIntegrationTests(TestCase):
         self.assertEqual(len(res_after.json()), 1)
         self.assertEqual(res_after.json()[0]["sku"], "SKU-1")
 
-        # Verify CSV export
         csv_res = self.client.get("/api/reports/export.csv")
         self.assertEqual(csv_res.status_code, 200)
         self.assertIn("SKU-1", csv_res.content.decode())

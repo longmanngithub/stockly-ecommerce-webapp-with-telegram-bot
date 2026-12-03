@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: Stockly Reporting API (Django)
   version: 1.0.0
-  description: Port of Odoo 20 sale.report aggregations and sync_orders pipeline.
+  description: Enterprise sales analytics aggregations and order sync pipeline.
 paths:
   /api/health:
     get:

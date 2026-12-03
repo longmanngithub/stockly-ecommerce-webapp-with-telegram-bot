@@ -1,0 +1,51 @@
+"use client";
+
+import React from "react";
+
+export function ToggleSwitch({
+  checked,
+  onChange,
+  label,
+  hint,
+}: {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  label: string;
+  hint?: string;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      onClick={() => onChange(!checked)}
+      className="w-full flex items-center justify-between gap-3 py-1.5 text-left group"
+    >
+      <div className="min-w-0">
+        <div className="text-xs font-mono uppercase tracking-[0.06em] text-[var(--text-primary)]">
+          {label}
+        </div>
+        {hint && (
+          <div className="text-[11px] font-mono text-[var(--text-secondary)]">
+            {hint}
+          </div>
+        )}
+      </div>
+      <span
+        className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border transition-colors ${
+          checked
+            ? "bg-[var(--surface-invert)] border-[var(--surface-invert)]"
+            : "bg-[var(--surface-raised)] border-[var(--border-visible)]"
+        }`}
+      >
+        <span
+          className={`inline-block h-4 w-4 rounded-full transition-transform my-auto ${
+            checked
+              ? "translate-x-5.5 bg-[var(--text-on-invert)]"
+              : "translate-x-1 bg-[var(--text-secondary)]"
+          }`}
+        />
+      </span>
+    </button>
+  );
+}

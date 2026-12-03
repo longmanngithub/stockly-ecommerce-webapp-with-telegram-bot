@@ -182,61 +182,84 @@ export function DotMatrixHeatmap({
 export function MonthlyOrdersChart({ data }: { data: MonthlyOrderPoint[] }) {
   const [hovered, setHovered] = useState<MonthlyOrderPoint | null>(null);
   const maxTotal = Math.max(...data.map((d) => d.sold + d.returned), 1);
+  const midTick = Math.ceil(maxTotal / 2);
 
   if (data.length === 0) {
     return (
       <div className="h-52 flex items-center justify-center font-mono-tech text-xs text-[var(--text-disabled)]">
-        [NO ORDER SERIES SYNCED YET — CLICK SYNC ORDERS]
+        [NO ORDER SERIES SYNCED YET]
       </div>
     );
   }
 
   return (
     <div className="relative">
-      {hovered && (
-        <div className="mb-3 px-3 py-2 rounded-lg border border-[var(--border-visible)] bg-[var(--surface-invert)] text-[var(--text-on-invert)] inline-flex items-center gap-4 font-mono-tech text-[11px]">
+      {hovered ? (
+        <div className="mb-3 px-3 py-2 rounded-lg border border-[var(--border-visible)] bg-[var(--surface-invert)] text-[var(--text-on-invert)] inline-flex flex-wrap items-center gap-4 font-mono-tech text-[11px]">
           <span>{hovered.month.toUpperCase()}</span>
           <span>CONFIRMED: {hovered.sold}</span>
           <span className="text-[var(--accent)]">CANCELLED: {hovered.returned}</span>
-          <span>${hovered.revenue.toFixed(2)}</span>
+          <span className="tabular-nums">${hovered.revenue.toFixed(2)}</span>
+        </div>
+      ) : (
+        <div className="mb-3 h-[33px] flex items-center justify-between text-[11px] font-mono text-[var(--text-secondary)]">
+          <span>Hover or focus any month for breakdown</span>
+          <span className="tabular-nums">Peak {maxTotal} orders</span>
         </div>
       )}
 
-      <div
-        className="h-52 grid gap-2 items-end pt-4 border-b border-[var(--border)]"
-        style={{ gridTemplateColumns: `repeat(${data.length}, minmax(0, 1fr))` }}
-      >
-        {data.map((pt) => {
-          const soldPct = Math.round((pt.sold / maxTotal) * 100);
-          const retPct = Math.round((pt.returned / maxTotal) * 100);
-          return (
-            <button
-              key={pt.month_iso}
-              type="button"
-              onMouseEnter={() => setHovered(pt)}
-              onFocus={() => setHovered(pt)}
-              onMouseLeave={() => setHovered(null)}
-              className="h-full flex flex-col justify-end items-center gap-1 group focus:outline-none"
-              aria-label={`${pt.month}: ${pt.sold} confirmed, ${pt.returned} cancelled`}
-            >
-              <div className="w-full max-w-[26px] h-[165px] flex flex-col justify-end gap-[2px]">
-                {pt.returned > 0 && (
-                  <div
-                    className="w-full hatch-fill border border-[var(--border-visible)]"
-                    style={{ height: `${Math.max(retPct, 6)}%` }}
-                  />
-                )}
-                <div
-                  className="w-full bg-[var(--text-display)] group-hover:bg-[var(--accent)] transition-colors"
-                  style={{ height: `${Math.max(soldPct, pt.sold > 0 ? 8 : 2)}%` }}
-                />
-              </div>
-              <span className="font-mono-tech text-[10px] text-[var(--text-secondary)] py-1">
-                {pt.month}
+      <div className="relative pl-8">
+        <div className="pointer-events-none absolute inset-x-0 top-9 bottom-7 left-0 flex flex-col justify-between">
+          {[maxTotal, midTick, 0].map((tick, idx) => (
+            <div key={`${tick}-${idx}`} className="flex items-center gap-2">
+              <span className="w-6 text-right font-mono-tech text-[10px] text-[var(--text-disabled)] tabular-nums">
+                {tick}
               </span>
-            </button>
-          );
-        })}
+              <span className="flex-1 border-t border-dashed border-[var(--border)]" />
+            </div>
+          ))}
+        </div>
+
+        <div
+          className="relative z-10 h-56 grid gap-2 items-end pt-9"
+          style={{ gridTemplateColumns: `repeat(${data.length}, minmax(0, 1fr))` }}
+        >
+          {data.map((pt) => {
+            const total = pt.sold + pt.returned;
+            const soldPct = Math.round((pt.sold / maxTotal) * 100);
+            const retPct = Math.round((pt.returned / maxTotal) * 100);
+            return (
+              <button
+                key={pt.month_iso}
+                type="button"
+                onMouseEnter={() => setHovered(pt)}
+                onFocus={() => setHovered(pt)}
+                onMouseLeave={() => setHovered(null)}
+                className="h-full flex flex-col justify-end items-center gap-1 group focus:outline-none"
+                aria-label={`${pt.month}: ${pt.sold} confirmed, ${pt.returned} cancelled`}
+              >
+                <span className="font-mono-tech text-[10px] text-[var(--text-secondary)] group-hover:text-[var(--text-display)] tabular-nums">
+                  {total > 0 ? total : ""}
+                </span>
+                <div className="w-full max-w-[26px] h-[152px] flex flex-col justify-end gap-[2px]">
+                  {pt.returned > 0 && (
+                    <div
+                      className="w-full hatch-fill border border-[var(--border-visible)]"
+                      style={{ height: `${Math.max(retPct, 6)}%` }}
+                    />
+                  )}
+                  <div
+                    className="w-full bg-[var(--text-display)] group-hover:bg-[var(--accent)] transition-colors"
+                    style={{ height: `${Math.max(soldPct, pt.sold > 0 ? 8 : 2)}%` }}
+                  />
+                </div>
+                <span className="font-mono-tech text-[10px] text-[var(--text-secondary)] py-1">
+                  {pt.month}
+                </span>
+              </button>
+            );
+          })}
+        </div>
       </div>
     </div>
   );
@@ -252,10 +275,10 @@ export function CategoryRadialChart({ data }: { data: CategoryShare[] }) {
     );
   }
 
-  const size = 160;
+  const size = 152;
   const cx = size / 2;
   const cy = size / 2;
-  const r = 56;
+  const r = 52;
   const circ = 2 * Math.PI * r;
 
   const strokes = [
@@ -268,8 +291,15 @@ export function CategoryRadialChart({ data }: { data: CategoryShare[] }) {
   let offset = 0;
 
   return (
-    <div className="flex flex-col sm:flex-row items-center gap-5">
-      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label="Top categories distribution">
+    <div className="flex flex-col lg:flex-row items-center gap-5">
+      <svg
+        width={size}
+        height={size}
+        viewBox={`0 0 ${size} ${size}`}
+        className="shrink-0"
+        role="img"
+        aria-label="Top categories distribution"
+      >
         <circle cx={cx} cy={cy} r={r} fill="none" stroke="var(--bar-empty)" strokeWidth={18} />
         {top.map((item, idx) => {
           const pct = Math.max(item.share_pct, 1) / 100;
@@ -295,7 +325,7 @@ export function CategoryRadialChart({ data }: { data: CategoryShare[] }) {
           x={cx}
           y={cy - 2}
           textAnchor="middle"
-          className="fill-[var(--text-display)] font-mono-tech text-[15px] font-bold"
+          className="fill-[var(--text-display)] font-mono-tech text-[16px] font-bold"
         >
           {top[0]?.share_pct ?? 0}%
         </text>
@@ -305,22 +335,25 @@ export function CategoryRadialChart({ data }: { data: CategoryShare[] }) {
           textAnchor="middle"
           className="fill-[var(--text-secondary)] font-mono-tech text-[9px]"
         >
-          {top[0]?.category.toUpperCase()}
+          {(top[0]?.category || "").slice(0, 11).toUpperCase()}
         </text>
       </svg>
 
-      <div className="flex-1 w-full space-y-2">
+      <div className="flex-1 w-full min-w-0 space-y-2.5">
         {top.map((item, idx) => (
-          <div key={item.category} className="flex items-center justify-between text-xs border-b border-[var(--border)] pb-1.5">
-            <div className="flex items-center gap-2">
+          <div
+            key={item.category}
+            className="flex items-center justify-between gap-3 text-xs border-b border-[var(--border)] pb-2"
+          >
+            <div className="flex items-center gap-2 min-w-0">
               <span
                 className="w-2.5 h-2.5 rounded-full shrink-0"
                 style={{ backgroundColor: strokes[idx % strokes.length] }}
                 aria-hidden="true"
               />
-              <span className="text-[var(--text-primary)]">{item.category}</span>
+              <span className="text-[var(--text-primary)] truncate">{item.category}</span>
             </div>
-            <span className="font-mono-tech text-[var(--text-secondary)]">
+            <span className="font-mono-tech text-[var(--text-secondary)] whitespace-nowrap tabular-nums shrink-0">
               {item.share_pct}% · ${item.revenue.toFixed(0)}
             </span>
           </div>

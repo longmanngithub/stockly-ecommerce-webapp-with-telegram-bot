@@ -2,8 +2,9 @@ package main
 
 import (
 	"context"
-	"log"
+	"log/slog"
 	"net/http"
+	"os"
 	"os/signal"
 	"syscall"
 	"time"
@@ -15,6 +16,9 @@ import (
 )
 
 func main() {
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	slog.SetDefault(logger)
+
 	cfg := config.Load()
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -23,26 +27,31 @@ func main() {
 	if cfg.DatabaseURL != "" {
 		pgRepo, err := repository.NewPostgresRepository(ctx, cfg.DatabaseURL)
 		if err != nil {
-			log.Fatalf("failed to connect to PostgreSQL: %v", err)
+			logger.Error("postgres_connection_failed", "error", err.Error())
+			os.Exit(1)
 		}
 		defer pgRepo.Close()
 		repo = pgRepo
-		log.Println("inventory-go: connected to PostgreSQL (schema: inventory)")
+		logger.Info("postgres_connected", "schema", "inventory")
 	} else {
 		repo = repository.NewMemoryRepository()
-		log.Println("inventory-go: running with in-memory repository (no DATABASE_URL)")
+		logger.Warn("memory_repository_active", "reason", "DATABASE_URL not set")
 	}
 
+	metrics := &httpapi.MetricsCollector{}
+	limiter := httpapi.NewRateLimiter(240, 60)
 	svc := service.NewInventoryService(repo, cfg.LowStockWebhookURL)
-	h := httpapi.NewHandler(svc)
+	h := httpapi.NewHandler(svc, cfg.InternalServiceSecret, metrics)
 
 	mux := http.NewServeMux()
 	h.RegisterRoutes(mux)
 
-	wrapped := httpapi.Recovery(
+	wrapped := httpapi.Recovery(logger)(
 		httpapi.RequestID(
-			httpapi.Logging(
-				httpapi.CORS(cfg.AllowedOrigins)(mux),
+			httpapi.StructuredLogging(logger, metrics)(
+				httpapi.CORS(cfg.AllowedOrigins)(
+					httpapi.RateLimit(limiter)(mux),
+				),
 			),
 		),
 	)
@@ -54,9 +63,10 @@ func main() {
 	}
 
 	go func() {
-		log.Printf("inventory-go listening on :%s", cfg.Port)
+		logger.Info("server_listening", "port", cfg.Port)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			log.Fatalf("server error: %v", err)
+			logger.Error("server_error", "error", err.Error())
+			os.Exit(1)
 		}
 	}()
 
@@ -64,4 +74,5 @@ func main() {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_ = srv.Shutdown(shutdownCtx)
+	logger.Info("server_shutdown_complete")
 }

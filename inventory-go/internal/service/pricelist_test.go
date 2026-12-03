@@ -8,7 +8,7 @@ import (
 	"stockly/inventory-go/internal/service"
 )
 
-func TestEvaluatePrice_Odoo20PrecedenceAndMargins(t *testing.T) {
+func TestEvaluatePrice_PrecedenceAndMargins(t *testing.T) {
 	now := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
 	prodID := int64(1)
 	catID := int64(2)

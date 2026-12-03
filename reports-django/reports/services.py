@@ -11,7 +11,16 @@ def sync_orders_from_laravel(orders_url: str | None = None) -> SyncRun:
     base_url = (orders_url or settings.ORDERS_URL).rstrip("/")
     run = SyncRun.objects.create(status="running")
     try:
-        resp = requests.get(f"{base_url}/api/orders", timeout=5)
+        headers = {}
+        secret = getattr(settings, "INTERNAL_SERVICE_SECRET", "")
+        if secret:
+            headers["X-Internal-Secret"] = secret
+        resp = requests.get(
+            f"{base_url}/api/orders",
+            params={"per_page": "all"},
+            headers=headers,
+            timeout=5,
+        )
         resp.raise_for_status()
         payload = resp.json()
         raw_orders = payload.get("data", [])

@@ -19,6 +19,10 @@ final class InventoryClient
         if ($idempotencyKey) {
             $headers['Idempotency-Key'] = $idempotencyKey;
         }
+        $internalSecret = trim((string) config('services.internal_secret', ''));
+        if ($internalSecret !== '') {
+            $headers['X-Internal-Secret'] = $internalSecret;
+        }
 
         return Http::baseUrl((string) config('services.inventory.url'))
             ->withHeaders($headers)

@@ -27,11 +27,11 @@ if (token !== "") {
 // Local HTTP server for healthchecks & Web UI Bot Command Simulator (`/simulate`)
 const server = http.createServer(async (req, res) => {
   res.setHeader("Content-Type", "application/json");
-  if (req.method === "GET" && req.url === "/health") {
+  if (req.method === "GET" && (req.url === "/health" || req.url === "/healthz" || req.url === "/readyz")) {
     res.writeHead(200);
     res.end(
       JSON.stringify({
-        status: "ok",
+        status: req.url === "/readyz" ? "ready" : "ok",
         service: "bot-telegram",
         telegram_live: token !== "",
         admin_configured: adminChatIds.length > 0,

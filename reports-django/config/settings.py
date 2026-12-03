@@ -89,9 +89,37 @@ CORS_ALLOWED_ORIGINS = [
 
 ORDERS_URL = os.getenv("ORDERS_URL", "http://orders:8000").rstrip("/")
 INVENTORY_URL = os.getenv("INVENTORY_URL", "http://inventory:8080").rstrip("/")
+INTERNAL_SERVICE_SECRET = os.getenv("INTERNAL_SERVICE_SECRET", "").strip()
 
 REST_FRAMEWORK = {
     "DEFAULT_RENDERER_CLASSES": [
         "rest_framework.renderers.JSONRenderer",
     ],
+    "DEFAULT_THROTTLE_CLASSES": [
+        "rest_framework.throttling.ScopedRateThrottle",
+    ],
+    "DEFAULT_THROTTLE_RATES": {
+        "sync": "30/min",
+        "export": "30/min",
+    },
+}
+
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {
+        "json": {
+            "format": '{"service":"reports-django","level":"%(levelname)s","logger":"%(name)s","message":"%(message)s"}',
+        },
+    },
+    "handlers": {
+        "console": {
+            "class": "logging.StreamHandler",
+            "formatter": "json",
+        },
+    },
+    "root": {
+        "handlers": ["console"],
+        "level": "INFO",
+    },
 }

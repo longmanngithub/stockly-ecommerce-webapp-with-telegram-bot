@@ -58,6 +58,10 @@ function makeMockClient(): StocklyClient {
       linked: true,
       partner: { name: "Elena Vance", email: "elena@atelier.us" },
     }),
+    issueLoginCode: vi.fn().mockResolvedValue({
+      code: "482910",
+      expires_at: "2026-12-03T13:00:00Z",
+    }),
     placeOrder: vi.fn().mockResolvedValue({
       id: 42,
       name: "SO00042",
@@ -138,6 +142,9 @@ describe("Telegram Bot Customer & Admin Commands", () => {
     const cancel = await handleBotCommand("/cancel SO00042", ctx, client);
     expect(cancel.text).toContain("CANCELLED");
     expect(client.cancelOrder).toHaveBeenCalledWith("SO00042");
+
+    const login = await handleBotCommand("/login", ctx, client);
+    expect(login.text).toContain("482910");
   });
 
   it("blocks unauthorized users from admin commands and serves authorized admins", async () => {

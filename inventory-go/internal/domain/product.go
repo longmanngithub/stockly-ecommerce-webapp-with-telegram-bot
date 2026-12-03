@@ -2,7 +2,7 @@ package domain
 
 import "time"
 
-// ProductType matches Odoo 20 product.template.type selection.
+// ProductType defines the stockability classification of a product.
 type ProductType string
 
 const (
@@ -11,7 +11,7 @@ const (
 	ProductTypeCombo   ProductType = "combo"
 )
 
-// Category mirrors Odoo product.category with parent_path for fast tree matching.
+// Category models a hierarchical product category with materialized parent_path.
 type Category struct {
 	ID           int64  `json:"id"`
 	Name         string `json:"name"`
@@ -20,8 +20,8 @@ type Category struct {
 	CompleteName string `json:"complete_name"`
 }
 
-// Product merges Odoo 20 product.template + product.product + stock computed quantities.
-// Notice the Lab 1 top-level JSON fields (`sku`, `stock`, `price`) are preserved for compatibility.
+// Product combines catalog attributes, pricing, and computed warehouse quantities.
+// Top-level JSON fields (`sku`, `stock`, `price`) are preserved for direct compatibility.
 type Product struct {
 	ID              int64       `json:"id"`
 	SKU             string      `json:"sku"`
@@ -33,8 +33,8 @@ type Product struct {
 	CategoryID      int64       `json:"category_id"`
 	CategoryName    string      `json:"category_name"`
 	CategoryPath    string      `json:"category_path,omitempty"`
-	Price           float64     `json:"price"`          // Effective sale price (alias for Lab 1)
-	ListPrice       float64     `json:"list_price"`     // Odoo list_price
+	Price           float64     `json:"price"`          // Effective sale price
+	ListPrice       float64     `json:"list_price"`     // Catalog list price
 	OldPrice        float64     `json:"old_price"`      // Reference/MSRP price for retail display
 	StandardPrice   float64     `json:"standard_price"` // Cost price
 	SaleDiscountPct float64     `json:"sale_discount_pct"`
@@ -42,9 +42,10 @@ type Product struct {
 	Active          bool        `json:"active"`
 	SaleOK          bool        `json:"sale_ok"`
 	ImageTag        string      `json:"image_tag,omitempty"`
+	ImageURL        string      `json:"image_url,omitempty"`
 
-	// Stock quantities computed from stock.quant + stock.move (Odoo stock/models/product.py)
-	Stock            int     `json:"stock"`             // Free-to-use integer alias for Lab 1
+	// Stock quantities computed from quants and active stock moves
+	Stock            int     `json:"stock"`             // Free-to-use integer alias
 	QtyAvailable     float64 `json:"qty_available"`     // On Hand
 	ReservedQty      float64 `json:"reserved_qty"`      // Reserved in internal locations
 	FreeQty          float64 `json:"free_qty"`          // qty_available - reserved_qty

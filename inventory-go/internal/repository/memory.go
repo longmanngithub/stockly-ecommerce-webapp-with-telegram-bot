@@ -170,6 +170,10 @@ func (m *MemoryRepository) hydrateProductLocked(p domain.Product) domain.Product
 	return p
 }
 
+func (m *MemoryRepository) Ping(_ context.Context) error {
+	return nil
+}
+
 func (m *MemoryRepository) ListProducts(_ context.Context, search string, categoryID int64) ([]domain.Product, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -252,6 +256,7 @@ func (m *MemoryRepository) CreateProduct(_ context.Context, in domain.CreateProd
 		UoMName:         "Units",
 		Active:          true,
 		SaleOK:          true,
+		ImageURL:        strings.TrimSpace(in.ImageURL),
 	}
 	m.products[key] = p
 	m.productsByID[id] = key
@@ -327,6 +332,9 @@ func (m *MemoryRepository) UpdateProduct(_ context.Context, sku string, in domai
 	}
 	if in.SaleOK != nil {
 		p.SaleOK = *in.SaleOK
+	}
+	if in.ImageURL != nil {
+		p.ImageURL = strings.TrimSpace(*in.ImageURL)
 	}
 	if p.OldPrice > p.ListPrice && p.OldPrice > 0 {
 		p.SaleDiscountPct = math.Round(((p.OldPrice - p.ListPrice) / p.OldPrice) * 100)

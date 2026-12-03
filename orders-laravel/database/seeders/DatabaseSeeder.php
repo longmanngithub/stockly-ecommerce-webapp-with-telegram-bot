@@ -17,6 +17,28 @@ class DatabaseSeeder extends Seeder
 {
     public function run(): void
     {
+        $elenaPartner = Partner::where('email', 'elena@atelier.us')->first();
+        User::firstOrCreate(
+            ['email' => 'admin@stockly.io'],
+            [
+                'name' => 'Stockly Admin',
+                'password' => 'stockly-admin-2026',
+                'role' => UserRole::Admin,
+                'partner_id' => $elenaPartner?->id,
+            ]
+        );
+        if ($elenaPartner) {
+            User::firstOrCreate(
+                ['email' => 'elena@atelier.us'],
+                [
+                    'name' => 'Elena Vance',
+                    'password' => 'stockly-customer-2026',
+                    'role' => UserRole::Customer,
+                    'partner_id' => $elenaPartner->id,
+                ]
+            );
+        }
+
         if (SaleOrder::count() > 0) {
             return;
         }
@@ -48,6 +70,16 @@ class DatabaseSeeder extends Seeder
                 'name' => 'Stockly Admin',
                 'password' => 'stockly-admin-2026',
                 'role' => UserRole::Admin,
+                'partner_id' => $partners[0]->id,
+            ]
+        );
+
+        User::firstOrCreate(
+            ['email' => 'elena@atelier.us'],
+            [
+                'name' => 'Elena Vance',
+                'password' => 'stockly-customer-2026',
+                'role' => UserRole::Customer,
                 'partner_id' => $partners[0]->id,
             ]
         );

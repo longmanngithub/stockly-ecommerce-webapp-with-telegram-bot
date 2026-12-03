@@ -42,6 +42,7 @@ export async function handleBotCommand(
             "/track <SO-REF> — Track order status",
             "/cancel <SO-REF> — Cancel order & release stock",
             "/link <email> — Link customer email",
+            "/login — Generate 6-digit web sign-in code",
             "",
             "ADMIN COMMANDS:",
             "/admin_orders — Recent sales orders",
@@ -65,6 +66,21 @@ export async function handleBotCommand(
               : []),
           ],
         };
+
+      case "/login": {
+        const res = await client.issueLoginCode(
+          ctx.chatId,
+          ctx.username,
+          ctx.firstName || ctx.username
+        );
+        return {
+          text: [
+            `WEB SIGN-IN CODE: ${res.code}`,
+            "Enter this 6-digit code on Stockly (/login -> Sign in with Telegram).",
+            "Valid for 5 minutes (single use).",
+          ].join("\n"),
+        };
+      }
 
       case "/link": {
         const email = args[0];

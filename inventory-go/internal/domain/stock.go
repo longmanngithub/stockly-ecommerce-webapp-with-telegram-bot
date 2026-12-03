@@ -90,7 +90,7 @@ type Move struct {
 	CreatedAt      time.Time `json:"created_at"`
 }
 
-// Orderpoint mirrors Odoo stock.warehouse.orderpoint for low-stock reordering rules.
+// Orderpoint defines minimum/maximum warehouse reordering thresholds for low-stock alerts.
 type Orderpoint struct {
 	ID            int64   `json:"id"`
 	Name          string  `json:"name"`
@@ -126,6 +126,7 @@ type CreateProductInput struct {
 	InitialStock  float64     `json:"initial_stock"`
 	MinQty        float64     `json:"min_qty"`
 	MaxQty        float64     `json:"max_qty"`
+	ImageURL      string      `json:"image_url"`
 }
 
 type UpdateProductInput struct {
@@ -137,6 +138,23 @@ type UpdateProductInput struct {
 	StandardPrice *float64 `json:"standard_price"`
 	Active        *bool    `json:"active"`
 	SaleOK        *bool    `json:"sale_ok"`
+	ImageURL      *string  `json:"image_url"`
+}
+
+type ProductQuery struct {
+	Search     string
+	CategoryID int64
+	LowStock   bool
+	Sort       string // sku | name | price | stock
+	Page       int
+	PerPage    int
+}
+
+type PaginationMeta struct {
+	Page       int `json:"page"`
+	PerPage    int `json:"per_page"`
+	Total      int `json:"total"`
+	TotalPages int `json:"total_pages"`
 }
 
 type AdjustmentInput struct {

@@ -74,6 +74,7 @@ export interface StocklyClient {
   listQuants(): Promise<Array<{ sku: string; product_name: string; quantity: number; reserved_quantity: number; available_quantity: number }>>;
   listLowStock(): Promise<OrderpointDTO[]>;
   linkTelegram(email: string, chatId: string, username?: string): Promise<{ linked: boolean; partner: { name: string; email: string } }>;
+  issueLoginCode(chatId: string, username?: string, name?: string): Promise<{ code: string; expires_at: string }>;
   placeOrder(params: { sku: string; quantity: number; chatId: string; username?: string; customerName?: string }): Promise<OrderDTO>;
   listOrders(filter?: { chatId?: string; status?: string }): Promise<OrderDTO[]>;
   getOrder(ref: string): Promise<OrderDTO>;
@@ -82,7 +83,7 @@ export interface StocklyClient {
   getSummary(): Promise<SummaryDTO>;
 }
 
-async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
+async function fetchJson<T>(url: string, init?: RequestInit, internalSecret?: string): Promise<T> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 5000);
   try {
@@ -91,6 +92,7 @@ async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
       signal: controller.signal,
       headers: {
         "Content-Type": "application/json",
+        ...(internalSecret ? { "X-Internal-Secret": internalSecret } : {}),
         ...(init?.headers ?? {}),
       },
     });
@@ -112,39 +114,53 @@ export function createHttpStocklyClient(urls?: {
   inventoryUrl?: string;
   ordersUrl?: string;
   reportsUrl?: string;
+  internalSecret?: string;
 }): StocklyClient {
   const inventoryUrl = (urls?.inventoryUrl || process.env.INVENTORY_URL || "http://inventory:8080").replace(/\/$/, "");
   const ordersUrl = (urls?.ordersUrl || process.env.ORDERS_URL || "http://orders:8000").replace(/\/$/, "");
   const reportsUrl = (urls?.reportsUrl || process.env.REPORTS_URL || "http://reports:8001").replace(/\/$/, "");
+  const secret = (urls?.internalSecret || process.env.INTERNAL_SERVICE_SECRET || "").trim();
+
+  const call = <T>(url: string, init?: RequestInit) => fetchJson<T>(url, init, secret);
 
   return {
     async listProducts(category?: string) {
       const q = category ? `?search=${encodeURIComponent(category)}` : "";
-      const res = await fetchJson<{ data: ProductDTO[] }>(`${inventoryUrl}/api/v1/products${q}`);
+      const res = await call<{ data: ProductDTO[] }>(`${inventoryUrl}/api/v1/products${q}`);
       return res.data ?? [];
     },
     getProduct(sku: string) {
-      return fetchJson<ProductDTO>(`${inventoryUrl}/products/${encodeURIComponent(sku)}`);
+      return call<ProductDTO>(`${inventoryUrl}/products/${encodeURIComponent(sku)}`);
     },
     getPrice(sku: string, qty: number) {
-      return fetchJson<PriceDTO>(`${inventoryUrl}/api/v1/products/${encodeURIComponent(sku)}/price?qty=${qty}`);
+      return call<PriceDTO>(`${inventoryUrl}/api/v1/products/${encodeURIComponent(sku)}/price?qty=${qty}`);
     },
     async listQuants() {
-      const res = await fetchJson<{ data: Array<{ sku: string; product_name: string; quantity: number; reserved_quantity: number; available_quantity: number }> }>(`${inventoryUrl}/api/v1/stock/quants`);
+      const res = await call<{ data: Array<{ sku: string; product_name: string; quantity: number; reserved_quantity: number; available_quantity: number }> }>(`${inventoryUrl}/api/v1/stock/quants`);
       return res.data ?? [];
     },
     async listLowStock() {
-      const res = await fetchJson<{ data: OrderpointDTO[] }>(`${inventoryUrl}/api/v1/stock/orderpoints/low-stock`);
+      const res = await call<{ data: OrderpointDTO[] }>(`${inventoryUrl}/api/v1/stock/orderpoints/low-stock`);
       return res.data ?? [];
     },
     linkTelegram(email: string, chatId: string, username?: string) {
-      return fetchJson(`${ordersUrl}/api/partners/link-telegram`, {
+      return call(`${ordersUrl}/api/partners/link-telegram`, {
         method: "POST",
         body: JSON.stringify({ email, telegram_chat_id: chatId, telegram_username: username }),
       });
     },
+    issueLoginCode(chatId: string, username?: string, name?: string) {
+      return call<{ code: string; expires_at: string }>(`${ordersUrl}/api/auth/telegram-code/issue`, {
+        method: "POST",
+        body: JSON.stringify({
+          telegram_chat_id: chatId,
+          telegram_username: username,
+          telegram_name: name,
+        }),
+      });
+    },
     placeOrder({ sku, quantity, chatId, username, customerName }) {
-      return fetchJson<OrderDTO>(`${ordersUrl}/api/orders`, {
+      return call<OrderDTO>(`${ordersUrl}/api/orders`, {
         method: "POST",
         body: JSON.stringify({
           sku,
@@ -158,26 +174,26 @@ export function createHttpStocklyClient(urls?: {
     },
     async listOrders(filter) {
       const params = new URLSearchParams();
+      params.set("per_page", "20");
       if (filter?.chatId) params.set("telegram_chat_id", filter.chatId);
       if (filter?.status) params.set("status", filter.status);
-      const qs = params.toString() ? `?${params.toString()}` : "";
-      const res = await fetchJson<{ data: OrderDTO[] }>(`${ordersUrl}/api/orders${qs}`);
+      const res = await call<{ data: OrderDTO[] }>(`${ordersUrl}/api/orders?${params.toString()}`);
       return res.data ?? [];
     },
     getOrder(ref: string) {
-      return fetchJson<OrderDTO>(`${ordersUrl}/api/orders/${encodeURIComponent(ref)}`);
+      return call<OrderDTO>(`${ordersUrl}/api/orders/${encodeURIComponent(ref)}`);
     },
     cancelOrder(ref: string, reason?: string) {
-      return fetchJson<OrderDTO>(`${ordersUrl}/api/orders/${encodeURIComponent(ref)}/cancel`, {
+      return call<OrderDTO>(`${ordersUrl}/api/orders/${encodeURIComponent(ref)}/cancel`, {
         method: "POST",
         body: JSON.stringify({ reason: reason || "Cancelled via Telegram" }),
       });
     },
     getDailySales() {
-      return fetchJson<DailySaleDTO[]>(`${reportsUrl}/api/reports/daily-sales`);
+      return call<DailySaleDTO[]>(`${reportsUrl}/api/reports/daily-sales`);
     },
     getSummary() {
-      return fetchJson<SummaryDTO>(`${reportsUrl}/api/reports/summary?period=monthly`);
+      return call<SummaryDTO>(`${reportsUrl}/api/reports/summary?period=monthly`);
     },
   };
 }

@@ -9,6 +9,9 @@ import (
 // Repository defines the seam for all inventory & product persistence.
 // Implementations: MemoryRepository (fast tests/dev) and PostgresRepository (SELECT ... FOR UPDATE).
 type Repository interface {
+	// Health
+	Ping(ctx context.Context) error
+
 	// Products & Categories
 	ListProducts(ctx context.Context, search string, categoryID int64) ([]domain.Product, error)
 	GetBySKU(ctx context.Context, sku string) (domain.Product, error)

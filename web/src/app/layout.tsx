@@ -1,29 +1,10 @@
 import type { Metadata } from "next";
-import { Doto, Space_Grotesk, Space_Mono } from "next/font/google";
 import "./globals.css";
-
-const doto = Doto({
-  variable: "--font-doto",
-  subsets: ["latin"],
-  weight: ["500", "700"],
-});
-
-const spaceGrotesk = Space_Grotesk({
-  variable: "--font-grotesk",
-  subsets: ["latin"],
-  weight: ["400", "500", "700"],
-});
-
-const spaceMono = Space_Mono({
-  variable: "--font-mono",
-  subsets: ["latin"],
-  weight: ["400", "700"],
-});
 
 export const metadata: Metadata = {
   title: "Stockly — Retail Inventory & Order Command Center",
   description:
-    "Odoo 20 business logic refactored across Go Inventory, Laravel Orders, Django Sales Analysis, and Telegram Bot.",
+    "Enterprise inventory control, order orchestration, sales analytics, and Telegram operations platform.",
 };
 
 const themeInitScript = `
@@ -45,10 +26,21 @@ export default function RootLayout({
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
+        <link
+          rel="stylesheet"
+          href="https://fonts.googleapis.com/css2?family=Doto:wght@500;700&family=Space+Grotesk:wght@400;500;700&family=Space+Mono:wght@400;700&display=swap"
+        />
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
       </head>
       <body
-        className={`${doto.variable} ${spaceGrotesk.variable} ${spaceMono.variable} antialiased`}
+        style={
+          {
+            "--font-doto": "'Doto', 'Space Mono', monospace",
+            "--font-grotesk": "'Space Grotesk', system-ui, -apple-system, sans-serif",
+            "--font-mono": "'Space Mono', ui-monospace, SFMono-Regular, monospace",
+          } as React.CSSProperties
+        }
+        className="antialiased"
       >
         {children}
       </body>

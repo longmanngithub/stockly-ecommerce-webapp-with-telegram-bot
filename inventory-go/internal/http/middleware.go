@@ -3,10 +3,17 @@ package httpapi
 import (
 	"context"
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/hex"
-	"log"
+	"fmt"
+	"log/slog"
+	"net"
 	"net/http"
 	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -31,6 +38,12 @@ func RequestIDFromContext(ctx context.Context) string {
 	return ""
 }
 
+type MetricsCollector struct {
+	TotalRequests atomic.Int64
+	TotalErrors   atomic.Int64
+	DurationMsSum atomic.Int64
+}
+
 func RequestID(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		reqID := r.Header.Get("X-Request-ID")
@@ -45,25 +58,54 @@ func RequestID(next http.Handler) http.Handler {
 	})
 }
 
-func Logging(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		start := time.Now()
-		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
-		next.ServeHTTP(rec, r)
-		log.Printf("[%s] %s %s -> %d (%v)", RequestIDFromContext(r.Context()), r.Method, r.URL.Path, rec.status, time.Since(start))
-	})
+func StructuredLogging(logger *slog.Logger, metrics *MetricsCollector) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			start := time.Now()
+			rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+			next.ServeHTTP(rec, r)
+			durMs := time.Since(start).Milliseconds()
+
+			if metrics != nil {
+				metrics.TotalRequests.Add(1)
+				metrics.DurationMsSum.Add(durMs)
+				if rec.status >= 500 {
+					metrics.TotalErrors.Add(1)
+				}
+			}
+
+			if logger != nil {
+				logger.Info("http_request",
+					"service", "inventory-go",
+					"request_id", RequestIDFromContext(r.Context()),
+					"method", r.Method,
+					"path", r.URL.Path,
+					"status", rec.status,
+					"duration_ms", durMs,
+					"remote_ip", clientIP(r),
+				)
+			}
+		})
+	}
 }
 
-func Recovery(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		defer func() {
-			if rec := recover(); rec != nil {
-				log.Printf("[%s] panic recovered: %v", RequestIDFromContext(r.Context()), rec)
-				writeError(w, http.StatusInternalServerError, "internal server error")
-			}
-		}()
-		next.ServeHTTP(w, r)
-	})
+func Recovery(logger *slog.Logger) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			defer func() {
+				if rec := recover(); rec != nil {
+					if logger != nil {
+						logger.Error("panic_recovered",
+							"request_id", RequestIDFromContext(r.Context()),
+							"panic", fmt.Sprint(rec),
+						)
+					}
+					writeError(w, r, http.StatusInternalServerError, "internal_error", "internal server error")
+				}
+			}()
+			next.ServeHTTP(w, r)
+		})
+	}
 }
 
 func CORS(allowedOrigins []string) func(http.Handler) http.Handler {
@@ -74,7 +116,7 @@ func CORS(allowedOrigins []string) func(http.Handler) http.Handler {
 				w.Header().Set("Access-Control-Allow-Origin", origin)
 				w.Header().Set("Vary", "Origin")
 				w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
-				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Request-ID, Idempotency-Key")
+				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Request-ID, Idempotency-Key, X-Internal-Secret")
 			}
 			if r.Method == http.MethodOptions {
 				w.WriteHeader(http.StatusNoContent)
@@ -83,4 +125,109 @@ func CORS(allowedOrigins []string) func(http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+func RequireInternalSecret(secret string, next http.HandlerFunc) http.HandlerFunc {
+	trimmed := strings.TrimSpace(secret)
+	return func(w http.ResponseWriter, r *http.Request) {
+		if trimmed != "" {
+			provided := strings.TrimSpace(r.Header.Get("X-Internal-Secret"))
+			if subtle.ConstantTimeCompare([]byte(provided), []byte(trimmed)) != 1 {
+				writeError(w, r, http.StatusUnauthorized, "unauthorized", "missing or invalid internal service secret")
+				return
+			}
+		}
+		next(w, r)
+	}
+}
+
+type bucket struct {
+	tokens     float64
+	lastRefill time.Time
+}
+
+type RateLimiter struct {
+	mu       sync.Mutex
+	buckets  map[string]*bucket
+	ratePerS float64
+	burst    float64
+}
+
+func NewRateLimiter(perMinute int, burst int) *RateLimiter {
+	if perMinute <= 0 {
+		perMinute = 180
+	}
+	if burst <= 0 {
+		burst = 45
+	}
+	return &RateLimiter{
+		buckets:  make(map[string]*bucket),
+		ratePerS: float64(perMinute) / 60.0,
+		burst:    float64(burst),
+	}
+}
+
+func (rl *RateLimiter) Allow(ip string) (bool, int) {
+	now := time.Now()
+	rl.mu.Lock()
+	defer rl.mu.Unlock()
+
+	if len(rl.buckets) > 5000 {
+		for k, b := range rl.buckets {
+			if now.Sub(b.lastRefill) > 10*time.Minute {
+				delete(rl.buckets, k)
+			}
+		}
+	}
+
+	b, exists := rl.buckets[ip]
+	if !exists {
+		b = &bucket{tokens: rl.burst - 1, lastRefill: now}
+		rl.buckets[ip] = b
+		return true, int(b.tokens)
+	}
+
+	elapsed := now.Sub(b.lastRefill).Seconds()
+	b.tokens = min(rl.burst, b.tokens+elapsed*rl.ratePerS)
+	b.lastRefill = now
+
+	if b.tokens < 1 {
+		return false, 0
+	}
+	b.tokens -= 1
+	return true, int(b.tokens)
+}
+
+func RateLimit(rl *RateLimiter) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/health" || r.URL.Path == "/healthz" || r.URL.Path == "/readyz" || r.URL.Path == "/metrics" {
+				next.ServeHTTP(w, r)
+				return
+			}
+			allowed, remaining := rl.Allow(clientIP(r))
+			w.Header().Set("X-RateLimit-Limit", strconv.Itoa(int(rl.burst)))
+			w.Header().Set("X-RateLimit-Remaining", strconv.Itoa(remaining))
+			if !allowed {
+				w.Header().Set("Retry-After", "5")
+				writeError(w, r, http.StatusTooManyRequests, "rate_limited", "rate limit exceeded; retry shortly")
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+func clientIP(r *http.Request) string {
+	if fwd := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); fwd != "" {
+		if first, _, ok := strings.Cut(fwd, ","); ok {
+			return strings.TrimSpace(first)
+		}
+		return fwd
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err == nil && host != "" {
+		return host
+	}
+	return r.RemoteAddr
 }
