@@ -1,0 +1,159 @@
+package domain
+
+import "time"
+
+type LocationUsage string
+
+const (
+	LocationSupplier  LocationUsage = "supplier"
+	LocationView      LocationUsage = "view"
+	LocationInternal  LocationUsage = "internal"
+	LocationCustomer  LocationUsage = "customer"
+	LocationInventory LocationUsage = "inventory"
+)
+
+type Warehouse struct {
+	ID   int64  `json:"id"`
+	Code string `json:"code"`
+	Name string `json:"name"`
+}
+
+type Location struct {
+	ID           int64         `json:"id"`
+	Name         string        `json:"name"`
+	CompleteName string        `json:"complete_name"`
+	Usage        LocationUsage `json:"usage"`
+	WarehouseID  *int64        `json:"warehouse_id,omitempty"`
+	Active       bool          `json:"active"`
+}
+
+type Quant struct {
+	ID                int64     `json:"id"`
+	ProductID         int64     `json:"product_id"`
+	SKU               string    `json:"sku"`
+	ProductName       string    `json:"product_name"`
+	LocationID        int64     `json:"location_id"`
+	LocationName      string    `json:"location_name"`
+	Quantity          float64   `json:"quantity"`
+	ReservedQuantity  float64   `json:"reserved_quantity"`
+	AvailableQuantity float64   `json:"available_quantity"`
+	InDate            time.Time `json:"in_date"`
+	UpdatedAt         time.Time `json:"updated_at"`
+}
+
+type PickingType string
+
+const (
+	PickingIncoming PickingType = "incoming"
+	PickingOutgoing PickingType = "outgoing"
+	PickingInternal PickingType = "internal"
+)
+
+type MoveState string
+
+const (
+	StateDraft     MoveState = "draft"
+	StateWaiting   MoveState = "waiting"
+	StateConfirmed MoveState = "confirmed"
+	StatePartial   MoveState = "partially_available"
+	StateAssigned  MoveState = "assigned"
+	StateDone      MoveState = "done"
+	StateCancel    MoveState = "cancel"
+)
+
+type Picking struct {
+	ID             int64       `json:"id"`
+	Name           string      `json:"name"`
+	Origin         string      `json:"origin"`
+	PickingType    PickingType `json:"picking_type"`
+	LocationID     int64       `json:"location_id"`
+	LocationDestID int64       `json:"location_dest_id"`
+	State          MoveState   `json:"state"`
+	ScheduledDate  time.Time   `json:"scheduled_date"`
+	DateDone       *time.Time  `json:"date_done,omitempty"`
+	Moves          []Move      `json:"moves"`
+}
+
+type Move struct {
+	ID             int64     `json:"id"`
+	PickingID      int64     `json:"picking_id"`
+	ProductID      int64     `json:"product_id"`
+	SKU            string    `json:"sku"`
+	ProductName    string    `json:"product_name,omitempty"`
+	DemandQty      float64   `json:"product_uom_qty"`
+	ReservedQty    float64   `json:"reserved_qty"`
+	DoneQty        float64   `json:"done_qty"`
+	LocationID     int64     `json:"location_id"`
+	LocationDestID int64     `json:"location_dest_id"`
+	Origin         string    `json:"origin"`
+	State          MoveState `json:"state"`
+	CreatedAt      time.Time `json:"created_at"`
+}
+
+// Orderpoint mirrors Odoo stock.warehouse.orderpoint for low-stock reordering rules.
+type Orderpoint struct {
+	ID            int64   `json:"id"`
+	Name          string  `json:"name"`
+	ProductID     int64   `json:"product_id"`
+	SKU           string  `json:"sku"`
+	ProductName   string  `json:"product_name"`
+	LocationID    int64   `json:"location_id"`
+	ProductMinQty float64 `json:"product_min_qty"`
+	ProductMaxQty float64 `json:"product_max_qty"`
+	QtyOnHand     float64 `json:"qty_on_hand"`
+	QtyForecast   float64 `json:"qty_forecast"`
+	QtyToOrder    float64 `json:"qty_to_order"`
+	IsLowStock    bool    `json:"is_low_stock"`
+	Active        bool    `json:"active"`
+}
+
+type ReservationLine struct {
+	SKU string  `json:"sku"`
+	Qty float64 `json:"qty"`
+}
+
+type CreateProductInput struct {
+	SKU           string      `json:"sku"`
+	Barcode       string      `json:"barcode"`
+	Name          string      `json:"name"`
+	Description   string      `json:"description"`
+	Type          ProductType `json:"type"`
+	IsStorable    *bool       `json:"is_storable"`
+	CategoryID    int64       `json:"category_id"`
+	ListPrice     float64     `json:"list_price"`
+	OldPrice      float64     `json:"old_price"`
+	StandardPrice float64     `json:"standard_price"`
+	InitialStock  float64     `json:"initial_stock"`
+	MinQty        float64     `json:"min_qty"`
+	MaxQty        float64     `json:"max_qty"`
+}
+
+type UpdateProductInput struct {
+	Name          *string  `json:"name"`
+	Description   *string  `json:"description"`
+	CategoryID    *int64   `json:"category_id"`
+	ListPrice     *float64 `json:"list_price"`
+	OldPrice      *float64 `json:"old_price"`
+	StandardPrice *float64 `json:"standard_price"`
+	Active        *bool    `json:"active"`
+	SaleOK        *bool    `json:"sale_ok"`
+}
+
+type AdjustmentInput struct {
+	SKU         string  `json:"sku"`
+	NewQuantity float64 `json:"new_quantity"`
+	Reason      string  `json:"reason"`
+}
+
+type CreatePickingInput struct {
+	Origin      string            `json:"origin"`
+	PickingType PickingType       `json:"picking_type"`
+	Lines       []ReservationLine `json:"lines"`
+}
+
+type IdempotencyRecord struct {
+	Key          string
+	Endpoint     string
+	StatusCode   int
+	ResponseBody []byte
+}

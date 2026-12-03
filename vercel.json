@@ -1,0 +1,58 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "services": {
+    "web": {
+      "root": "web",
+      "bindings": [
+        {
+          "type": "service",
+          "service": "inventory",
+          "format": "url",
+          "env": "INVENTORY_URL"
+        },
+        {
+          "type": "service",
+          "service": "orders",
+          "format": "url",
+          "env": "ORDERS_URL"
+        },
+        {
+          "type": "service",
+          "service": "reports",
+          "format": "url",
+          "env": "REPORTS_URL"
+        }
+      ]
+    },
+    "inventory": {
+      "root": "inventory-go",
+      "entrypoint": "cmd/api/main.go"
+    },
+    "orders": {
+      "root": "orders-laravel",
+      "runtime": "container"
+    },
+    "reports": {
+      "root": "reports-django",
+      "entrypoint": "config/wsgi.py"
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/api/proxy/inventory/:path(.*)",
+      "destination": { "service": "inventory", "path": "/:path" }
+    },
+    {
+      "source": "/api/proxy/orders/:path(.*)",
+      "destination": { "service": "orders", "path": "/:path" }
+    },
+    {
+      "source": "/api/proxy/reports/:path(.*)",
+      "destination": { "service": "reports", "path": "/:path" }
+    },
+    {
+      "source": "/(.*)",
+      "destination": { "service": "web" }
+    }
+  ]
+}

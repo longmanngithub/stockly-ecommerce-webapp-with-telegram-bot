@@ -1,0 +1,1164 @@
+package repository
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"stockly/inventory-go/internal/domain"
+)
+
+type PostgresRepository struct {
+	pool *pgxpool.Pool
+}
+
+func NewPostgresRepository(ctx context.Context, databaseURL string) (*PostgresRepository, error) {
+	pool, err := pgxpool.New(ctx, databaseURL)
+	if err != nil {
+		return nil, fmt.Errorf("pgxpool.New: %w", err)
+	}
+	if err := pool.Ping(ctx); err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("postgres ping: %w", err)
+	}
+	repo := &PostgresRepository{pool: pool}
+	if err := repo.EnsureSchemaAndSeed(ctx); err != nil {
+		pool.Close()
+		return nil, err
+	}
+	return repo, nil
+}
+
+func (r *PostgresRepository) Close() {
+	r.pool.Close()
+}
+
+func (r *PostgresRepository) EnsureSchemaAndSeed(ctx context.Context) error {
+	ddl := `
+CREATE SCHEMA IF NOT EXISTS inventory;
+
+CREATE TABLE IF NOT EXISTS inventory.categories (
+  id BIGSERIAL PRIMARY KEY,
+  name TEXT NOT NULL,
+  parent_id BIGINT REFERENCES inventory.categories(id) ON DELETE SET NULL,
+  parent_path TEXT NOT NULL DEFAULT '',
+  complete_name TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS inventory.products (
+  id BIGSERIAL PRIMARY KEY,
+  sku VARCHAR(40) NOT NULL UNIQUE,
+  barcode VARCHAR(64) DEFAULT '',
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  type VARCHAR(16) NOT NULL DEFAULT 'consu',
+  is_storable BOOLEAN NOT NULL DEFAULT TRUE,
+  category_id BIGINT REFERENCES inventory.categories(id) ON DELETE SET NULL,
+  list_price NUMERIC(12, 2) NOT NULL DEFAULT 0,
+  old_price NUMERIC(12, 2) NOT NULL DEFAULT 0,
+  standard_price NUMERIC(12, 2) NOT NULL DEFAULT 0,
+  uom_name VARCHAR(32) NOT NULL DEFAULT 'Units',
+  active BOOLEAN NOT NULL DEFAULT TRUE,
+  sale_ok BOOLEAN NOT NULL DEFAULT TRUE,
+  image_tag VARCHAR(64) NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS inventory.warehouses (
+  id BIGSERIAL PRIMARY KEY,
+  code VARCHAR(16) NOT NULL UNIQUE,
+  name TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS inventory.locations (
+  id BIGSERIAL PRIMARY KEY,
+  name TEXT NOT NULL,
+  complete_name TEXT NOT NULL,
+  usage VARCHAR(20) NOT NULL,
+  warehouse_id BIGINT REFERENCES inventory.warehouses(id) ON DELETE SET NULL,
+  active BOOLEAN NOT NULL DEFAULT TRUE
+);
+
+CREATE TABLE IF NOT EXISTS inventory.stock_quants (
+  id BIGSERIAL PRIMARY KEY,
+  product_id BIGINT NOT NULL REFERENCES inventory.products(id) ON DELETE CASCADE,
+  location_id BIGINT NOT NULL REFERENCES inventory.locations(id) ON DELETE CASCADE,
+  quantity NUMERIC(14, 4) NOT NULL DEFAULT 0,
+  reserved_quantity NUMERIC(14, 4) NOT NULL DEFAULT 0 CHECK (reserved_quantity >= 0),
+  in_date TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (product_id, location_id)
+);
+
+CREATE TABLE IF NOT EXISTS inventory.pricelists (
+  id BIGSERIAL PRIMARY KEY,
+  name TEXT NOT NULL,
+  currency VARCHAR(8) NOT NULL DEFAULT 'USD',
+  active BOOLEAN NOT NULL DEFAULT TRUE,
+  sequence INT NOT NULL DEFAULT 10
+);
+
+CREATE TABLE IF NOT EXISTS inventory.pricelist_items (
+  id BIGSERIAL PRIMARY KEY,
+  pricelist_id BIGINT NOT NULL REFERENCES inventory.pricelists(id) ON DELETE CASCADE,
+  applied_on VARCHAR(24) NOT NULL,
+  product_id BIGINT REFERENCES inventory.products(id) ON DELETE CASCADE,
+  category_id BIGINT REFERENCES inventory.categories(id) ON DELETE CASCADE,
+  min_quantity NUMERIC(14, 4) NOT NULL DEFAULT 0,
+  compute_price VARCHAR(16) NOT NULL,
+  fixed_price NUMERIC(12, 2) NOT NULL DEFAULT 0,
+  price_discount NUMERIC(8, 4) NOT NULL DEFAULT 0,
+  price_surcharge NUMERIC(12, 2) NOT NULL DEFAULT 0,
+  price_round NUMERIC(12, 4) NOT NULL DEFAULT 0,
+  price_min_margin NUMERIC(12, 2) NOT NULL DEFAULT 0,
+  price_max_margin NUMERIC(12, 2) NOT NULL DEFAULT 0,
+  date_start TIMESTAMPTZ,
+  date_end TIMESTAMPTZ
+);
+
+CREATE TABLE IF NOT EXISTS inventory.stock_pickings (
+  id BIGSERIAL PRIMARY KEY,
+  name VARCHAR(40) NOT NULL UNIQUE,
+  origin VARCHAR(64) NOT NULL DEFAULT '',
+  picking_type VARCHAR(16) NOT NULL,
+  location_id BIGINT NOT NULL REFERENCES inventory.locations(id),
+  location_dest_id BIGINT NOT NULL REFERENCES inventory.locations(id),
+  state VARCHAR(24) NOT NULL DEFAULT 'draft',
+  scheduled_date TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  date_done TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS inventory.stock_moves (
+  id BIGSERIAL PRIMARY KEY,
+  picking_id BIGINT REFERENCES inventory.stock_pickings(id) ON DELETE CASCADE,
+  product_id BIGINT NOT NULL REFERENCES inventory.products(id),
+  sku VARCHAR(40) NOT NULL,
+  product_uom_qty NUMERIC(14, 4) NOT NULL,
+  reserved_qty NUMERIC(14, 4) NOT NULL DEFAULT 0,
+  done_qty NUMERIC(14, 4) NOT NULL DEFAULT 0,
+  location_id BIGINT NOT NULL REFERENCES inventory.locations(id),
+  location_dest_id BIGINT NOT NULL REFERENCES inventory.locations(id),
+  origin VARCHAR(64) NOT NULL DEFAULT '',
+  state VARCHAR(24) NOT NULL DEFAULT 'confirmed',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS inventory.stock_orderpoints (
+  id BIGSERIAL PRIMARY KEY,
+  name VARCHAR(40) NOT NULL,
+  product_id BIGINT NOT NULL REFERENCES inventory.products(id) ON DELETE CASCADE,
+  location_id BIGINT NOT NULL REFERENCES inventory.locations(id) ON DELETE CASCADE,
+  product_min_qty NUMERIC(14, 4) NOT NULL DEFAULT 0,
+  product_max_qty NUMERIC(14, 4) NOT NULL DEFAULT 0,
+  active BOOLEAN NOT NULL DEFAULT TRUE,
+  UNIQUE (product_id, location_id)
+);
+
+CREATE TABLE IF NOT EXISTS inventory.idempotency_keys (
+  key VARCHAR(128) PRIMARY KEY,
+  endpoint VARCHAR(128) NOT NULL,
+  status_code INT NOT NULL,
+  response_body JSONB NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+`
+	if _, err := r.pool.Exec(ctx, ddl); err != nil {
+		return fmt.Errorf("apply inventory ddl: %w", err)
+	}
+
+	var count int
+	if err := r.pool.QueryRow(ctx, `SELECT COUNT(*) FROM inventory.products`).Scan(&count); err != nil {
+		return err
+	}
+	if count > 0 {
+		return nil
+	}
+
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	// Seed warehouse & locations
+	_, err = tx.Exec(ctx, `
+		INSERT INTO inventory.warehouses (id, code, name) VALUES (1, 'WH', 'Main Retail Warehouse')
+		ON CONFLICT (id) DO NOTHING;
+		INSERT INTO inventory.locations (id, name, complete_name, usage, warehouse_id, active) VALUES
+			(1, 'Stock', 'WH/Stock', 'internal', 1, true),
+			(2, 'Customers', 'Partners/Customers', 'customer', NULL, true),
+			(3, 'Vendors', 'Partners/Vendors', 'supplier', NULL, true),
+			(4, 'Inventory adjustment', 'Virtual/Inventory adjustment', 'inventory', NULL, true)
+		ON CONFLICT (id) DO NOTHING;
+	`)
+	if err != nil {
+		return err
+	}
+
+	sd := DefaultSeed()
+	for _, c := range sd.Categories {
+		_, err = tx.Exec(ctx, `
+			INSERT INTO inventory.categories (id, name, parent_id, parent_path, complete_name)
+			VALUES ($1, $2, $3, $4, $5) ON CONFLICT (id) DO NOTHING
+		`, c.ID, c.Name, c.ParentID, c.ParentPath, c.CompleteName)
+		if err != nil {
+			return err
+		}
+	}
+
+	for _, p := range sd.Products {
+		_, err = tx.Exec(ctx, `
+			INSERT INTO inventory.products (id, sku, barcode, name, description, type, is_storable, category_id, list_price, old_price, standard_price, uom_name, active, sale_ok, image_tag)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
+			ON CONFLICT (sku) DO NOTHING
+		`, p.ID, p.SKU, p.Barcode, p.Name, p.Description, string(p.Type), p.IsStorable, p.CategoryID, p.ListPrice, p.OldPrice, p.StandardPrice, p.UoMName, p.Active, p.SaleOK, p.ImageTag)
+		if err != nil {
+			return err
+		}
+
+		qty := sd.Quantities[p.SKU]
+		_, err = tx.Exec(ctx, `
+			INSERT INTO inventory.stock_quants (product_id, location_id, quantity, reserved_quantity)
+			VALUES ($1, 1, $2, 0)
+			ON CONFLICT (product_id, location_id) DO NOTHING
+		`, p.ID, qty)
+		if err != nil {
+			return err
+		}
+	}
+
+	for idx, op := range sd.Orderpoints {
+		_, err = tx.Exec(ctx, `
+			INSERT INTO inventory.stock_orderpoints (name, product_id, location_id, product_min_qty, product_max_qty, active)
+			SELECT $1, id, 1, $2, $3, true FROM inventory.products WHERE sku = $4
+			ON CONFLICT (product_id, location_id) DO NOTHING
+		`, fmt.Sprintf("OP/%05d", idx+1), op.Min, op.Max, op.SKU)
+		if err != nil {
+			return err
+		}
+	}
+
+	_, err = tx.Exec(ctx, `
+		INSERT INTO inventory.pricelists (id, name, currency, active, sequence) VALUES
+			(1, 'Public Retail Pricelist (USD)', 'USD', true, 10),
+			(2, 'VIP Wholesale Pricelist (USD)', 'USD', true, 20)
+		ON CONFLICT (id) DO NOTHING;
+		INSERT INTO inventory.pricelist_items (id, pricelist_id, applied_on, category_id, min_quantity, compute_price, price_discount) VALUES
+			(1, 1, '2_product_category', 2, 5, 'discount', 10),
+			(2, 1, '3_global', NULL, 10, 'discount', 15),
+			(3, 2, '2_product_category', 3, 1, 'discount', 20),
+			(4, 2, '3_global', NULL, 1, 'discount', 12)
+		ON CONFLICT (id) DO NOTHING;
+		SELECT setval(pg_get_serial_sequence('inventory.categories', 'id'), GREATEST((SELECT MAX(id) FROM inventory.categories), 1));
+		SELECT setval(pg_get_serial_sequence('inventory.products', 'id'), GREATEST((SELECT MAX(id) FROM inventory.products), 1));
+		SELECT setval(pg_get_serial_sequence('inventory.pricelists', 'id'), GREATEST((SELECT MAX(id) FROM inventory.pricelists), 1));
+		SELECT setval(pg_get_serial_sequence('inventory.pricelist_items', 'id'), GREATEST((SELECT MAX(id) FROM inventory.pricelist_items), 1));
+	`)
+	if err != nil {
+		return err
+	}
+
+	return tx.Commit(ctx)
+}
+
+const productSelectSQL = `
+SELECT
+  p.id, p.sku, COALESCE(p.barcode, ''), p.name, p.description, p.type, p.is_storable,
+  COALESCE(p.category_id, 0), COALESCE(c.name, ''), COALESCE(c.parent_path, ''),
+  p.list_price::float8, p.old_price::float8, p.standard_price::float8,
+  p.uom_name, p.active, p.sale_ok, p.image_tag,
+  COALESCE(q.quantity, 0)::float8 AS qty_available,
+  COALESCE(q.reserved_quantity, 0)::float8 AS reserved_qty,
+  COALESCE((
+    SELECT SUM(m.product_uom_qty) FROM inventory.stock_moves m
+    JOIN inventory.stock_pickings pk ON pk.id = m.picking_id
+    WHERE m.product_id = p.id AND pk.picking_type = 'incoming' AND m.state IN ('waiting','confirmed','assigned','partially_available')
+  ), 0)::float8 AS incoming_qty,
+  COALESCE((
+    SELECT SUM(m.product_uom_qty) FROM inventory.stock_moves m
+    JOIN inventory.stock_pickings pk ON pk.id = m.picking_id
+    WHERE m.product_id = p.id AND pk.picking_type = 'outgoing' AND m.state IN ('waiting','confirmed','assigned','partially_available')
+  ), 0)::float8 AS outgoing_qty,
+  COALESCE(op.product_min_qty, 0)::float8 AS min_qty
+FROM inventory.products p
+LEFT JOIN inventory.categories c ON c.id = p.category_id
+LEFT JOIN inventory.stock_quants q ON q.product_id = p.id AND q.location_id = 1
+LEFT JOIN inventory.stock_orderpoints op ON op.product_id = p.id AND op.location_id = 1 AND op.active = true
+`
+
+func scanProductRow(row pgx.Row) (domain.Product, error) {
+	var p domain.Product
+	var typ string
+	err := row.Scan(
+		&p.ID, &p.SKU, &p.Barcode, &p.Name, &p.Description, &typ, &p.IsStorable,
+		&p.CategoryID, &p.CategoryName, &p.CategoryPath,
+		&p.ListPrice, &p.OldPrice, &p.StandardPrice,
+		&p.UoMName, &p.Active, &p.SaleOK, &p.ImageTag,
+		&p.QtyAvailable, &p.ReservedQty, &p.IncomingQty, &p.OutgoingQty, &p.MinQty,
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.Product{}, domain.ErrNotFound
+		}
+		return domain.Product{}, err
+	}
+	p.Type = domain.ProductType(typ)
+	p.Price = p.ListPrice
+	if p.OldPrice > p.ListPrice && p.OldPrice > 0 {
+		p.SaleDiscountPct = math.Round(((p.OldPrice - p.ListPrice) / p.OldPrice) * 100)
+	}
+	p.FreeQty = math.Max(0, p.QtyAvailable-p.ReservedQty)
+	p.Stock = int(math.Floor(p.FreeQty))
+	p.VirtualAvailable = p.QtyAvailable + p.IncomingQty - p.OutgoingQty
+	p.IsLowStock = p.MinQty > 0 && p.VirtualAvailable < p.MinQty
+	return p, nil
+}
+
+func (r *PostgresRepository) ListProducts(ctx context.Context, search string, categoryID int64) ([]domain.Product, error) {
+	query := productSelectSQL + ` WHERE 1=1 `
+	args := []any{}
+	idx := 1
+	if categoryID > 1 {
+		query += fmt.Sprintf(` AND p.category_id = $%d `, idx)
+		args = append(args, categoryID)
+		idx++
+	}
+	if s := strings.TrimSpace(search); s != "" {
+		query += fmt.Sprintf(` AND (LOWER(p.sku) LIKE LOWER($%d) OR LOWER(p.name) LIKE LOWER($%d)) `, idx, idx)
+		args = append(args, "%"+s+"%")
+		idx++
+	}
+	query += ` ORDER BY p.id ASC`
+
+	rows, err := r.pool.Query(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []domain.Product
+	for rows.Next() {
+		p, err := scanProductRow(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+func (r *PostgresRepository) GetBySKU(ctx context.Context, sku string) (domain.Product, error) {
+	row := r.pool.QueryRow(ctx, productSelectSQL+` WHERE UPPER(p.sku) = UPPER($1)`, strings.TrimSpace(sku))
+	return scanProductRow(row)
+}
+
+func (r *PostgresRepository) CreateProduct(ctx context.Context, in domain.CreateProductInput) (domain.Product, error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return domain.Product{}, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var exists int
+	_ = tx.QueryRow(ctx, `SELECT 1 FROM inventory.products WHERE UPPER(sku) = UPPER($1)`, strings.TrimSpace(in.SKU)).Scan(&exists)
+	if exists == 1 {
+		return domain.Product{}, domain.ErrDuplicateSKU
+	}
+
+	catID := in.CategoryID
+	if catID <= 0 {
+		catID = 2
+	}
+	isStorable := true
+	if in.IsStorable != nil {
+		isStorable = *in.IsStorable
+	}
+	if in.Type != domain.ProductTypeConsu {
+		isStorable = false
+	}
+	oldPrice := in.OldPrice
+	if oldPrice <= 0 {
+		oldPrice = in.ListPrice
+	}
+
+	var id int64
+	err = tx.QueryRow(ctx, `
+		INSERT INTO inventory.products (sku, barcode, name, description, type, is_storable, category_id, list_price, old_price, standard_price)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id
+	`, strings.TrimSpace(in.SKU), in.Barcode, in.Name, in.Description, string(in.Type), isStorable, catID, in.ListPrice, oldPrice, in.StandardPrice).Scan(&id)
+	if err != nil {
+		return domain.Product{}, err
+	}
+
+	_, err = tx.Exec(ctx, `
+		INSERT INTO inventory.stock_quants (product_id, location_id, quantity, reserved_quantity)
+		VALUES ($1, 1, $2, 0)
+	`, id, in.InitialStock)
+	if err != nil {
+		return domain.Product{}, err
+	}
+
+	if in.MinQty > 0 || in.MaxQty > 0 {
+		_, err = tx.Exec(ctx, `
+			INSERT INTO inventory.stock_orderpoints (name, product_id, location_id, product_min_qty, product_max_qty, active)
+			VALUES ($1, $2, 1, $3, $4, true)
+		`, fmt.Sprintf("OP/%05d", id), id, in.MinQty, in.MaxQty)
+		if err != nil {
+			return domain.Product{}, err
+		}
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return domain.Product{}, err
+	}
+	return r.GetBySKU(ctx, in.SKU)
+}
+
+func (r *PostgresRepository) UpdateProduct(ctx context.Context, sku string, in domain.UpdateProductInput) (domain.Product, error) {
+	current, err := r.GetBySKU(ctx, sku)
+	if err != nil {
+		return domain.Product{}, err
+	}
+	name := current.Name
+	if in.Name != nil {
+		name = strings.TrimSpace(*in.Name)
+	}
+	desc := current.Description
+	if in.Description != nil {
+		desc = *in.Description
+	}
+	catID := current.CategoryID
+	if in.CategoryID != nil {
+		catID = *in.CategoryID
+	}
+	listPrice := current.ListPrice
+	if in.ListPrice != nil {
+		listPrice = *in.ListPrice
+	}
+	oldPrice := current.OldPrice
+	if in.OldPrice != nil {
+		oldPrice = *in.OldPrice
+	}
+	stdPrice := current.StandardPrice
+	if in.StandardPrice != nil {
+		stdPrice = *in.StandardPrice
+	}
+	active := current.Active
+	if in.Active != nil {
+		active = *in.Active
+	}
+	saleOK := current.SaleOK
+	if in.SaleOK != nil {
+		saleOK = *in.SaleOK
+	}
+
+	_, err = r.pool.Exec(ctx, `
+		UPDATE inventory.products
+		SET name=$1, description=$2, category_id=$3, list_price=$4, old_price=$5, standard_price=$6, active=$7, sale_ok=$8, updated_at=NOW()
+		WHERE id=$9
+	`, name, desc, catID, listPrice, oldPrice, stdPrice, active, saleOK, current.ID)
+	if err != nil {
+		return domain.Product{}, err
+	}
+	return r.GetBySKU(ctx, current.SKU)
+}
+
+func (r *PostgresRepository) ListCategories(ctx context.Context) ([]domain.Category, error) {
+	rows, err := r.pool.Query(ctx, `SELECT id, name, parent_id, parent_path, complete_name FROM inventory.categories ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []domain.Category
+	for rows.Next() {
+		var c domain.Category
+		if err := rows.Scan(&c.ID, &c.Name, &c.ParentID, &c.ParentPath, &c.CompleteName); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+func (r *PostgresRepository) CreateCategory(ctx context.Context, name string, parentID *int64) (domain.Category, error) {
+	var id int64
+	err := r.pool.QueryRow(ctx, `
+		INSERT INTO inventory.categories (name, parent_id, parent_path, complete_name)
+		VALUES ($1, $2, '', $1) RETURNING id
+	`, name, parentID).Scan(&id)
+	if err != nil {
+		return domain.Category{}, err
+	}
+	parentPath := fmt.Sprintf("%d/", id)
+	completeName := name
+	if parentID != nil {
+		var pPath, pComplete string
+		if err := r.pool.QueryRow(ctx, `SELECT parent_path, complete_name FROM inventory.categories WHERE id=$1`, *parentID).Scan(&pPath, &pComplete); err == nil {
+			parentPath = fmt.Sprintf("%s%d/", pPath, id)
+			completeName = fmt.Sprintf("%s / %s", pComplete, name)
+		}
+	}
+	_, err = r.pool.Exec(ctx, `UPDATE inventory.categories SET parent_path=$1, complete_name=$2 WHERE id=$3`, parentPath, completeName, id)
+	if err != nil {
+		return domain.Category{}, err
+	}
+	return domain.Category{ID: id, Name: name, ParentID: parentID, ParentPath: parentPath, CompleteName: completeName}, nil
+}
+
+func (r *PostgresRepository) ListPricelists(ctx context.Context) ([]domain.Pricelist, error) {
+	rows, err := r.pool.Query(ctx, `SELECT id, name, currency, active, sequence FROM inventory.pricelists ORDER BY sequence`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var lists []domain.Pricelist
+	for rows.Next() {
+		var pl domain.Pricelist
+		if err := rows.Scan(&pl.ID, &pl.Name, &pl.Currency, &pl.Active, &pl.Sequence); err != nil {
+			return nil, err
+		}
+		lists = append(lists, pl)
+	}
+	rows.Close()
+	for i := range lists {
+		items, err := r.getPricelistItems(ctx, lists[i].ID)
+		if err != nil {
+			return nil, err
+		}
+		lists[i].Items = items
+	}
+	return lists, nil
+}
+
+func (r *PostgresRepository) GetPricelist(ctx context.Context, id int64) (domain.Pricelist, error) {
+	var pl domain.Pricelist
+	err := r.pool.QueryRow(ctx, `SELECT id, name, currency, active, sequence FROM inventory.pricelists WHERE id=$1`, id).
+		Scan(&pl.ID, &pl.Name, &pl.Currency, &pl.Active, &pl.Sequence)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.Pricelist{}, domain.ErrNotFound
+		}
+		return domain.Pricelist{}, err
+	}
+	items, err := r.getPricelistItems(ctx, id)
+	if err != nil {
+		return domain.Pricelist{}, err
+	}
+	pl.Items = items
+	return pl, nil
+}
+
+func (r *PostgresRepository) getPricelistItems(ctx context.Context, pricelistID int64) ([]domain.PricelistItem, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT pi.id, pi.pricelist_id, pi.applied_on, pi.product_id, pi.category_id, COALESCE(c.parent_path, ''),
+		       pi.min_quantity::float8, pi.compute_price, pi.fixed_price::float8, pi.price_discount::float8,
+		       pi.price_surcharge::float8, pi.price_round::float8, pi.price_min_margin::float8, pi.price_max_margin::float8,
+		       pi.date_start, pi.date_end
+		FROM inventory.pricelist_items pi
+		LEFT JOIN inventory.categories c ON c.id = pi.category_id
+		WHERE pi.pricelist_id = $1
+		ORDER BY pi.applied_on ASC, pi.min_quantity DESC, pi.category_id DESC NULLS LAST, pi.id DESC
+	`, pricelistID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []domain.PricelistItem
+	for rows.Next() {
+		var it domain.PricelistItem
+		var applied, comp string
+		if err := rows.Scan(
+			&it.ID, &it.PricelistID, &applied, &it.ProductID, &it.CategoryID, &it.CategoryPath,
+			&it.MinQuantity, &comp, &it.FixedPrice, &it.PriceDiscount, &it.PriceSurcharge,
+			&it.PriceRound, &it.PriceMinMargin, &it.PriceMaxMargin, &it.DateStart, &it.DateEnd,
+		); err != nil {
+			return nil, err
+		}
+		it.AppliedOn = domain.PricelistAppliedOn(applied)
+		it.ComputePrice = domain.ComputePriceMode(comp)
+		items = append(items, it)
+	}
+	return items, rows.Err()
+}
+
+func (r *PostgresRepository) CreatePricelist(ctx context.Context, name, currency string, items []domain.PricelistItem) (domain.Pricelist, error) {
+	if currency == "" {
+		currency = "USD"
+	}
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return domain.Pricelist{}, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var id int64
+	if err := tx.QueryRow(ctx, `INSERT INTO inventory.pricelists (name, currency, active, sequence) VALUES ($1,$2,true,30) RETURNING id`, name, currency).Scan(&id); err != nil {
+		return domain.Pricelist{}, err
+	}
+	for _, it := range items {
+		_, err := tx.Exec(ctx, `
+			INSERT INTO inventory.pricelist_items (pricelist_id, applied_on, product_id, category_id, min_quantity, compute_price, fixed_price, price_discount, price_surcharge, price_round, price_min_margin, price_max_margin)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+		`, id, string(it.AppliedOn), it.ProductID, it.CategoryID, it.MinQuantity, string(it.ComputePrice), it.FixedPrice, it.PriceDiscount, it.PriceSurcharge, it.PriceRound, it.PriceMinMargin, it.PriceMaxMargin)
+		if err != nil {
+			return domain.Pricelist{}, err
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return domain.Pricelist{}, err
+	}
+	return r.GetPricelist(ctx, id)
+}
+
+func (r *PostgresRepository) ListQuants(ctx context.Context) ([]domain.Quant, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT q.id, q.product_id, p.sku, p.name, q.location_id, l.complete_name,
+		       q.quantity::float8, q.reserved_quantity::float8,
+		       GREATEST(0, q.quantity - q.reserved_quantity)::float8,
+		       q.in_date, q.updated_at
+		FROM inventory.stock_quants q
+		JOIN inventory.products p ON p.id = q.product_id
+		JOIN inventory.locations l ON l.id = q.location_id
+		ORDER BY q.product_id ASC
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []domain.Quant
+	for rows.Next() {
+		var q domain.Quant
+		if err := rows.Scan(&q.ID, &q.ProductID, &q.SKU, &q.ProductName, &q.LocationID, &q.LocationName, &q.Quantity, &q.ReservedQuantity, &q.AvailableQuantity, &q.InDate, &q.UpdatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, q)
+	}
+	return out, rows.Err()
+}
+
+func (r *PostgresRepository) ReserveLines(ctx context.Context, origin string, lines []domain.ReservationLine) (domain.Picking, error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return domain.Picking{}, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	type resolved struct {
+		productID  int64
+		sku        string
+		name       string
+		isStorable bool
+		qty        float64
+	}
+	items := make([]resolved, 0, len(lines))
+
+	for _, line := range lines {
+		var it resolved
+		err := tx.QueryRow(ctx, `
+			SELECT id, sku, name, is_storable FROM inventory.products WHERE UPPER(sku) = UPPER($1)
+		`, strings.TrimSpace(line.SKU)).Scan(&it.productID, &it.sku, &it.name, &it.isStorable)
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return domain.Picking{}, domain.ErrNotFound
+			}
+			return domain.Picking{}, err
+		}
+		it.qty = line.Qty
+
+		if it.isStorable {
+			var onHand, reserved float64
+			err = tx.QueryRow(ctx, `
+				SELECT quantity::float8, reserved_quantity::float8
+				FROM inventory.stock_quants
+				WHERE product_id = $1 AND location_id = 1
+				FOR UPDATE
+			`, it.productID).Scan(&onHand, &reserved)
+			if err != nil {
+				if errors.Is(err, pgx.ErrNoRows) {
+					return domain.Picking{}, domain.ErrInsufficientStock
+				}
+				return domain.Picking{}, err
+			}
+			if onHand-reserved < it.qty {
+				return domain.Picking{}, domain.ErrInsufficientStock
+			}
+			if _, err := tx.Exec(ctx, `
+				UPDATE inventory.stock_quants
+				SET reserved_quantity = reserved_quantity + $1, updated_at = NOW()
+				WHERE product_id = $2 AND location_id = 1
+			`, it.qty, it.productID); err != nil {
+				return domain.Picking{}, err
+			}
+		}
+		items = append(items, it)
+	}
+
+	var pickingID int64
+	tempName := fmt.Sprintf("WH/OUT/TMP-%d", time.Now().UnixNano())
+	err = tx.QueryRow(ctx, `
+		INSERT INTO inventory.stock_pickings (name, origin, picking_type, location_id, location_dest_id, state)
+		VALUES ($1, $2, 'outgoing', 1, 2, 'assigned') RETURNING id
+	`, tempName, origin).Scan(&pickingID)
+	if err != nil {
+		return domain.Picking{}, err
+	}
+	finalName := fmt.Sprintf("WH/OUT/%05d", pickingID)
+	if origin == "" {
+		origin = fmt.Sprintf("RES-%05d", pickingID)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE inventory.stock_pickings SET name=$1, origin=$2 WHERE id=$3`, finalName, origin, pickingID); err != nil {
+		return domain.Picking{}, err
+	}
+
+	moves := make([]domain.Move, 0, len(items))
+	for _, it := range items {
+		var mvID int64
+		var created time.Time
+		err := tx.QueryRow(ctx, `
+			INSERT INTO inventory.stock_moves (picking_id, product_id, sku, product_uom_qty, reserved_qty, done_qty, location_id, location_dest_id, origin, state)
+			VALUES ($1, $2, $3, $4, $4, 0, 1, 2, $5, 'assigned') RETURNING id, created_at
+		`, pickingID, it.productID, it.sku, it.qty, origin).Scan(&mvID, &created)
+		if err != nil {
+			return domain.Picking{}, err
+		}
+		moves = append(moves, domain.Move{
+			ID: mvID, PickingID: pickingID, ProductID: it.productID, SKU: it.sku, ProductName: it.name,
+			DemandQty: it.qty, ReservedQty: it.qty, DoneQty: 0, LocationID: 1, LocationDestID: 2,
+			Origin: origin, State: domain.StateAssigned, CreatedAt: created,
+		})
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return domain.Picking{}, err
+	}
+	return domain.Picking{
+		ID: pickingID, Name: finalName, Origin: origin, PickingType: domain.PickingOutgoing,
+		LocationID: 1, LocationDestID: 2, State: domain.StateAssigned, ScheduledDate: time.Now().UTC(), Moves: moves,
+	}, nil
+}
+
+func (r *PostgresRepository) ReleaseLines(ctx context.Context, sku string, qty float64, origin string) error {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var productID int64
+	if err := tx.QueryRow(ctx, `SELECT id FROM inventory.products WHERE UPPER(sku) = UPPER($1)`, strings.TrimSpace(sku)).Scan(&productID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.ErrNotFound
+		}
+		return err
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE inventory.stock_quants
+		SET reserved_quantity = GREATEST(0, reserved_quantity - $1), updated_at = NOW()
+		WHERE product_id = $2 AND location_id = 1
+	`, qty, productID); err != nil {
+		return err
+	}
+	if origin != "" {
+		_, _ = tx.Exec(ctx, `
+			UPDATE inventory.stock_moves SET reserved_qty = 0, state = 'cancel', updated_at = NOW()
+			WHERE origin = $1 AND UPPER(sku) = UPPER($2) AND state != 'done'
+		`, origin, sku)
+		_, _ = tx.Exec(ctx, `
+			UPDATE inventory.stock_pickings SET state = 'cancel'
+			WHERE origin = $1 AND state != 'done'
+		`, origin)
+	}
+	return tx.Commit(ctx)
+}
+
+func (r *PostgresRepository) ReleaseByOrigin(ctx context.Context, origin string) (domain.Picking, error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return domain.Picking{}, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var pickingID int64
+	var state string
+	err = tx.QueryRow(ctx, `
+		SELECT id, state FROM inventory.stock_pickings WHERE origin = $1 ORDER BY id DESC LIMIT 1 FOR UPDATE
+	`, origin).Scan(&pickingID, &state)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.Picking{}, domain.ErrNotFound
+		}
+		return domain.Picking{}, err
+	}
+	if state == string(domain.StateDone) {
+		return domain.Picking{}, domain.ErrInvalidState
+	}
+	if state != string(domain.StateCancel) {
+		rows, err := tx.Query(ctx, `SELECT id, product_id, reserved_qty::float8 FROM inventory.stock_moves WHERE picking_id=$1 AND state != 'done'`, pickingID)
+		if err != nil {
+			return domain.Picking{}, err
+		}
+		type mv struct {
+			id        int64
+			productID int64
+			res       float64
+		}
+		var moves []mv
+		for rows.Next() {
+			var m mv
+			if err := rows.Scan(&m.id, &m.productID, &m.res); err != nil {
+				rows.Close()
+				return domain.Picking{}, err
+			}
+			moves = append(moves, m)
+		}
+		rows.Close()
+
+		for _, m := range moves {
+			if m.res > 0 {
+				if _, err := tx.Exec(ctx, `
+					UPDATE inventory.stock_quants SET reserved_quantity = GREATEST(0, reserved_quantity - $1), updated_at = NOW()
+					WHERE product_id = $2 AND location_id = 1
+				`, m.res, m.productID); err != nil {
+					return domain.Picking{}, err
+				}
+			}
+			if _, err := tx.Exec(ctx, `UPDATE inventory.stock_moves SET reserved_qty=0, state='cancel', updated_at=NOW() WHERE id=$1`, m.id); err != nil {
+				return domain.Picking{}, err
+			}
+		}
+		if _, err := tx.Exec(ctx, `UPDATE inventory.stock_pickings SET state='cancel' WHERE id=$1`, pickingID); err != nil {
+			return domain.Picking{}, err
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return domain.Picking{}, err
+	}
+	list, err := r.ListPickings(ctx, origin)
+	if err != nil || len(list) == 0 {
+		return domain.Picking{}, err
+	}
+	return list[0], nil
+}
+
+func (r *PostgresRepository) ListPickings(ctx context.Context, origin string) ([]domain.Picking, error) {
+	query := `SELECT id, name, origin, picking_type, location_id, location_dest_id, state, scheduled_date, date_done FROM inventory.stock_pickings`
+	var args []any
+	if origin != "" {
+		query += ` WHERE origin = $1`
+		args = append(args, origin)
+	}
+	query += ` ORDER BY id DESC LIMIT 100`
+	rows, err := r.pool.Query(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var pickings []domain.Picking
+	for rows.Next() {
+		var pk domain.Picking
+		var pt, st string
+		if err := rows.Scan(&pk.ID, &pk.Name, &pk.Origin, &pt, &pk.LocationID, &pk.LocationDestID, &st, &pk.ScheduledDate, &pk.DateDone); err != nil {
+			return nil, err
+		}
+		pk.PickingType = domain.PickingType(pt)
+		pk.State = domain.MoveState(st)
+		pickings = append(pickings, pk)
+	}
+	rows.Close()
+
+	for i := range pickings {
+		mRows, err := r.pool.Query(ctx, `
+			SELECT m.id, m.picking_id, m.product_id, m.sku, p.name, m.product_uom_qty::float8, m.reserved_qty::float8, m.done_qty::float8,
+			       m.location_id, m.location_dest_id, m.origin, m.state, m.created_at
+			FROM inventory.stock_moves m
+			JOIN inventory.products p ON p.id = m.product_id
+			WHERE m.picking_id = $1 ORDER BY m.id ASC
+		`, pickings[i].ID)
+		if err != nil {
+			return nil, err
+		}
+		for mRows.Next() {
+			var mv domain.Move
+			var mst string
+			if err := mRows.Scan(&mv.ID, &mv.PickingID, &mv.ProductID, &mv.SKU, &mv.ProductName, &mv.DemandQty, &mv.ReservedQty, &mv.DoneQty, &mv.LocationID, &mv.LocationDestID, &mv.Origin, &mst, &mv.CreatedAt); err != nil {
+				mRows.Close()
+				return nil, err
+			}
+			mv.State = domain.MoveState(mst)
+			pickings[i].Moves = append(pickings[i].Moves, mv)
+		}
+		mRows.Close()
+	}
+	return pickings, nil
+}
+
+func (r *PostgresRepository) CreatePicking(ctx context.Context, in domain.CreatePickingInput) (domain.Picking, error) {
+	if in.PickingType == domain.PickingOutgoing {
+		return r.ReserveLines(ctx, in.Origin, in.Lines)
+	}
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return domain.Picking{}, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var pickingID int64
+	tempName := fmt.Sprintf("WH/IN/TMP-%d", time.Now().UnixNano())
+	if err := tx.QueryRow(ctx, `
+		INSERT INTO inventory.stock_pickings (name, origin, picking_type, location_id, location_dest_id, state)
+		VALUES ($1, $2, $3, 3, 1, 'assigned') RETURNING id
+	`, tempName, in.Origin, string(in.PickingType)).Scan(&pickingID); err != nil {
+		return domain.Picking{}, err
+	}
+	finalName := fmt.Sprintf("WH/IN/%05d", pickingID)
+	if _, err := tx.Exec(ctx, `UPDATE inventory.stock_pickings SET name=$1 WHERE id=$2`, finalName, pickingID); err != nil {
+		return domain.Picking{}, err
+	}
+	for _, l := range in.Lines {
+		var prodID int64
+		var sku string
+		if err := tx.QueryRow(ctx, `SELECT id, sku FROM inventory.products WHERE UPPER(sku)=UPPER($1)`, strings.TrimSpace(l.SKU)).Scan(&prodID, &sku); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return domain.Picking{}, domain.ErrNotFound
+			}
+			return domain.Picking{}, err
+		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO inventory.stock_moves (picking_id, product_id, sku, product_uom_qty, reserved_qty, done_qty, location_id, location_dest_id, origin, state)
+			VALUES ($1, $2, $3, $4, 0, 0, 3, 1, $5, 'assigned')
+		`, pickingID, prodID, sku, l.Qty, in.Origin); err != nil {
+			return domain.Picking{}, err
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return domain.Picking{}, err
+	}
+	list, err := r.ListPickings(ctx, in.Origin)
+	if err != nil {
+		return domain.Picking{}, err
+	}
+	for _, pk := range list {
+		if pk.ID == pickingID {
+			return pk, nil
+		}
+	}
+	return domain.Picking{ID: pickingID, Name: finalName, Origin: in.Origin, State: domain.StateAssigned}, nil
+}
+
+func (r *PostgresRepository) ValidatePicking(ctx context.Context, pickingID int64) (domain.Picking, error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return domain.Picking{}, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var pType, state, origin string
+	err = tx.QueryRow(ctx, `SELECT picking_type, state, origin FROM inventory.stock_pickings WHERE id=$1 FOR UPDATE`, pickingID).Scan(&pType, &state, &origin)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.Picking{}, domain.ErrNotFound
+		}
+		return domain.Picking{}, err
+	}
+	if state == string(domain.StateDone) || state == string(domain.StateCancel) {
+		return domain.Picking{}, domain.ErrInvalidState
+	}
+
+	rows, err := tx.Query(ctx, `SELECT id, product_id, product_uom_qty::float8, reserved_qty::float8 FROM inventory.stock_moves WHERE picking_id=$1`, pickingID)
+	if err != nil {
+		return domain.Picking{}, err
+	}
+	type mv struct {
+		id, productID int64
+		demand, res   float64
+	}
+	var moves []mv
+	for rows.Next() {
+		var m mv
+		if err := rows.Scan(&m.id, &m.productID, &m.demand, &m.res); err != nil {
+			rows.Close()
+			return domain.Picking{}, err
+		}
+		moves = append(moves, m)
+	}
+	rows.Close()
+
+	for _, m := range moves {
+		if pType == string(domain.PickingIncoming) {
+			_, err = tx.Exec(ctx, `
+				UPDATE inventory.stock_quants SET quantity = quantity + $1, updated_at = NOW()
+				WHERE product_id = $2 AND location_id = 1
+			`, m.demand, m.productID)
+		} else if pType == string(domain.PickingOutgoing) {
+			_, err = tx.Exec(ctx, `
+				UPDATE inventory.stock_quants
+				SET reserved_quantity = GREATEST(0, reserved_quantity - $1),
+				    quantity = GREATEST(0, quantity - $2),
+				    updated_at = NOW()
+				WHERE product_id = $3 AND location_id = 1
+			`, m.res, m.demand, m.productID)
+		}
+		if err != nil {
+			return domain.Picking{}, err
+		}
+		if _, err := tx.Exec(ctx, `
+			UPDATE inventory.stock_moves SET reserved_qty = 0, done_qty = $1, state = 'done', updated_at = NOW() WHERE id = $2
+		`, m.demand, m.id); err != nil {
+			return domain.Picking{}, err
+		}
+	}
+	if _, err := tx.Exec(ctx, `UPDATE inventory.stock_pickings SET state='done', date_done=NOW() WHERE id=$1`, pickingID); err != nil {
+		return domain.Picking{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return domain.Picking{}, err
+	}
+	list, err := r.ListPickings(ctx, origin)
+	if err != nil {
+		return domain.Picking{}, err
+	}
+	for _, pk := range list {
+		if pk.ID == pickingID {
+			return pk, nil
+		}
+	}
+	return domain.Picking{ID: pickingID, State: domain.StateDone}, nil
+}
+
+func (r *PostgresRepository) AdjustStock(ctx context.Context, in domain.AdjustmentInput) (domain.Quant, error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return domain.Quant{}, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var prodID int64
+	var sku, name string
+	if err := tx.QueryRow(ctx, `SELECT id, sku, name FROM inventory.products WHERE UPPER(sku)=UPPER($1)`, strings.TrimSpace(in.SKU)).Scan(&prodID, &sku, &name); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.Quant{}, domain.ErrNotFound
+		}
+		return domain.Quant{}, err
+	}
+
+	var reserved float64
+	if err := tx.QueryRow(ctx, `SELECT reserved_quantity::float8 FROM inventory.stock_quants WHERE product_id=$1 AND location_id=1 FOR UPDATE`, prodID).Scan(&reserved); err != nil {
+		return domain.Quant{}, err
+	}
+	if in.NewQuantity < reserved {
+		return domain.Quant{}, domain.ErrInsufficientStock
+	}
+	if _, err := tx.Exec(ctx, `UPDATE inventory.stock_quants SET quantity=$1, updated_at=NOW() WHERE product_id=$2 AND location_id=1`, in.NewQuantity, prodID); err != nil {
+		return domain.Quant{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return domain.Quant{}, err
+	}
+	return domain.Quant{
+		ProductID: prodID, SKU: sku, ProductName: name, LocationID: 1, LocationName: "WH/Stock",
+		Quantity: in.NewQuantity, ReservedQuantity: reserved, AvailableQuantity: math.Max(0, in.NewQuantity-reserved),
+		UpdatedAt: time.Now().UTC(),
+	}, nil
+}
+
+func (r *PostgresRepository) ListOrderpoints(ctx context.Context, onlyLowStock bool) ([]domain.Orderpoint, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT op.id, op.name, op.product_id, p.sku, p.name, op.location_id,
+		       op.product_min_qty::float8, op.product_max_qty::float8,
+		       COALESCE(q.quantity, 0)::float8 AS on_hand,
+		       (COALESCE(q.quantity, 0) - COALESCE((
+		         SELECT SUM(m.product_uom_qty) FROM inventory.stock_moves m
+		         JOIN inventory.stock_pickings pk ON pk.id = m.picking_id
+		         WHERE m.product_id = p.id AND pk.picking_type = 'outgoing' AND m.state IN ('waiting','confirmed','assigned','partially_available')
+		       ), 0) + COALESCE((
+		         SELECT SUM(m.product_uom_qty) FROM inventory.stock_moves m
+		         JOIN inventory.stock_pickings pk ON pk.id = m.picking_id
+		         WHERE m.product_id = p.id AND pk.picking_type = 'incoming' AND m.state IN ('waiting','confirmed','assigned','partially_available')
+		       ), 0))::float8 AS forecast,
+		       op.active
+		FROM inventory.stock_orderpoints op
+		JOIN inventory.products p ON p.id = op.product_id
+		LEFT JOIN inventory.stock_quants q ON q.product_id = op.product_id AND q.location_id = op.location_id
+		ORDER BY op.product_id ASC
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []domain.Orderpoint
+	for rows.Next() {
+		var op domain.Orderpoint
+		if err := rows.Scan(&op.ID, &op.Name, &op.ProductID, &op.SKU, &op.ProductName, &op.LocationID, &op.ProductMinQty, &op.ProductMaxQty, &op.QtyOnHand, &op.QtyForecast, &op.Active); err != nil {
+			return nil, err
+		}
+		op.IsLowStock = op.QtyForecast < op.ProductMinQty
+		if op.IsLowStock {
+			op.QtyToOrder = math.Max(0, math.Max(op.ProductMinQty, op.ProductMaxQty)-op.QtyForecast)
+		}
+		if onlyLowStock && !op.IsLowStock {
+			continue
+		}
+		out = append(out, op)
+	}
+	return out, rows.Err()
+}
+
+func (r *PostgresRepository) UpsertOrderpoint(ctx context.Context, sku string, minQty, maxQty float64) (domain.Orderpoint, error) {
+	var prodID int64
+	if err := r.pool.QueryRow(ctx, `SELECT id FROM inventory.products WHERE UPPER(sku)=UPPER($1)`, strings.TrimSpace(sku)).Scan(&prodID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.Orderpoint{}, domain.ErrNotFound
+		}
+		return domain.Orderpoint{}, err
+	}
+	_, err := r.pool.Exec(ctx, `
+		INSERT INTO inventory.stock_orderpoints (name, product_id, location_id, product_min_qty, product_max_qty, active)
+		VALUES ($1, $2, 1, $3, $4, true)
+		ON CONFLICT (product_id, location_id) DO UPDATE
+		SET product_min_qty = EXCLUDED.product_min_qty, product_max_qty = EXCLUDED.product_max_qty, active = true
+	`, fmt.Sprintf("OP/%05d", prodID), prodID, minQty, maxQty)
+	if err != nil {
+		return domain.Orderpoint{}, err
+	}
+	all, err := r.ListOrderpoints(ctx, false)
+	if err != nil {
+		return domain.Orderpoint{}, err
+	}
+	for _, op := range all {
+		if op.ProductID == prodID {
+			return op, nil
+		}
+	}
+	return domain.Orderpoint{}, domain.ErrNotFound
+}
+
+func (r *PostgresRepository) GetIdempotency(ctx context.Context, key string) (*domain.IdempotencyRecord, error) {
+	var rec domain.IdempotencyRecord
+	err := r.pool.QueryRow(ctx, `SELECT key, endpoint, status_code, response_body FROM inventory.idempotency_keys WHERE key=$1`, key).
+		Scan(&rec.Key, &rec.Endpoint, &rec.StatusCode, &rec.ResponseBody)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &rec, nil
+}
+
+func (r *PostgresRepository) SaveIdempotency(ctx context.Context, rec domain.IdempotencyRecord) error {
+	_, err := r.pool.Exec(ctx, `
+		INSERT INTO inventory.idempotency_keys (key, endpoint, status_code, response_body)
+		VALUES ($1, $2, $3, $4::jsonb)
+		ON CONFLICT (key) DO NOTHING
+	`, rec.Key, rec.Endpoint, rec.StatusCode, string(rec.ResponseBody))
+	return err
+}

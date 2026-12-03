@@ -1,0 +1,74 @@
+openapi: 3.1.0
+info:
+  title: Stockly Orders API (Laravel)
+  version: 1.0.0
+  description: Port of Odoo 20 sale, sale_stock, mail, and base modules.
+paths:
+  /api/health:
+    get:
+      summary: Health check
+      responses:
+        "200":
+          description: Healthy
+  /api/orders:
+    get:
+      summary: List orders (filterable by status, partner_id, telegram_chat_id)
+      responses:
+        "200":
+          description: Orders list
+    post:
+      summary: Place an order (supports Lab 2 {sku, quantity} or multi-line Odoo order)
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          schema:
+            type: string
+      responses:
+        "201":
+          description: Order created and stock reserved
+        "422":
+          description: Validation error or Out of Stock (mapped from Go 409)
+  /api/orders/{id}:
+    get:
+      summary: Fetch single order with lines and mail chatter
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Order detail
+  /api/orders/{id}/confirm:
+    post:
+      summary: Confirm a draft/sent quotation and reserve stock in Inventory
+      responses:
+        "200":
+          description: Confirmed
+  /api/orders/{id}/deliver:
+    post:
+      summary: Mark order delivered and validate Inventory picking
+      responses:
+        "200":
+          description: Delivered
+  /api/orders/{id}/cancel:
+    post:
+      summary: Cancel order, release stock in Inventory, and notify Admin/Customer
+      responses:
+        "200":
+          description: Cancelled
+        "409":
+          description: Order is locked and cannot be cancelled
+  /api/partners:
+    get:
+      summary: List customers/partners
+      responses:
+        "200":
+          description: Partner list
+  /api/notifications:
+    get:
+      summary: List outbound email & Telegram notifications
+      responses:
+        "200":
+          description: Notification log

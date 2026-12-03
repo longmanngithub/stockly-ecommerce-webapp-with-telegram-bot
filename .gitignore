@@ -1,0 +1,29 @@
+# Odoo 20 reference source (kept locally outside repo)
+odoo-20.0.post20261201/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Dependencies & build outputs
+node_modules/
+vendor/
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.next/
+out/
+dist/
+build/
+coverage/
+*.sqlite3
+*.sqlite
+*.db
+*.log
+.DS_Store
+
+# IDE
+.vscode/
+.idea/

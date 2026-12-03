@@ -1,0 +1,183 @@
+export interface ProductDTO {
+  id: number;
+  sku: string;
+  name: string;
+  category_name: string;
+  price: number;
+  old_price: number;
+  free_qty: number;
+  qty_available: number;
+  reserved_qty: number;
+  min_qty: number;
+  is_low_stock: boolean;
+}
+
+export interface PriceDTO {
+  sku: string;
+  quantity: number;
+  pricelist_name: string;
+  base_price: number;
+  unit_price: number;
+  discount_pct: number;
+}
+
+export interface OrderDTO {
+  id: number;
+  name: string;
+  partner_name: string;
+  country_code: string;
+  state: string;
+  delivery_status: string;
+  amount_total: number;
+  picking_ref?: string;
+  created_at?: string;
+  lines?: Array<{
+    sku: string;
+    product_name: string;
+    product_uom_qty: number;
+    price_unit: number;
+    price_total: number;
+  }>;
+}
+
+export interface OrderpointDTO {
+  sku: string;
+  product_name: string;
+  qty_on_hand: number;
+  qty_forecast: number;
+  product_min_qty: number;
+  qty_to_order: number;
+  is_low_stock: boolean;
+}
+
+export interface DailySaleDTO {
+  day: string | null;
+  sku: string;
+  product_name: string;
+  units: number;
+  revenue: number;
+}
+
+export interface SummaryDTO {
+  total_orders: number;
+  total_customers: number;
+  total_revenue: number;
+  cancelled_orders: number;
+  orders_delta_pct: number;
+  revenue_delta_pct: number;
+}
+
+export interface StocklyClient {
+  listProducts(category?: string): Promise<ProductDTO[]>;
+  getProduct(sku: string): Promise<ProductDTO>;
+  getPrice(sku: string, qty: number): Promise<PriceDTO>;
+  listQuants(): Promise<Array<{ sku: string; product_name: string; quantity: number; reserved_quantity: number; available_quantity: number }>>;
+  listLowStock(): Promise<OrderpointDTO[]>;
+  linkTelegram(email: string, chatId: string, username?: string): Promise<{ linked: boolean; partner: { name: string; email: string } }>;
+  placeOrder(params: { sku: string; quantity: number; chatId: string; username?: string; customerName?: string }): Promise<OrderDTO>;
+  listOrders(filter?: { chatId?: string; status?: string }): Promise<OrderDTO[]>;
+  getOrder(ref: string): Promise<OrderDTO>;
+  cancelOrder(ref: string, reason?: string): Promise<OrderDTO>;
+  getDailySales(): Promise<DailySaleDTO[]>;
+  getSummary(): Promise<SummaryDTO>;
+}
+
+async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
+  try {
+    const res = await fetch(url, {
+      ...init,
+      signal: controller.signal,
+      headers: {
+        "Content-Type": "application/json",
+        ...(init?.headers ?? {}),
+      },
+    });
+    const text = await res.text();
+    const data = text ? JSON.parse(text) : {};
+    if (!res.ok) {
+      const errMsg = data?.message || data?.error || `HTTP ${res.status}`;
+      const err = new Error(errMsg) as Error & { status?: number };
+      err.status = res.status;
+      throw err;
+    }
+    return data as T;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export function createHttpStocklyClient(urls?: {
+  inventoryUrl?: string;
+  ordersUrl?: string;
+  reportsUrl?: string;
+}): StocklyClient {
+  const inventoryUrl = (urls?.inventoryUrl || process.env.INVENTORY_URL || "http://inventory:8080").replace(/\/$/, "");
+  const ordersUrl = (urls?.ordersUrl || process.env.ORDERS_URL || "http://orders:8000").replace(/\/$/, "");
+  const reportsUrl = (urls?.reportsUrl || process.env.REPORTS_URL || "http://reports:8001").replace(/\/$/, "");
+
+  return {
+    async listProducts(category?: string) {
+      const q = category ? `?search=${encodeURIComponent(category)}` : "";
+      const res = await fetchJson<{ data: ProductDTO[] }>(`${inventoryUrl}/api/v1/products${q}`);
+      return res.data ?? [];
+    },
+    getProduct(sku: string) {
+      return fetchJson<ProductDTO>(`${inventoryUrl}/products/${encodeURIComponent(sku)}`);
+    },
+    getPrice(sku: string, qty: number) {
+      return fetchJson<PriceDTO>(`${inventoryUrl}/api/v1/products/${encodeURIComponent(sku)}/price?qty=${qty}`);
+    },
+    async listQuants() {
+      const res = await fetchJson<{ data: Array<{ sku: string; product_name: string; quantity: number; reserved_quantity: number; available_quantity: number }> }>(`${inventoryUrl}/api/v1/stock/quants`);
+      return res.data ?? [];
+    },
+    async listLowStock() {
+      const res = await fetchJson<{ data: OrderpointDTO[] }>(`${inventoryUrl}/api/v1/stock/orderpoints/low-stock`);
+      return res.data ?? [];
+    },
+    linkTelegram(email: string, chatId: string, username?: string) {
+      return fetchJson(`${ordersUrl}/api/partners/link-telegram`, {
+        method: "POST",
+        body: JSON.stringify({ email, telegram_chat_id: chatId, telegram_username: username }),
+      });
+    },
+    placeOrder({ sku, quantity, chatId, username, customerName }) {
+      return fetchJson<OrderDTO>(`${ordersUrl}/api/orders`, {
+        method: "POST",
+        body: JSON.stringify({
+          sku,
+          quantity,
+          source: "telegram",
+          telegram_chat_id: chatId,
+          telegram_username: username,
+          customer_name: customerName,
+        }),
+      });
+    },
+    async listOrders(filter) {
+      const params = new URLSearchParams();
+      if (filter?.chatId) params.set("telegram_chat_id", filter.chatId);
+      if (filter?.status) params.set("status", filter.status);
+      const qs = params.toString() ? `?${params.toString()}` : "";
+      const res = await fetchJson<{ data: OrderDTO[] }>(`${ordersUrl}/api/orders${qs}`);
+      return res.data ?? [];
+    },
+    getOrder(ref: string) {
+      return fetchJson<OrderDTO>(`${ordersUrl}/api/orders/${encodeURIComponent(ref)}`);
+    },
+    cancelOrder(ref: string, reason?: string) {
+      return fetchJson<OrderDTO>(`${ordersUrl}/api/orders/${encodeURIComponent(ref)}/cancel`, {
+        method: "POST",
+        body: JSON.stringify({ reason: reason || "Cancelled via Telegram" }),
+      });
+    },
+    getDailySales() {
+      return fetchJson<DailySaleDTO[]>(`${reportsUrl}/api/reports/daily-sales`);
+    },
+    getSummary() {
+      return fetchJson<SummaryDTO>(`${reportsUrl}/api/reports/summary?period=monthly`);
+    },
+  };
+}
