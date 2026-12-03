@@ -28,6 +28,7 @@ func (m *MemoryRepository) seedERP() {
 	m.lots[1] = domain.StockLot{ID: 1, Name: "LOT-2026-001", ProductID: 1, SKU: "SKU-1", ProductName: "Jacquemus Largo", Quantity: 118, Note: "Initial European cotton batch", CreatedAt: now}
 	m.lots[2] = domain.StockLot{ID: 2, Name: "LOT-2026-002", ProductID: 8, SKU: "SKU-8", ProductName: "Atelier Puffer Vest", Quantity: 14, Note: "Recycled down lot", CreatedAt: now}
 	m.nextLotID = 3
+	m.seedFullERP()
 }
 
 func (m *MemoryRepository) ListWarehouses(ctx context.Context) ([]domain.Warehouse, error) {
@@ -448,10 +449,17 @@ func (m *MemoryRepository) createPOLocked(in domain.CreatePurchaseOrderInput) (d
 		})
 	}
 	now := time.Now().UTC()
+	initState := domain.POStateDraft
+	if in.ApprovalRequired && !in.AutoConfirm {
+		initState = domain.POStateToApprove
+	}
 	po := domain.PurchaseOrder{
 		ID: id, Name: fmt.Sprintf("PO%05d", id), SupplierID: sup.ID, SupplierName: sup.Name,
 		WarehouseID: whID, WarehouseCode: whCode, Origin: strings.TrimSpace(in.Origin),
-		State: domain.POStateDraft, AmountTotal: math.Round(total*100) / 100, Currency: "USD",
+		State: initState, ReceiptStatus: "pending", InvoiceStatus: "no",
+		PaymentTerms: strings.TrimSpace(in.PaymentTerms), VendorRef: strings.TrimSpace(in.VendorRef),
+		Incoterm: strings.TrimSpace(in.Incoterm), AgreementID: in.AgreementID,
+		ApprovalRequired: in.ApprovalRequired, AmountTotal: math.Round(total*100) / 100, Currency: "USD",
 		ExpectedDate: now.AddDate(0, 0, sup.LeadTimeDay), Notes: in.Notes, Lines: lines, CreatedAt: now,
 	}
 	m.purchaseOrders[id] = po
@@ -469,28 +477,39 @@ func (m *MemoryRepository) confirmPOLocked(id int64) (domain.PurchaseOrder, erro
 	if !ok {
 		return domain.PurchaseOrder{}, domain.ErrNotFound
 	}
-	if po.State != domain.POStateDraft && po.State != domain.POStateSent {
+	if po.State != domain.POStateDraft && po.State != domain.POStateSent && po.State != domain.POStateToApprove {
 		return domain.PurchaseOrder{}, domain.ErrInvalidState
 	}
 	now := time.Now().UTC()
 	pkID := m.nextPickingID
 	m.nextPickingID++
 	pkName := fmt.Sprintf("%s/IN/%05d", po.WarehouseCode, pkID)
+	dstLocID := int64(1)
+	for _, l := range m.locations {
+		if l.WarehouseID != nil && *l.WarehouseID == po.WarehouseID && l.Usage == domain.LocationInternal && strings.HasSuffix(l.CompleteName, "/Stock") {
+			dstLocID = l.ID
+			break
+		}
+	}
 	var moves []domain.Move
 	for _, l := range po.Lines {
 		mvID := m.nextMoveID
 		m.nextMoveID++
 		moves = append(moves, domain.Move{
 			ID: mvID, PickingID: pkID, ProductID: l.ProductID, SKU: l.SKU, ProductName: l.ProductName,
-			DemandQty: l.Quantity, ReservedQty: 0, DoneQty: 0, LocationID: 3, LocationDestID: 1,
+			DemandQty: l.Quantity, ReservedQty: 0, DoneQty: 0, LocationID: 3, LocationDestID: dstLocID,
 			Origin: po.Name, State: domain.StateAssigned, CreatedAt: now,
 		})
 	}
 	m.pickings[pkID] = domain.Picking{
 		ID: pkID, Name: pkName, Origin: po.Name, PickingType: domain.PickingIncoming,
-		LocationID: 3, LocationDestID: 1, State: domain.StateAssigned, ScheduledDate: po.ExpectedDate, Moves: moves,
+		LocationID: 3, LocationDestID: dstLocID, State: domain.StateAssigned, ScheduledDate: po.ExpectedDate, Moves: moves,
 	}
 	po.State = domain.POStatePurchase
+	po.ReceiptStatus = "pending"
+	if po.InvoiceStatus == "" {
+		po.InvoiceStatus = "no"
+	}
 	po.ReceiptPickingID = &pkID
 	po.ReceiptRef = pkName
 	m.purchaseOrders[id] = po
@@ -514,11 +533,18 @@ func (m *MemoryRepository) ReceivePurchaseOrder(ctx context.Context, id int64) (
 				mv := &pk.Moves[i]
 				mv.DoneQty = mv.DemandQty
 				mv.State = domain.StateDone
-				q := m.quants[mv.ProductID]
+				q := m.getLocQuantLocked(mv.ProductID, mv.LocationDestID)
 				q.Quantity += mv.DoneQty
 				q.AvailableQuantity = math.Max(0, q.Quantity-q.ReservedQuantity)
 				q.UpdatedAt = now
-				m.quants[mv.ProductID] = q
+				m.setLocQuantLocked(q)
+				prod := m.products[strings.ToUpper(mv.SKU)]
+				m.valuations = append(m.valuations, domain.ValuationLayer{
+					ID: m.nextValuationID, ProductID: mv.ProductID, SKU: mv.SKU, ProductName: mv.ProductName,
+					Quantity: mv.DoneQty, UnitCost: prod.StandardPrice, Value: math.Round(mv.DoneQty*prod.StandardPrice*100) / 100,
+					Method: "avco", Reference: po.Name, CreatedAt: now,
+				})
+				m.nextValuationID++
 			}
 			pk.State = domain.StateDone
 			pk.DateDone = &now
@@ -529,6 +555,10 @@ func (m *MemoryRepository) ReceivePurchaseOrder(ctx context.Context, id int64) (
 		po.Lines[i].ReceivedQty = po.Lines[i].Quantity
 	}
 	po.State = domain.POStateDone
+	po.ReceiptStatus = "full"
+	if po.InvoiceStatus == "" || po.InvoiceStatus == "no" {
+		po.InvoiceStatus = "to_invoice"
+	}
 	m.purchaseOrders[id] = po
 	return po, nil
 }

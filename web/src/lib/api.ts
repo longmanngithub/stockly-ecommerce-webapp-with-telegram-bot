@@ -97,6 +97,7 @@ export interface Quant {
   product_id: number;
   sku: string;
   product_name: string;
+  location_id: number;
   location_name: string;
   quantity: number;
   reserved_quantity: number;
@@ -109,6 +110,15 @@ export interface Picking {
   name: string;
   origin: string;
   picking_type: string;
+  location_id: number;
+  location_name?: string;
+  location_dest_id: number;
+  location_dest_name?: string;
+  partner_name?: string;
+  priority?: string;
+  note?: string;
+  backorder_id?: number | null;
+  batch_id?: number | null;
   state: string;
   scheduled_date: string;
   date_done?: string;
@@ -119,8 +129,36 @@ export interface Picking {
     product_uom_qty: number;
     reserved_qty: number;
     done_qty: number;
+    location_id?: number;
+    location_name?: string;
+    location_dest_id?: number;
+    location_dest_name?: string;
+    lot_name?: string;
+    package_name?: string;
+    uom_name?: string;
     state: string;
   }>;
+}
+
+export interface StockMoveRow {
+  id: number;
+  picking_id: number;
+  product_id: number;
+  sku: string;
+  product_name?: string;
+  product_uom_qty: number;
+  reserved_qty: number;
+  done_qty: number;
+  location_id: number;
+  location_name?: string;
+  location_dest_id: number;
+  location_dest_name?: string;
+  lot_name?: string;
+  package_name?: string;
+  uom_name?: string;
+  origin: string;
+  state: string;
+  created_at: string;
 }
 
 export interface Orderpoint {
@@ -142,14 +180,31 @@ export interface SaleOrder {
   partner_id: number;
   partner_name: string;
   country_code: string;
+  sales_team_id?: number | null;
+  sales_team_name?: string | null;
   state: string;
   locked: boolean;
   delivery_status: string;
+  invoicing_policy?: string;
+  invoice_status?: string;
+  payment_terms?: string;
+  payment_term_id?: number | null;
+  fiscal_position_id?: number | null;
+  validity_date?: string | null;
   amount_untaxed: number;
   amount_tax: number;
   amount_total: number;
+  margin_total?: number;
   picking_ref?: string;
   source: string;
+  utm_campaign?: string | null;
+  utm_medium?: string | null;
+  utm_source?: string | null;
+  signed_by?: string | null;
+  signed_at?: string | null;
+  optional_lines?: Array<{ sku: string; product_name?: string; quantity: number; price_unit: number }>;
+  template_id?: number | null;
+  note?: string | null;
   date_order?: string;
   created_at?: string;
   lines: Array<{
@@ -158,10 +213,15 @@ export interface SaleOrder {
     product_name: string;
     category_name: string;
     product_uom_qty: number;
+    uom_name?: string;
     qty_delivered: number;
+    qty_invoiced?: number;
     price_unit: number;
+    purchase_cost?: number;
+    margin?: number;
     old_price: number;
     discount: number;
+    tax_rate?: number;
     price_subtotal: number;
     price_total: number;
   }>;
@@ -180,12 +240,26 @@ export interface Partner {
   id: number;
   name: string;
   email: string | null;
+  phone?: string | null;
   country_code: string;
   city: string | null;
+  street?: string | null;
+  zip?: string | null;
   segment: string;
+  partner_type?: "customer" | "vendor" | "both";
+  vat?: string | null;
+  payment_term_id?: number | null;
+  pricelist_id?: number | null;
+  credit_limit?: number;
+  tags?: string[] | null;
+  notes?: string | null;
+  avatar_url?: string | null;
+  is_company?: boolean;
   telegram_chat_id: string | null;
   telegram_username: string | null;
   orders_count?: number;
+  invoices_count?: number;
+  active?: boolean;
 }
 
 export interface SummaryReport {
@@ -314,9 +388,17 @@ export interface PurchaseOrder {
   warehouse_code: string;
   origin?: string;
   state: string;
+  receipt_status?: string;
+  invoice_status?: string;
+  payment_terms?: string;
+  vendor_ref?: string;
+  incoterm?: string;
+  agreement_id?: number | null;
+  approval_required?: boolean;
   amount_total: number;
   currency: string;
   expected_date: string;
+  receipt_picking_id?: number | null;
   receipt_ref?: string;
   notes?: string;
   lines: Array<{
@@ -335,6 +417,9 @@ export interface Warehouse {
   id: number;
   code: string;
   name: string;
+  reception_steps?: string;
+  delivery_steps?: string;
+  address?: string;
 }
 
 export interface StockLocation {
@@ -343,6 +428,216 @@ export interface StockLocation {
   complete_name: string;
   usage: string;
   warehouse_id?: number | null;
+  parent_id?: number | null;
+  removal_strategy?: string;
+  max_capacity?: number;
+  active?: boolean;
+}
+
+export interface UnitOfMeasure {
+  id: number;
+  name: string;
+  category: string;
+  uom_type: string;
+  ratio: number;
+  active: boolean;
+}
+
+export interface ProductAttribute {
+  id: number;
+  name: string;
+  create_mode: string;
+  values: Array<{ id: number; attribute_id: number; name: string; html_color?: string }>;
+}
+
+export interface PutawayRule {
+  id: number;
+  location_in_id: number;
+  location_in_name: string;
+  sku?: string;
+  category_id?: number | null;
+  category_name?: string;
+  location_out_id: number;
+  location_out_name: string;
+  active: boolean;
+}
+
+export interface StockRoute {
+  id: number;
+  name: string;
+  active: boolean;
+  rules: Array<{
+    id: number;
+    name: string;
+    action: string;
+    location_src_id: number;
+    location_src_name: string;
+    location_dest_id: number;
+    location_dest_name: string;
+    sequence: number;
+  }>;
+}
+
+export interface StockPackageType {
+  id: number;
+  name: string;
+  max_weight: number;
+  width: number;
+  length: number;
+  height: number;
+}
+
+export interface StockPackage {
+  id: number;
+  name: string;
+  package_type_id?: number | null;
+  type_name?: string;
+  location_id: number;
+  location_name: string;
+  weight: number;
+  contents: Array<{ sku: string; product_name: string; quantity: number }>;
+  created_at: string;
+}
+
+export interface PickingBatch {
+  id: number;
+  name: string;
+  state: string;
+  user_name?: string;
+  picking_ids: number[];
+  pickings?: Picking[];
+  created_at: string;
+}
+
+export interface ValuationLayer {
+  id: number;
+  product_id: number;
+  sku: string;
+  product_name: string;
+  quantity: number;
+  unit_cost: number;
+  value: number;
+  method: string;
+  reference: string;
+  created_at: string;
+}
+
+export interface LandedCost {
+  id: number;
+  name: string;
+  picking_id: number;
+  picking_ref: string;
+  split_method: string;
+  total_cost: number;
+  lines: Array<{ name: string; amount: number }>;
+  state: string;
+  created_at: string;
+}
+
+export interface StockForecast {
+  sku: string;
+  product_name: string;
+  on_hand: number;
+  incoming: number;
+  outgoing: number;
+  forecasted: number;
+  entries?: Array<{
+    document_type: string;
+    reference: string;
+    direction: string;
+    quantity: number;
+    scheduled_at: string;
+    running_qty: number;
+  }>;
+}
+
+export interface PurchaseAgreement {
+  id: number;
+  name: string;
+  agreement_type: "blanket" | "tender";
+  supplier_id: number;
+  supplier_name: string;
+  state: string;
+  start_date: string;
+  end_date: string;
+  notes?: string;
+  lines: Array<{
+    id: number;
+    sku: string;
+    product_name: string;
+    quantity: number;
+    ordered_qty: number;
+    price_unit: number;
+  }>;
+  po_ids?: number[];
+  created_at: string;
+}
+
+export interface SalesTeam {
+  id: number;
+  name: string;
+  invoiced_target: number;
+  active: boolean;
+}
+
+export interface TaxDef {
+  id: number;
+  name: string;
+  type_tax_use: "sale" | "purchase" | "none";
+  amount_type: "percent" | "fixed";
+  amount: number;
+  active: boolean;
+}
+
+export interface PaymentTerm {
+  id: number;
+  name: string;
+  days: number;
+  note?: string | null;
+  active: boolean;
+}
+
+export interface JournalDef {
+  id: number;
+  name: string;
+  code: string;
+  type: "sale" | "purchase" | "bank" | "cash" | "general";
+  currency: string;
+  active: boolean;
+}
+
+export interface CurrencyDef {
+  id: number;
+  code: string;
+  name: string;
+  symbol: string;
+  rate: number;
+  active: boolean;
+}
+
+export interface FiscalPosition {
+  id: number;
+  name: string;
+  country_code?: string | null;
+  tax_rate_override?: number | null;
+  auto_apply: boolean;
+  active: boolean;
+}
+
+export interface PaymentItem {
+  id: number;
+  name: string;
+  invoice_id?: number | null;
+  partner_id: number;
+  partner?: Partner;
+  journal?: JournalDef;
+  payment_type: "inbound" | "outbound";
+  payment_method: string;
+  amount: number;
+  currency: string;
+  payment_date: string;
+  memo?: string | null;
+  state: string;
 }
 
 export interface StockLot {
@@ -417,15 +712,30 @@ export interface PlatformSettings {
 export interface Invoice {
   id: number;
   name: string;
-  sale_order_id: number;
-  order_name?: string;
+  move_type?: "out_invoice" | "out_refund" | "in_invoice" | "in_refund";
+  sale_order_id?: number | null;
+  order_name?: string | null;
+  purchase_order_id?: number | null;
+  purchase_order_ref?: string | null;
+  partner_id?: number;
   partner_name: string;
+  journal_id?: number | null;
+  journal_name?: string | null;
   state: "draft" | "posted" | "paid" | "cancel";
+  payment_state?: "not_paid" | "partial" | "paid" | "reversed";
+  currency?: string;
+  amount_untaxed?: number;
+  amount_tax?: number;
   amount_total: number;
   amount_paid: number;
+  amount_residual?: number;
   payment_method?: string | null;
+  three_way_match?: "matched" | "partial" | "exception" | "na";
+  reversed_entry_id?: number | null;
+  notes?: string | null;
   due_date?: string | null;
   paid_at?: string | null;
+  created_at?: string | null;
 }
 
 export interface QuotationTemplate {
@@ -626,7 +936,7 @@ export const api = {
     apiFetch<Picking>(`/api/proxy/inventory/api/v1/stock/pickings/${id}/validate`, {
       method: "POST",
     }),
-  adjustStock: (body: { sku: string; new_quantity: number; reason: string }) =>
+  adjustStock: (body: { sku: string; location_id?: number; new_quantity: number; reason: string }) =>
     apiFetch<Quant>("/api/proxy/inventory/api/v1/stock/adjustments", {
       method: "POST",
       body: JSON.stringify(body),
@@ -656,7 +966,20 @@ export const api = {
     apiFetch<SaleOrder>(`/api/proxy/orders/api/orders/${encodeURIComponent(name)}`),
   createOrder: (body: {
     partner_id?: number;
-    lines: Array<{ sku: string; quantity: number }>;
+    customer_name?: string;
+    customer_email?: string;
+    pricelist_id?: number;
+    template_id?: number;
+    sales_team_id?: number;
+    payment_term_id?: number;
+    fiscal_position_id?: number;
+    invoicing_policy?: "ordered" | "delivered";
+    validity_date?: string;
+    utm_campaign?: string;
+    utm_medium?: string;
+    utm_source?: string;
+    optional_lines?: Array<{ sku: string; product_name?: string; quantity: number; price_unit: number }>;
+    lines: Array<{ sku: string; quantity: number; discount?: number; tax_id?: number; uom_name?: string }>;
     auto_confirm?: boolean;
     source?: "web" | "telegram" | "api";
     note?: string;
@@ -677,7 +1000,8 @@ export const api = {
     apiFetch<SaleOrder>(`/api/proxy/orders/api/orders/${encodeURIComponent(name)}/cancel`, {
       method: "POST",
     }),
-  listPartners: () => apiFetch<{ data: Partner[] }>("/api/proxy/orders/api/partners"),
+  listPartners: (params?: { partner_type?: string; search?: string }) =>
+    apiFetch<{ data: Partner[] }>(`/api/proxy/orders/api/partners${buildQuery(params)}`),
   listNotifications: () =>
     apiFetch<{ data: NotificationItem[] }>("/api/proxy/orders/api/notifications"),
   listAuditLogs: (params?: { page?: number; per_page?: number; action?: string }) =>
@@ -721,23 +1045,45 @@ export const api = {
       }
     ),
 
-  // Multi-Warehouse, Returns, Lots & Scrap
+  // Multi-Warehouse, Returns, Lots, Scrap & Full ERP Inventory
   listWarehouses: () => apiFetch<{ data: Warehouse[] }>("/api/proxy/inventory/api/v1/warehouses"),
-  createWarehouse: (body: { code: string; name: string }) =>
+  createWarehouse: (body: { code: string; name: string; reception_steps?: string; delivery_steps?: string; address?: string }) =>
     apiFetch<Warehouse>("/api/proxy/inventory/api/v1/warehouses", {
       method: "POST",
       body: JSON.stringify(body),
     }),
   listLocations: () => apiFetch<{ data: StockLocation[] }>("/api/proxy/inventory/api/v1/locations"),
+  createLocation: (body: { name: string; usage?: string; warehouse_id?: number | null; removal_strategy?: string; max_capacity?: number }) =>
+    apiFetch<StockLocation>("/api/proxy/inventory/api/v1/locations", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
   createPicking: (body: {
     origin: string;
     picking_type: "incoming" | "outgoing" | "internal";
-    lines: Array<{ sku: string; qty: number }>;
+    location_id?: number;
+    location_dest_id?: number;
+    partner_name?: string;
+    scheduled_date?: string;
+    priority?: "normal" | "urgent";
+    note?: string;
+    lines: Array<{ sku: string; qty: number; lot_id?: number; package_id?: number; uom_id?: number }>;
   }) =>
     apiFetch<Picking>("/api/proxy/inventory/api/v1/stock/pickings", {
       method: "POST",
       body: JSON.stringify(body),
     }),
+  validatePickingWithInput: (id: number, body?: { line_done_qty?: Record<number, number>; create_backorder?: boolean }) =>
+    apiFetch<Picking>(`/api/proxy/inventory/api/v1/stock/pickings/${id}/validate`, {
+      method: "POST",
+      body: JSON.stringify(body || {}),
+    }),
+  checkPickingAvailability: (id: number) =>
+    apiFetch<Picking>(`/api/proxy/inventory/api/v1/stock/pickings/${id}/check-availability`, { method: "POST" }),
+  cancelPicking: (id: number) =>
+    apiFetch<Picking>(`/api/proxy/inventory/api/v1/stock/pickings/${id}/cancel`, { method: "POST" }),
+  listMoves: (params?: { sku?: string; location_id?: number; state?: string }) =>
+    apiFetch<{ data: StockMoveRow[] }>(`/api/proxy/inventory/api/v1/stock/moves${buildQuery(params)}`),
   returnPicking: (id: number) =>
     apiFetch<Picking>(`/api/proxy/inventory/api/v1/stock/pickings/${id}/return`, { method: "POST" }),
   listLots: (sku?: string) =>
@@ -753,6 +1099,60 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
+  listPutawayRules: () => apiFetch<{ data: PutawayRule[] }>("/api/proxy/inventory/api/v1/stock/putaway-rules"),
+  createPutawayRule: (body: { location_in_id: number; location_out_id: number; sku?: string; category_id?: number }) =>
+    apiFetch<PutawayRule>("/api/proxy/inventory/api/v1/stock/putaway-rules", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  deletePutawayRule: (id: number) =>
+    apiFetch<{ deleted: boolean }>(`/api/proxy/inventory/api/v1/stock/putaway-rules/${id}`, { method: "DELETE" }),
+  listRoutes: () => apiFetch<{ data: StockRoute[] }>("/api/proxy/inventory/api/v1/stock/routes"),
+  createRoute: (body: { name: string; rules: Array<{ name: string; action: string; location_src_id: number; location_dest_id: number }> }) =>
+    apiFetch<StockRoute>("/api/proxy/inventory/api/v1/stock/routes", { method: "POST", body: JSON.stringify(body) }),
+  listPackageTypes: () => apiFetch<{ data: StockPackageType[] }>("/api/proxy/inventory/api/v1/stock/package-types"),
+  listPackages: () => apiFetch<{ data: StockPackage[] }>("/api/proxy/inventory/api/v1/stock/packages"),
+  createPackage: (body: { name?: string; package_type_id?: number; location_id?: number; sku?: string; quantity?: number; weight?: number }) =>
+    apiFetch<StockPackage>("/api/proxy/inventory/api/v1/stock/packages", { method: "POST", body: JSON.stringify(body) }),
+  movePackage: (id: number, locationDestID: number) =>
+    apiFetch<StockPackage>(`/api/proxy/inventory/api/v1/stock/packages/${id}/move`, {
+      method: "POST",
+      body: JSON.stringify({ location_dest_id: locationDestID }),
+    }),
+  listBatches: () => apiFetch<{ data: PickingBatch[] }>("/api/proxy/inventory/api/v1/stock/batches"),
+  createBatch: (body: { name?: string; user_name?: string; picking_ids: number[] }) =>
+    apiFetch<PickingBatch>("/api/proxy/inventory/api/v1/stock/batches", { method: "POST", body: JSON.stringify(body) }),
+  validateBatch: (id: number) =>
+    apiFetch<PickingBatch>(`/api/proxy/inventory/api/v1/stock/batches/${id}/validate`, { method: "POST" }),
+  listValuationLayers: (sku?: string) =>
+    apiFetch<{ data: ValuationLayer[] }>(`/api/proxy/inventory/api/v1/stock/valuation${buildQuery({ sku })}`),
+  listLandedCosts: () => apiFetch<{ data: LandedCost[] }>("/api/proxy/inventory/api/v1/stock/landed-costs"),
+  createLandedCost: (body: { picking_id: number; split_method: string; lines: Array<{ name: string; amount: number }> }) =>
+    apiFetch<LandedCost>("/api/proxy/inventory/api/v1/stock/landed-costs", { method: "POST", body: JSON.stringify(body) }),
+  getStockForecast: (sku: string) =>
+    apiFetch<StockForecast>(`/api/proxy/inventory/api/v1/stock/forecast${buildQuery({ sku })}`),
+
+  // UoM, Attributes, Variants & Pricelist Rules
+  listUoMs: () => apiFetch<{ data: UnitOfMeasure[] }>("/api/proxy/inventory/api/v1/uoms"),
+  createUoM: (body: { name: string; category: string; uom_type: string; ratio: number }) =>
+    apiFetch<UnitOfMeasure>("/api/proxy/inventory/api/v1/uoms", { method: "POST", body: JSON.stringify(body) }),
+  listAttributes: () => apiFetch<{ data: ProductAttribute[] }>("/api/proxy/inventory/api/v1/attributes"),
+  createAttribute: (body: { name: string; create_mode?: string; values: string[] }) =>
+    apiFetch<ProductAttribute>("/api/proxy/inventory/api/v1/attributes", { method: "POST", body: JSON.stringify(body) }),
+  createProductVariant: (parentSku: string, body: { sku: string; name?: string; attributes: Record<string, string>; list_price?: number; initial_stock?: number }) =>
+    apiFetch<Product>(`/api/proxy/inventory/api/v1/products/${encodeURIComponent(parentSku)}/variants`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  createPricelist: (body: { name: string; currency?: string }) =>
+    apiFetch<Pricelist>("/api/proxy/inventory/api/v1/pricelists", { method: "POST", body: JSON.stringify(body) }),
+  addPricelistItem: (pricelistId: number, body: { applied_on: string; sku?: string; category_id?: number; min_quantity: number; compute_price: string; fixed_price?: number; price_discount?: number }) =>
+    apiFetch<Record<string, unknown>>(`/api/proxy/inventory/api/v1/pricelists/${pricelistId}/items`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  listVendorPricelists: () =>
+    apiFetch<{ data: ProductSupplierInfo[] }>("/api/proxy/inventory/api/v1/vendor-pricelists"),
 
   // Suppliers, Vendor Pricelists, Purchase Orders & Replenishment
   listSuppliers: (search?: string) =>
@@ -801,6 +1201,10 @@ export const api = {
     supplier_id: number;
     warehouse_id?: number;
     origin?: string;
+    payment_terms?: string;
+    vendor_ref?: string;
+    incoterm?: string;
+    approval_required?: boolean;
     notes?: string;
     auto_confirm?: boolean;
     lines: Array<{ sku: string; quantity: number; price_unit?: number }>;
@@ -809,18 +1213,43 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
+  sendPurchaseOrder: (id: number) =>
+    apiFetch<PurchaseOrder>(`/api/proxy/inventory/api/v1/purchase-orders/${id}/send`, { method: "POST" }),
+  approvePurchaseOrder: (id: number) =>
+    apiFetch<PurchaseOrder>(`/api/proxy/inventory/api/v1/purchase-orders/${id}/approve`, { method: "POST" }),
   confirmPurchaseOrder: (id: number) =>
     apiFetch<PurchaseOrder>(`/api/proxy/inventory/api/v1/purchase-orders/${id}/confirm`, {
       method: "POST",
     }),
-  receivePurchaseOrder: (id: number) =>
+  receivePurchaseOrder: (id: number, lineQtys?: Record<number, number>) =>
     apiFetch<PurchaseOrder>(`/api/proxy/inventory/api/v1/purchase-orders/${id}/receive`, {
       method: "POST",
+      body: JSON.stringify(lineQtys ? { line_qtys: lineQtys } : {}),
     }),
+  lockPurchaseOrder: (id: number, lock: boolean) =>
+    apiFetch<PurchaseOrder>(`/api/proxy/inventory/api/v1/purchase-orders/${id}/${lock ? "lock" : "unlock"}`, { method: "POST" }),
   cancelPurchaseOrder: (id: number) =>
     apiFetch<PurchaseOrder>(`/api/proxy/inventory/api/v1/purchase-orders/${id}/cancel`, {
       method: "POST",
     }),
+  listPurchaseAgreements: () =>
+    apiFetch<{ data: PurchaseAgreement[] }>("/api/proxy/inventory/api/v1/purchase-agreements"),
+  createPurchaseAgreement: (body: {
+    agreement_type: "blanket" | "tender";
+    supplier_id: number;
+    start_date?: string;
+    end_date?: string;
+    notes?: string;
+    lines: Array<{ sku: string; quantity: number; price_unit: number }>;
+  }) =>
+    apiFetch<PurchaseAgreement>("/api/proxy/inventory/api/v1/purchase-agreements", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  createRFQFromAgreement: (id: number) =>
+    apiFetch<PurchaseOrder>(`/api/proxy/inventory/api/v1/purchase-agreements/${id}/create-rfq`, { method: "POST" }),
+  selectTenderWinner: (agreementId: number, poId: number) =>
+    apiFetch<PurchaseAgreement>(`/api/proxy/inventory/api/v1/purchase-agreements/${agreementId}/select-winner/${poId}`, { method: "POST" }),
   runAutoReplenishment: () =>
     apiFetch<{ purchase_orders: PurchaseOrder[]; items_ordered: number }>(
       "/api/proxy/inventory/api/v1/replenishment/run",
@@ -832,24 +1261,48 @@ export const api = {
       { method: "POST", body: JSON.stringify(body || {}) }
     ),
 
-  // Quotations, Templates, Invoices & Activities
+  // Quotations, Templates, Invoices, Bills, Payments, Contacts & Accounting Deps
   sendQuotation: (name: string) =>
     apiFetch<SaleOrder>(`/api/proxy/orders/api/orders/${encodeURIComponent(name)}/send-quotation`, {
       method: "POST",
     }),
+  acceptOrder: (name: string, signedBy: string) =>
+    apiFetch<SaleOrder>(`/api/proxy/orders/api/orders/${encodeURIComponent(name)}/accept`, {
+      method: "POST",
+      body: JSON.stringify({ signed_by: signedBy }),
+    }),
+  duplicateOrder: (name: string) =>
+    apiFetch<SaleOrder>(`/api/proxy/orders/api/orders/${encodeURIComponent(name)}/duplicate`, { method: "POST" }),
   addOrderNote: (name: string, body: { body: string; channel?: "note" | "email" }) =>
     apiFetch<NotificationItem>(`/api/proxy/orders/api/orders/${encodeURIComponent(name)}/notes`, {
       method: "POST",
       body: JSON.stringify(body),
     }),
-  listInvoices: (params?: { page?: number; per_page?: number; state?: string }) =>
+  listInvoices: (params?: { page?: number; per_page?: number; move_type?: string; state?: string; payment_state?: string; search?: string }) =>
     apiFetch<{ data: Invoice[]; meta?: PaginationMeta }>(
       `/api/proxy/orders/api/invoices${buildQuery(params)}`
     ),
-  createInvoiceFromOrder: (name: string) =>
+  createInvoiceFromOrder: (name: string, body?: { invoice_type?: "regular" | "down_payment_percent" | "down_payment_fixed"; down_payment_value?: number }) =>
     apiFetch<Invoice>(`/api/proxy/orders/api/orders/${encodeURIComponent(name)}/invoice`, {
       method: "POST",
+      body: JSON.stringify(body || {}),
     }),
+  createBill: (body: {
+    partner_id?: number;
+    supplier_name?: string;
+    purchase_order_id?: number;
+    purchase_order_ref?: string;
+    amount_untaxed: number;
+    amount_tax?: number;
+    ordered_qty?: number;
+    received_qty?: number;
+    billed_qty?: number;
+    due_date?: string;
+    notes?: string;
+  }) =>
+    apiFetch<Invoice>("/api/proxy/orders/api/bills", { method: "POST", body: JSON.stringify(body) }),
+  createCreditNote: (id: number) =>
+    apiFetch<Invoice>(`/api/proxy/orders/api/invoices/${id}/credit-note`, { method: "POST" }),
   postInvoice: (id: number) =>
     apiFetch<Invoice>(`/api/proxy/orders/api/invoices/${id}/post`, { method: "POST" }),
   payInvoice: (id: number, paymentMethod = "card") =>
@@ -857,6 +1310,36 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ payment_method: paymentMethod }),
     }),
+  listPayments: () => apiFetch<{ data: PaymentItem[] }>("/api/proxy/orders/api/payments"),
+  registerPayment: (invoiceId: number, body: { amount: number; journal_id?: number; payment_method?: string; payment_date?: string; memo?: string }) =>
+    apiFetch<{ payment: PaymentItem; invoice: Invoice }>(`/api/proxy/orders/api/invoices/${invoiceId}/payments`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  listSalesTeams: () => apiFetch<{ data: SalesTeam[] }>("/api/proxy/orders/api/sales-teams"),
+  createSalesTeam: (body: { name: string; invoiced_target?: number }) =>
+    apiFetch<SalesTeam>("/api/proxy/orders/api/sales-teams", { method: "POST", body: JSON.stringify(body) }),
+  listTaxes: () => apiFetch<{ data: TaxDef[] }>("/api/proxy/orders/api/taxes"),
+  createTax: (body: { name: string; type_tax_use: string; amount: number }) =>
+    apiFetch<TaxDef>("/api/proxy/orders/api/taxes", { method: "POST", body: JSON.stringify(body) }),
+  listPaymentTerms: () => apiFetch<{ data: PaymentTerm[] }>("/api/proxy/orders/api/payment-terms"),
+  createPaymentTerm: (body: { name: string; days: number; note?: string }) =>
+    apiFetch<PaymentTerm>("/api/proxy/orders/api/payment-terms", { method: "POST", body: JSON.stringify(body) }),
+  listJournals: () => apiFetch<{ data: JournalDef[] }>("/api/proxy/orders/api/journals"),
+  createJournal: (body: { name: string; code: string; type: string; currency?: string }) =>
+    apiFetch<JournalDef>("/api/proxy/orders/api/journals", { method: "POST", body: JSON.stringify(body) }),
+  listCurrencies: () => apiFetch<{ data: CurrencyDef[] }>("/api/proxy/orders/api/currencies"),
+  createCurrency: (body: { code: string; name: string; symbol?: string; rate: number }) =>
+    apiFetch<CurrencyDef>("/api/proxy/orders/api/currencies", { method: "POST", body: JSON.stringify(body) }),
+  listFiscalPositions: () => apiFetch<{ data: FiscalPosition[] }>("/api/proxy/orders/api/fiscal-positions"),
+  createFiscalPosition: (body: { name: string; country_code?: string; tax_rate_override?: number }) =>
+    apiFetch<FiscalPosition>("/api/proxy/orders/api/fiscal-positions", { method: "POST", body: JSON.stringify(body) }),
+  createPartner: (body: Partial<Partner> & { name: string }) =>
+    apiFetch<Partner>("/api/proxy/orders/api/partners", { method: "POST", body: JSON.stringify(body) }),
+  updatePartner: (id: number, body: Partial<Partner>) =>
+    apiFetch<Partner>(`/api/proxy/orders/api/partners/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+  archivePartner: (id: number) =>
+    apiFetch<{ archived: boolean }>(`/api/proxy/orders/api/partners/${id}`, { method: "DELETE" }),
   listQuotationTemplates: () =>
     apiFetch<{ data: QuotationTemplate[] }>("/api/proxy/orders/api/quotation-templates"),
   createQuotationTemplate: (body: {

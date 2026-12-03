@@ -23,6 +23,10 @@ final class RbacCatalog
         ['key' => 'orders.lock', 'group' => 'sales', 'label' => 'Lock & Unlock Orders'],
         ['key' => 'invoices.read', 'group' => 'sales', 'label' => 'View Customer Invoices'],
         ['key' => 'invoices.write', 'group' => 'sales', 'label' => 'Create, Post & Pay Invoices'],
+        ['key' => 'accounting.read', 'group' => 'accounting', 'label' => 'View Bills, Payments & Journals'],
+        ['key' => 'accounting.write', 'group' => 'accounting', 'label' => 'Create Bills, Refunds & Tax Config'],
+        ['key' => 'contacts.read', 'group' => 'contacts', 'label' => 'View Customers & Vendors Directory'],
+        ['key' => 'contacts.write', 'group' => 'contacts', 'label' => 'Create & Edit Contacts'],
         ['key' => 'reports.read', 'group' => 'reports', 'label' => 'View Analytics & Export CSV'],
         ['key' => 'reports.sync', 'group' => 'reports', 'label' => 'Trigger Analytics Sync'],
         ['key' => 'bot.manage', 'group' => 'system', 'label' => 'Run Bot Simulator & Alerts'],
@@ -51,17 +55,17 @@ final class RbacCatalog
             'sales_manager' => [
                 'name' => 'Sales Manager',
                 'description' => 'Manage quotations, sales orders, locking, cancellations, invoicing, and revenue reports.',
-                'permissions' => ['catalog.read', 'inventory.read', 'orders.read', 'orders.write', 'orders.deliver', 'orders.cancel', 'orders.lock', 'invoices.read', 'invoices.write', 'reports.read'],
+                'permissions' => ['catalog.read', 'inventory.read', 'orders.read', 'orders.write', 'orders.deliver', 'orders.cancel', 'orders.lock', 'invoices.read', 'invoices.write', 'accounting.read', 'accounting.write', 'contacts.read', 'contacts.write', 'reports.read'],
             ],
             'salesman' => [
                 'name' => 'Sales Representative',
                 'description' => 'Create quotations, confirm customer orders, and manage invoices.',
-                'permissions' => ['catalog.read', 'inventory.read', 'orders.read', 'orders.write', 'orders.deliver', 'invoices.read', 'reports.read'],
+                'permissions' => ['catalog.read', 'inventory.read', 'orders.read', 'orders.write', 'orders.deliver', 'invoices.read', 'contacts.read', 'contacts.write', 'reports.read'],
             ],
             'inventory_manager' => [
                 'name' => 'Warehouse & Inventory Manager',
                 'description' => 'Manage products, stock adjustments, transfers, returns, lots, scrap, and reorder rules.',
-                'permissions' => ['catalog.read', 'catalog.write', 'inventory.read', 'inventory.write', 'inventory.transfers', 'inventory.orderpoints', 'suppliers.read', 'purchasing.read', 'purchasing.receive'],
+                'permissions' => ['catalog.read', 'catalog.write', 'inventory.read', 'inventory.write', 'inventory.transfers', 'inventory.orderpoints', 'suppliers.read', 'purchasing.read', 'purchasing.receive', 'contacts.read'],
             ],
             'inventory_user' => [
                 'name' => 'Warehouse Clerk',
@@ -71,12 +75,12 @@ final class RbacCatalog
             'purchasing_manager' => [
                 'name' => 'Procurement Manager',
                 'description' => 'Manage suppliers, vendor pricelists, replenishment runs, and purchase orders.',
-                'permissions' => ['catalog.read', 'inventory.read', 'inventory.orderpoints', 'suppliers.read', 'suppliers.write', 'purchasing.read', 'purchasing.write', 'purchasing.receive'],
+                'permissions' => ['catalog.read', 'inventory.read', 'inventory.orderpoints', 'suppliers.read', 'suppliers.write', 'purchasing.read', 'purchasing.write', 'purchasing.receive', 'invoices.read', 'accounting.read', 'accounting.write', 'contacts.read', 'contacts.write'],
             ],
             'viewer' => [
                 'name' => 'Read-Only Auditor',
                 'description' => 'Read-only visibility across catalog, inventory, sales, purchasing, reports, and audit logs.',
-                'permissions' => ['catalog.read', 'inventory.read', 'suppliers.read', 'purchasing.read', 'orders.read', 'invoices.read', 'reports.read', 'audit.read'],
+                'permissions' => ['catalog.read', 'inventory.read', 'suppliers.read', 'purchasing.read', 'orders.read', 'invoices.read', 'accounting.read', 'contacts.read', 'reports.read', 'audit.read'],
             ],
             'customer' => [
                 'name' => 'Storefront Customer',

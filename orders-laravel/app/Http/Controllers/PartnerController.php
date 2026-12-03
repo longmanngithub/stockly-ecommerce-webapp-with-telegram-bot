@@ -8,11 +8,24 @@ use Illuminate\Http\Request;
 
 final class PartnerController extends Controller
 {
-    public function index(): JsonResponse
+    public function index(Request $request): JsonResponse
     {
-        $partners = Partner::withCount('orders')->orderBy('id')->get();
+        $query = Partner::withCount(['orders', 'invoices'])->orderBy('id');
+        if ($type = trim((string) $request->query('partner_type', ''))) {
+            $query->where(function ($q) use ($type) {
+                $q->where('partner_type', $type)->orWhere('partner_type', 'both');
+            });
+        }
+        if ($search = trim((string) $request->query('search', ''))) {
+            $query->where(function ($q) use ($search) {
+                $q->where('name', 'like', "%{$search}%")
+                  ->orWhere('email', 'like', "%{$search}%")
+                  ->orWhere('city', 'like', "%{$search}%")
+                  ->orWhere('vat', 'like', "%{$search}%");
+            });
+        }
 
-        return response()->json(['data' => $partners]);
+        return response()->json(['data' => $query->get()]);
     }
 
     public function store(Request $request): JsonResponse
@@ -23,16 +36,67 @@ final class PartnerController extends Controller
             'phone' => ['nullable', 'string', 'max:40'],
             'country_code' => ['nullable', 'string', 'max:8'],
             'city' => ['nullable', 'string', 'max:80'],
+            'street' => ['nullable', 'string', 'max:160'],
+            'zip' => ['nullable', 'string', 'max:24'],
             'segment' => ['nullable', 'string', 'in:women,men,vip'],
+            'partner_type' => ['nullable', 'string', 'in:customer,vendor,both'],
+            'vat' => ['nullable', 'string', 'max:48'],
+            'payment_term_id' => ['nullable', 'integer', 'exists:payment_terms,id'],
+            'pricelist_id' => ['nullable', 'integer', 'min:1'],
+            'credit_limit' => ['nullable', 'numeric', 'min:0'],
+            'tags' => ['nullable', 'array'],
+            'notes' => ['nullable', 'string', 'max:2000'],
+            'avatar_url' => ['nullable', 'string', 'max:512'],
             'is_company' => ['nullable', 'boolean'],
         ]);
 
         $partner = Partner::create($data + [
             'country_code' => strtoupper($data['country_code'] ?? 'US'),
             'segment' => $data['segment'] ?? 'women',
+            'partner_type' => $data['partner_type'] ?? 'customer',
         ]);
 
-        return response()->json($partner, 201);
+        return response()->json($partner->loadCount(['orders', 'invoices']), 201);
+    }
+
+    public function update(int $id, Request $request): JsonResponse
+    {
+        $partner = Partner::findOrFail($id);
+        $data = $request->validate([
+            'name' => ['sometimes', 'string', 'max:120'],
+            'email' => ['nullable', 'email', 'max:120'],
+            'phone' => ['nullable', 'string', 'max:40'],
+            'country_code' => ['nullable', 'string', 'max:8'],
+            'city' => ['nullable', 'string', 'max:80'],
+            'street' => ['nullable', 'string', 'max:160'],
+            'zip' => ['nullable', 'string', 'max:24'],
+            'segment' => ['nullable', 'string', 'in:women,men,vip'],
+            'partner_type' => ['nullable', 'string', 'in:customer,vendor,both'],
+            'vat' => ['nullable', 'string', 'max:48'],
+            'payment_term_id' => ['nullable', 'integer', 'exists:payment_terms,id'],
+            'pricelist_id' => ['nullable', 'integer', 'min:1'],
+            'credit_limit' => ['nullable', 'numeric', 'min:0'],
+            'tags' => ['nullable', 'array'],
+            'notes' => ['nullable', 'string', 'max:2000'],
+            'avatar_url' => ['nullable', 'string', 'max:512'],
+            'is_company' => ['nullable', 'boolean'],
+            'active' => ['nullable', 'boolean'],
+        ]);
+        if (isset($data['country_code'])) {
+            $data['country_code'] = strtoupper($data['country_code']);
+        }
+        $partner->update($data);
+
+        return response()->json($partner->fresh()->loadCount(['orders', 'invoices']));
+    }
+
+    public function destroy(int $id): JsonResponse
+    {
+        $partner = Partner::findOrFail($id);
+        $partner->active = false;
+        $partner->save();
+
+        return response()->json(['archived' => true, 'id' => $id]);
     }
 
     public function linkTelegram(Request $request): JsonResponse

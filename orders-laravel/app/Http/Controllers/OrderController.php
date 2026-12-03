@@ -177,7 +177,7 @@ final class OrderController extends Controller
 
     private function findOrder(string $idOrRef): SaleOrder
     {
-        $query = SaleOrder::with(['partner', 'lines', 'messages']);
+        $query = SaleOrder::with(['partner', 'salesTeam', 'lines', 'messages']);
         if (is_numeric($idOrRef)) {
             return $query->findOrFail((int) $idOrRef);
         }
@@ -187,6 +187,7 @@ final class OrderController extends Controller
 
     private function serializeOrder(SaleOrder $order, bool $includeMessages = false): array
     {
+        $order->loadMissing('salesTeam');
         $firstLine = $order->lines->first();
 
         $payload = [
@@ -197,22 +198,37 @@ final class OrderController extends Controller
             'partner_id' => $order->partner_id,
             'partner_name' => $order->partner?->name ?? 'Guest',
             'country_code' => $order->partner?->country_code ?? 'US',
+            'sales_team_id' => $order->sales_team_id,
+            'sales_team_name' => $order->salesTeam?->name,
             'state' => $order->state->value,
             'status' => $order->state->isConfirmed() ? 'confirmed' : $order->state->value,
             'locked' => $order->locked,
             'delivery_status' => $order->delivery_status->value,
+            'invoicing_policy' => $order->invoicing_policy ?? 'ordered',
+            'invoice_status' => $order->invoice_status ?? ($order->state->isConfirmed() ? 'to_invoice' : 'nothing'),
             'pricelist_id' => $order->pricelist_id,
+            'payment_terms' => $order->payment_terms ?? 'immediate',
+            'payment_term_id' => $order->payment_term_id,
+            'fiscal_position_id' => $order->fiscal_position_id,
+            'validity_date' => $order->validity_date?->toDateString(),
             'currency' => $order->currency,
             'amount_untaxed' => $order->amount_untaxed,
             'amount_tax' => $order->amount_tax,
             'amount_total' => $order->amount_total,
+            'margin_total' => $order->margin_total ?? 0,
             'picking_ref' => $order->picking_ref,
             'picking_id' => $order->picking_id,
             'source' => $order->source,
+            'utm_campaign' => $order->utm_campaign,
+            'utm_medium' => $order->utm_medium,
+            'utm_source' => $order->utm_source,
+            'signed_by' => $order->signed_by,
+            'signed_at' => $order->signed_at?->toIso8601String(),
+            'optional_lines' => $order->optional_lines ?? [],
+            'template_id' => $order->template_id,
             'note' => $order->note,
             'date_order' => ($order->date_order ?? $order->created_at)?->toIso8601String(),
             'created_at' => $order->created_at?->toIso8601String(),
-            // Unified payload shape for storefront, admin UI, and reporting sync
             'sku' => $firstLine?->sku ?? '',
             'quantity' => (int) ($order->lines->sum('product_uom_qty')),
             'partner' => $order->partner,
@@ -271,5 +287,94 @@ final class OrderController extends Controller
             'status' => 'logged',
         ]);
         return response()->json($msg, 201);
+    }
+
+    public function accept(string $idOrRef, Request $request, OrderService $svc): JsonResponse
+    {
+        $order = $this->findOrder($idOrRef);
+        $data = $request->validate([
+            'signed_by' => ['required', 'string', 'max:120'],
+        ]);
+        $order->signed_by = $data['signed_by'];
+        $order->signed_at = now();
+        $order->save();
+
+        if (!$order->state->isConfirmed()) {
+            $order = $svc->confirm($order, $request->attributes->get('request_id'));
+        }
+        \App\Models\MailMessage::create([
+            'model' => 'sale.order',
+            'res_id' => $order->id,
+            'channel' => 'chatter',
+            'recipient' => $order->partner?->email ?? 'customer',
+            'subject' => "Quotation {$order->name} accepted online",
+            'body' => "Digitally signed by {$data['signed_by']} and confirmed.",
+            'status' => 'logged',
+        ]);
+        \App\Services\AuditLogger::record('order.accepted', 'sale_order', $order->name, ['signed_by' => $data['signed_by']], $request->attributes->get('auth_user'), $request);
+
+        return response()->json($this->serializeOrder($order->fresh(['partner', 'salesTeam', 'lines', 'messages']), true));
+    }
+
+    public function duplicate(string $idOrRef, Request $request, OrderService $svc): JsonResponse
+    {
+        $orig = $this->findOrder($idOrRef);
+        $clone = $svc->place([
+            'partner_id' => $orig->partner_id,
+            'pricelist_id' => $orig->pricelist_id,
+            'sales_team_id' => $orig->sales_team_id,
+            'payment_term_id' => $orig->payment_term_id,
+            'fiscal_position_id' => $orig->fiscal_position_id,
+            'invoicing_policy' => $orig->invoicing_policy ?? 'ordered',
+            'payment_terms' => $orig->payment_terms,
+            'note' => trim(($orig->note ?? '') . " (Copy of {$orig->name})"),
+            'auto_confirm' => false,
+            'source' => 'web',
+            'lines' => $orig->lines->map(fn ($l) => [
+                'sku' => $l->sku,
+                'quantity' => $l->product_uom_qty,
+                'discount' => $l->discount,
+                'uom_name' => $l->uom_name ?? 'Units',
+            ])->all(),
+        ], null, $request->attributes->get('request_id'));
+
+        return response()->json($this->serializeOrder($clone, true), 201);
+    }
+
+    public function addOptional(string $idOrRef, Request $request): JsonResponse
+    {
+        $order = $this->findOrder($idOrRef);
+        if ($order->locked || $order->state === \App\Enums\OrderStatus::Cancel) {
+            return response()->json(['error' => 'invalid_state', 'message' => 'Order cannot be modified.'], 422);
+        }
+        $data = $request->validate([
+            'sku' => ['required', 'string', 'max:40'],
+            'product_name' => ['nullable', 'string', 'max:160'],
+            'quantity' => ['nullable', 'numeric', 'min:1'],
+            'price_unit' => ['required', 'numeric', 'min:0'],
+        ]);
+        $qty = (float) ($data['quantity'] ?? 1);
+        $sub = round($qty * (float) $data['price_unit'], 2);
+        $order->lines()->create([
+            'sku' => $data['sku'],
+            'product_name' => $data['product_name'] ?? $data['sku'],
+            'category_name' => 'Optional',
+            'product_uom_qty' => $qty,
+            'uom_name' => 'Units',
+            'price_unit' => (float) $data['price_unit'],
+            'old_price' => (float) $data['price_unit'],
+            'discount' => 0,
+            'tax_rate' => 0,
+            'price_subtotal' => $sub,
+            'price_tax' => 0,
+            'price_total' => $sub,
+        ]);
+        $order->load('lines');
+        $order->amount_untaxed = round((float) $order->lines->sum('price_subtotal'), 2);
+        $order->amount_tax = round((float) $order->lines->sum('price_tax'), 2);
+        $order->amount_total = round((float) $order->lines->sum('price_total'), 2);
+        $order->save();
+
+        return response()->json($this->serializeOrder($order->fresh(['partner', 'salesTeam', 'lines', 'messages']), true));
     }
 }

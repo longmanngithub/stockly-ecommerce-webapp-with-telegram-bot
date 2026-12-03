@@ -35,6 +35,15 @@ final class InventoryClient
             );
     }
 
+    public function markPurchaseOrderBilled(int $poId, ?string $requestId = null): void
+    {
+        try {
+            $this->client($requestId)->post("/api/v1/purchase-orders/{$poId}/mark-billed", []);
+        } catch (\Throwable) {
+            // Non-blocking billing notification
+        }
+    }
+
     /**
      * Fetch product metadata & pricing from Go Inventory.
      * Returns null safely if mocked empty in unit tests.

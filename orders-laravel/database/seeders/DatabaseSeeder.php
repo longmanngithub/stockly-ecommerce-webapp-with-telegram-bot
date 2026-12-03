@@ -5,15 +5,22 @@ namespace Database\Seeders;
 use App\Enums\DeliveryStatus;
 use App\Enums\OrderStatus;
 use App\Enums\UserRole;
+use App\Models\Currency;
+use App\Models\FiscalPosition;
+use App\Models\Journal;
 use App\Models\MailMessage;
+use App\Models\MailTemplate;
 use App\Models\Partner;
+use App\Models\PaymentTerm;
 use App\Models\Permission;
 use App\Models\PlatformSetting;
 use App\Models\QuotationTemplate;
 use App\Models\Role;
 use App\Models\SaleOrder;
+use App\Models\SalesTeam;
 use App\Models\ScheduledJob;
 use App\Models\Sequence;
+use App\Models\Tax;
 use App\Models\User;
 use App\Services\RbacCatalog;
 use Illuminate\Database\Seeder;
@@ -59,6 +66,47 @@ class DatabaseSeeder extends Seeder
             $tpl->lines()->create(['sku' => 'SKU-1', 'product_name' => 'Jacquemus Largo', 'quantity' => 5, 'price_unit' => 108.30]);
             $tpl->lines()->create(['sku' => 'SKU-5', 'product_name' => 'Nothing Tech Shell', 'quantity' => 3, 'price_unit' => 210.00]);
         }
+
+        // Default Sales Teams, Taxes, Payment Terms, Journals, Currencies, Fiscal Positions & Mail Templates
+        SalesTeam::firstOrCreate(['name' => 'Direct Retail Sales'], ['invoiced_target' => 75000, 'active' => true]);
+        SalesTeam::firstOrCreate(['name' => 'Enterprise B2B Accounts'], ['invoiced_target' => 250000, 'active' => true]);
+
+        Tax::firstOrCreate(['name' => 'Tax Exempt (0%)'], ['type_tax_use' => 'sale', 'amount_type' => 'percent', 'amount' => 0, 'active' => true]);
+        Tax::firstOrCreate(['name' => 'Standard Sales VAT (8.5%)'], ['type_tax_use' => 'sale', 'amount_type' => 'percent', 'amount' => 8.5, 'active' => true]);
+        Tax::firstOrCreate(['name' => 'Purchase Import VAT (10%)'], ['type_tax_use' => 'purchase', 'amount_type' => 'percent', 'amount' => 10.0, 'active' => true]);
+
+        PaymentTerm::firstOrCreate(['name' => 'Immediate Payment'], ['days' => 0, 'note' => 'Due upon order confirmation', 'active' => true]);
+        PaymentTerm::firstOrCreate(['name' => 'Net 15 Days'], ['days' => 15, 'note' => 'Due within 15 calendar days', 'active' => true]);
+        PaymentTerm::firstOrCreate(['name' => 'Net 30 Days'], ['days' => 30, 'note' => 'Due within 30 calendar days', 'active' => true]);
+
+        Journal::firstOrCreate(['code' => 'INV'], ['name' => 'Customer Invoices', 'type' => 'sale', 'currency' => 'USD', 'active' => true]);
+        Journal::firstOrCreate(['code' => 'BILL'], ['name' => 'Vendor Bills', 'type' => 'purchase', 'currency' => 'USD', 'active' => true]);
+        Journal::firstOrCreate(['code' => 'BNK1'], ['name' => 'Main Bank Account', 'type' => 'bank', 'currency' => 'USD', 'active' => true]);
+        Journal::firstOrCreate(['code' => 'CSH1'], ['name' => 'Petty Cash', 'type' => 'cash', 'currency' => 'USD', 'active' => true]);
+
+        Currency::firstOrCreate(['code' => 'USD'], ['name' => 'US Dollar', 'symbol' => '$', 'rate' => 1.0, 'active' => true]);
+        Currency::firstOrCreate(['code' => 'EUR'], ['name' => 'Euro', 'symbol' => '€', 'rate' => 0.92, 'active' => true]);
+        Currency::firstOrCreate(['code' => 'GBP'], ['name' => 'British Pound', 'symbol' => '£', 'rate' => 0.79, 'active' => true]);
+        Currency::firstOrCreate(['code' => 'JPY'], ['name' => 'Japanese Yen', 'symbol' => '¥', 'rate' => 149.50, 'active' => true]);
+
+        FiscalPosition::firstOrCreate(['name' => 'Domestic Standard'], ['country_code' => 'US', 'tax_rate_override' => null, 'auto_apply' => true, 'active' => true]);
+        FiscalPosition::firstOrCreate(['name' => 'EU Reverse Charge'], ['country_code' => 'FR', 'tax_rate_override' => 0, 'auto_apply' => false, 'active' => true]);
+
+        MailTemplate::firstOrCreate(['name' => 'Sales Quotation Email'], ['model' => 'sale.order', 'subject' => 'Quotation {{object.name}} Ready', 'body' => 'Please review your quotation details and accept online.', 'active' => true]);
+        MailTemplate::firstOrCreate(['name' => 'Customer Invoice Notice'], ['model' => 'account.move', 'subject' => 'Invoice {{object.name}} Posted', 'body' => 'Your invoice is posted and ready for payment.', 'active' => true]);
+
+        Partner::firstOrCreate(['email' => 'orders@ateliermill.eu'], [
+            'name' => 'Atelier Textile Mill', 'country_code' => 'FR', 'city' => 'Paris',
+            'segment' => 'vip', 'partner_type' => 'vendor', 'is_company' => true, 'vat' => 'FR8244120091',
+        ]);
+        Partner::firstOrCreate(['email' => 'supply@kyotoloom.jp'], [
+            'name' => 'Kyoto Loom Co.', 'country_code' => 'JP', 'city' => 'Kyoto',
+            'segment' => 'vip', 'partner_type' => 'vendor', 'is_company' => true, 'vat' => 'JP7010401009912',
+        ]);
+        Partner::firstOrCreate(['email' => 'dispatch@nordictech.se'], [
+            'name' => 'Nordic Technical Fabrics', 'country_code' => 'SE', 'city' => 'Stockholm',
+            'segment' => 'vip', 'partner_type' => 'vendor', 'is_company' => true, 'vat' => 'SE556800123401',
+        ]);
 
         $elenaPartner = Partner::where('email', 'elena@atelier.us')->first();
         User::firstOrCreate(

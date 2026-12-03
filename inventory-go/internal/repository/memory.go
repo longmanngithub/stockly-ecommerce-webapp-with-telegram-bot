@@ -30,22 +30,47 @@ type MemoryRepository struct {
 	lots             map[int64]domain.StockLot
 	scraps           map[int64]domain.StockScrap
 
-	nextCatID       int64
-	nextProdID      int64
-	nextPickingID   int64
-	nextMoveID      int64
-	nextQuantID     int64
-	nextPricelistID int64
-	nextRuleID      int64
-	nextOrderpoint  int64
-	nextSupplierID  int64
-	nextProdSupID   int64
-	nextPOID        int64
-	nextPOLineID    int64
-	nextLotID       int64
-	nextScrapID     int64
-	nextWarehouseID int64
-	nextLocationID  int64
+	locQuants     map[string]domain.Quant
+	uoms          map[int64]domain.UnitOfMeasure
+	attributes    map[int64]domain.ProductAttribute
+	putawayRules  map[int64]domain.PutawayRule
+	routes        map[int64]domain.StockRoute
+	packageTypes  map[int64]domain.StockPackageType
+	packages      map[int64]domain.StockPackage
+	batches       map[int64]domain.PickingBatch
+	valuations    []domain.ValuationLayer
+	landedCosts   map[int64]domain.LandedCost
+	agreements    map[int64]domain.PurchaseAgreement
+
+	nextCatID        int64
+	nextProdID       int64
+	nextPickingID    int64
+	nextMoveID       int64
+	nextQuantID      int64
+	nextPricelistID  int64
+	nextRuleID       int64
+	nextOrderpoint   int64
+	nextSupplierID   int64
+	nextProdSupID    int64
+	nextPOID         int64
+	nextPOLineID     int64
+	nextLotID        int64
+	nextScrapID      int64
+	nextWarehouseID  int64
+	nextLocationID   int64
+	nextUoMID        int64
+	nextAttrID       int64
+	nextAttrValID    int64
+	nextPutawayID    int64
+	nextRouteID      int64
+	nextStockRuleID  int64
+	nextPkgTypeID    int64
+	nextPkgID        int64
+	nextBatchID      int64
+	nextValuationID  int64
+	nextLandedCostID int64
+	nextAgreementID  int64
+	nextAgreeLineID  int64
 }
 
 func NewMemoryRepository() *MemoryRepository {
@@ -56,6 +81,7 @@ func NewMemoryRepository() *MemoryRepository {
 		warehouses:       make(map[int64]domain.Warehouse),
 		locations:        make(map[int64]domain.Location),
 		quants:           make(map[int64]domain.Quant),
+		locQuants:        make(map[string]domain.Quant),
 		pricelists:       make(map[int64]domain.Pricelist),
 		pickings:         make(map[int64]domain.Picking),
 		orderpoints:      make(map[int64]domain.Orderpoint),
@@ -65,6 +91,15 @@ func NewMemoryRepository() *MemoryRepository {
 		purchaseOrders:   make(map[int64]domain.PurchaseOrder),
 		lots:             make(map[int64]domain.StockLot),
 		scraps:           make(map[int64]domain.StockScrap),
+		uoms:             make(map[int64]domain.UnitOfMeasure),
+		attributes:       make(map[int64]domain.ProductAttribute),
+		putawayRules:     make(map[int64]domain.PutawayRule),
+		routes:           make(map[int64]domain.StockRoute),
+		packageTypes:     make(map[int64]domain.StockPackageType),
+		packages:         make(map[int64]domain.StockPackage),
+		batches:          make(map[int64]domain.PickingBatch),
+		landedCosts:      make(map[int64]domain.LandedCost),
+		agreements:       make(map[int64]domain.PurchaseAgreement),
 		nextCatID:        10,
 		nextProdID:       10,
 		nextPickingID:    1,
@@ -80,7 +115,20 @@ func NewMemoryRepository() *MemoryRepository {
 		nextLotID:        1,
 		nextScrapID:      1,
 		nextWarehouseID:  3,
-		nextLocationID:   10,
+		nextLocationID:   20,
+		nextUoMID:        10,
+		nextAttrID:       5,
+		nextAttrValID:    20,
+		nextPutawayID:    2,
+		nextRouteID:      4,
+		nextStockRuleID:  10,
+		nextPkgTypeID:    5,
+		nextPkgID:        1,
+		nextBatchID:      1,
+		nextValuationID:  20,
+		nextLandedCostID: 1,
+		nextAgreementID:  1,
+		nextAgreeLineID:  1,
 	}
 	m.seed()
 	return m
@@ -164,6 +212,16 @@ func (m *MemoryRepository) seed() {
 
 func (m *MemoryRepository) hydrateProductLocked(p domain.Product) domain.Product {
 	q := m.quants[p.ID]
+	totalQty := q.Quantity
+	totalRes := q.ReservedQuantity
+	for _, lq := range m.locQuants {
+		if lq.ProductID == p.ID {
+			if loc, ok := m.locations[lq.LocationID]; ok && loc.Usage == domain.LocationInternal {
+				totalQty += lq.Quantity
+				totalRes += lq.ReservedQuantity
+			}
+		}
+	}
 	var incoming, outgoing float64
 	for _, pk := range m.pickings {
 		for _, mv := range pk.Moves {
@@ -179,14 +237,14 @@ func (m *MemoryRepository) hydrateProductLocked(p domain.Product) domain.Product
 			}
 		}
 	}
-	free := math.Max(0, q.Quantity-q.ReservedQuantity)
-	p.QtyAvailable = q.Quantity
-	p.ReservedQty = q.ReservedQuantity
+	free := math.Max(0, totalQty-totalRes)
+	p.QtyAvailable = totalQty
+	p.ReservedQty = totalRes
 	p.FreeQty = free
 	p.Stock = int(math.Floor(free))
 	p.IncomingQty = incoming
 	p.OutgoingQty = outgoing
-	p.VirtualAvailable = q.Quantity + incoming - outgoing
+	p.VirtualAvailable = totalQty + incoming - outgoing
 	if p.Price <= 0 {
 		p.Price = p.ListPrice
 	}
@@ -284,6 +342,10 @@ func (m *MemoryRepository) CreateProduct(_ context.Context, in domain.CreateProd
 		Active:          true,
 		SaleOK:          true,
 		ImageURL:        strings.TrimSpace(in.ImageURL),
+		Tags:            in.Tags,
+		Attributes:      in.Attributes,
+		Weight:          in.Weight,
+		Tracking:        in.Tracking,
 	}
 	m.products[key] = p
 	m.productsByID[id] = key
@@ -464,12 +526,24 @@ func (m *MemoryRepository) ListQuants(_ context.Context) ([]domain.Quant, error)
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	out := make([]domain.Quant, 0, len(m.quants))
+	out := make([]domain.Quant, 0, len(m.quants)+len(m.locQuants))
 	for _, q := range m.quants {
 		q.AvailableQuantity = math.Max(0, q.Quantity-q.ReservedQuantity)
 		out = append(out, q)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].ProductID < out[j].ProductID })
+	for _, q := range m.locQuants {
+		if q.Quantity == 0 && q.ReservedQuantity == 0 {
+			continue
+		}
+		q.AvailableQuantity = math.Max(0, q.Quantity-q.ReservedQuantity)
+		out = append(out, q)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].ProductID == out[j].ProductID {
+			return out[i].LocationID < out[j].LocationID
+		}
+		return out[i].ProductID < out[j].ProductID
+	})
 	return out, nil
 }
 
@@ -642,7 +716,7 @@ func (m *MemoryRepository) ListPickings(_ context.Context, origin string) ([]dom
 }
 
 func (m *MemoryRepository) CreatePicking(_ context.Context, in domain.CreatePickingInput) (domain.Picking, error) {
-	if in.PickingType == domain.PickingOutgoing {
+	if in.PickingType == domain.PickingOutgoing && in.LocationID == 0 && in.LocationDestID == 0 {
 		return m.ReserveLines(context.Background(), in.Origin, in.Lines)
 	}
 	m.mu.Lock()
@@ -652,82 +726,121 @@ func (m *MemoryRepository) CreatePicking(_ context.Context, in domain.CreatePick
 	pickingID := m.nextPickingID
 	m.nextPickingID++
 	prefix := "IN"
-	src, dst := int64(3), int64(1)
-	if in.PickingType == domain.PickingInternal {
+	src, dst := in.LocationID, in.LocationDestID
+	switch in.PickingType {
+	case domain.PickingOutgoing:
+		prefix = "OUT"
+		if src == 0 {
+			src = 1
+		}
+		if dst == 0 {
+			dst = 2
+		}
+	case domain.PickingInternal:
 		prefix = "INT"
-		src, dst = 1, 1
+		if src == 0 {
+			src = 1
+		}
+		if dst == 0 {
+			dst = 5
+		}
+		if src == dst {
+			return domain.Picking{}, domain.ErrInvalidInput
+		}
+	default:
+		if src == 0 {
+			src = 3
+		}
+		if dst == 0 {
+			dst = 1
+		}
 	}
+	srcName := m.locNameLocked(src)
+	dstName := m.locNameLocked(dst)
+	sched := now
+	if s := strings.TrimSpace(in.ScheduledDate); s != "" {
+		if parsed, err := time.Parse(time.RFC3339, s); err == nil {
+			sched = parsed
+		} else if parsed, err := time.Parse("2006-01-02", s); err == nil {
+			sched = parsed
+		}
+	}
+	priority := strings.TrimSpace(in.Priority)
+	if priority == "" {
+		priority = "normal"
+	}
+
 	moves := make([]domain.Move, 0, len(in.Lines))
 	for _, l := range in.Lines {
 		p, ok := m.products[strings.ToUpper(strings.TrimSpace(l.SKU))]
 		if !ok {
 			return domain.Picking{}, domain.ErrNotFound
 		}
+		uomName := p.UoMName
+		if l.UoMID != nil {
+			if u, ok := m.uoms[*l.UoMID]; ok {
+				uomName = u.Name
+			}
+		}
+		var lotName string
+		if l.LotID != nil {
+			if lt, ok := m.lots[*l.LotID]; ok {
+				lotName = lt.Name
+			}
+		}
+		var pkgName string
+		if l.PackageID != nil {
+			if pkg, ok := m.packages[*l.PackageID]; ok {
+				pkgName = pkg.Name
+			}
+		}
 		moves = append(moves, domain.Move{
-			ID:             m.nextMoveID,
-			PickingID:      pickingID,
-			ProductID:      p.ID,
-			SKU:            p.SKU,
-			ProductName:    p.Name,
-			DemandQty:      l.Qty,
-			ReservedQty:    0,
-			DoneQty:        0,
-			LocationID:     src,
-			LocationDestID: dst,
-			Origin:         in.Origin,
-			State:          domain.StateAssigned,
-			CreatedAt:      now,
+			ID:               m.nextMoveID,
+			PickingID:        pickingID,
+			ProductID:        p.ID,
+			SKU:              p.SKU,
+			ProductName:      p.Name,
+			DemandQty:        l.Qty,
+			ReservedQty:      0,
+			DoneQty:          0,
+			LocationID:       src,
+			LocationName:     srcName,
+			LocationDestID:   dst,
+			LocationDestName: dstName,
+			LotID:            l.LotID,
+			LotName:          lotName,
+			PackageID:        l.PackageID,
+			PackageName:      pkgName,
+			UoMName:          uomName,
+			Origin:           in.Origin,
+			State:            domain.StateAssigned,
+			CreatedAt:        now,
 		})
 		m.nextMoveID++
 	}
 	pk := domain.Picking{
-		ID:             pickingID,
-		Name:           fmt.Sprintf("WH/%s/%05d", prefix, pickingID),
-		Origin:         in.Origin,
-		PickingType:    in.PickingType,
-		LocationID:     src,
-		LocationDestID: dst,
-		State:          domain.StateAssigned,
-		ScheduledDate:  now,
-		Moves:          moves,
+		ID:               pickingID,
+		Name:             fmt.Sprintf("WH/%s/%05d", prefix, pickingID),
+		Origin:           in.Origin,
+		PickingType:      in.PickingType,
+		LocationID:       src,
+		LocationName:     srcName,
+		LocationDestID:   dst,
+		LocationDestName: dstName,
+		PartnerName:      in.PartnerName,
+		Priority:         priority,
+		Note:             in.Note,
+		BatchID:          in.BatchID,
+		State:            domain.StateAssigned,
+		ScheduledDate:    sched,
+		Moves:            moves,
 	}
 	m.pickings[pickingID] = pk
 	return pk, nil
 }
 
-func (m *MemoryRepository) ValidatePicking(_ context.Context, pickingID int64) (domain.Picking, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	pk, ok := m.pickings[pickingID]
-	if !ok {
-		return domain.Picking{}, domain.ErrNotFound
-	}
-	if pk.State == domain.StateDone || pk.State == domain.StateCancel {
-		return domain.Picking{}, domain.ErrInvalidState
-	}
-	now := time.Now().UTC()
-	for i := range pk.Moves {
-		mv := &pk.Moves[i]
-		q := m.quants[mv.ProductID]
-		if pk.PickingType == domain.PickingIncoming {
-			q.Quantity += mv.DemandQty
-			mv.DoneQty = mv.DemandQty
-		} else if pk.PickingType == domain.PickingOutgoing {
-			q.ReservedQuantity = math.Max(0, q.ReservedQuantity-mv.ReservedQty)
-			q.Quantity = math.Max(0, q.Quantity-mv.DemandQty)
-			mv.DoneQty = mv.DemandQty
-			mv.ReservedQty = 0
-		}
-		q.AvailableQuantity = math.Max(0, q.Quantity-q.ReservedQuantity)
-		q.UpdatedAt = now
-		m.quants[mv.ProductID] = q
-		mv.State = domain.StateDone
-	}
-	pk.State = domain.StateDone
-	pk.DateDone = &now
-	m.pickings[pickingID] = pk
-	return pk, nil
+func (m *MemoryRepository) ValidatePicking(ctx context.Context, pickingID int64) (domain.Picking, error) {
+	return m.ValidatePickingWithInput(ctx, pickingID, domain.ValidatePickingInput{})
 }
 
 func (m *MemoryRepository) AdjustStock(_ context.Context, in domain.AdjustmentInput) (domain.Quant, error) {
@@ -739,14 +852,18 @@ func (m *MemoryRepository) AdjustStock(_ context.Context, in domain.AdjustmentIn
 	if !ok {
 		return domain.Quant{}, domain.ErrNotFound
 	}
-	q := m.quants[p.ID]
+	locID := in.LocationID
+	if locID == 0 {
+		locID = 1
+	}
+	q := m.getLocQuantLocked(p.ID, locID)
 	if in.NewQuantity < q.ReservedQuantity {
 		return domain.Quant{}, domain.ErrInsufficientStock
 	}
 	q.Quantity = in.NewQuantity
 	q.AvailableQuantity = math.Max(0, q.Quantity-q.ReservedQuantity)
 	q.UpdatedAt = time.Now().UTC()
-	m.quants[p.ID] = q
+	m.setLocQuantLocked(q)
 	return q, nil
 }
 

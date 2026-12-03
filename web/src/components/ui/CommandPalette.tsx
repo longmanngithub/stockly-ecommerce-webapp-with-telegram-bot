@@ -59,12 +59,17 @@ export function CommandPalette({
 
   const navItems = [
     { label: "Overview Dashboard", href: "/" },
-    { label: "Product Catalog", href: "/catalog" },
-    { label: "Warehouse Inventory", href: "/inventory" },
-    { label: "Sales Orders", href: "/orders" },
+    { label: "Product Catalog & Variants", href: "/catalog" },
+    { label: "Warehouse Inventory & Transfers", href: "/inventory" },
+    { label: "Purchasing, RFQs & Agreements", href: "/purchasing" },
+    { label: "Sales, Quotes & Templates", href: "/orders" },
+    { label: "Invoicing, Bills & Payments", href: "/invoicing" },
+    { label: "Contacts Directory", href: "/contacts" },
     { label: "Analytics & Reports", href: "/reports" },
     { label: "Bot & Alerts Simulator", href: "/bot" },
+    { label: "Users & RBAC", href: "/users" },
     { label: "Enterprise Audit Log", href: "/audit" },
+    { label: "Platform Settings & Jobs", href: "/settings" },
     { label: "Customer Storefront", href: "/shop" },
   ].filter((item) =>
     query.trim()

@@ -8,9 +8,13 @@ use App\Exceptions\OrderLockedException;
 use App\Jobs\SendDeliveryConfirmationEmail;
 use App\Jobs\SendOrderConfirmationEmail;
 use App\Jobs\SendTelegramNotificationJob;
+use App\Models\FiscalPosition;
 use App\Models\MailMessage;
 use App\Models\Partner;
+use App\Models\PaymentTerm;
+use App\Models\QuotationTemplate;
 use App\Models\SaleOrder;
+use App\Models\Tax;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -34,21 +38,39 @@ final class OrderService
         }
 
         $partner = $this->resolvePartner($data);
-        $pricelistId = (int) ($data['pricelist_id'] ?? 1);
+        $pricelistId = (int) ($data['pricelist_id'] ?? $partner->pricelist_id ?? 1);
+        $template = !empty($data['template_id']) ? QuotationTemplate::with('lines')->find((int) $data['template_id']) : null;
+        if (empty($data['lines']) && empty($data['sku']) && $template && $template->lines->isNotEmpty()) {
+            $data['lines'] = $template->lines->map(fn ($tl) => [
+                'sku' => $tl->sku,
+                'quantity' => $tl->quantity,
+            ])->all();
+        }
         $rawLines = $this->normalizeLines($data);
         $autoConfirm = array_key_exists('auto_confirm', $data) ? (bool) $data['auto_confirm'] : true;
         $source = (string) ($data['source'] ?? 'web');
 
-        $preparedLines = $this->priceLines($rawLines, $pricelistId, $requestId);
+        $fiscalPos = !empty($data['fiscal_position_id']) ? FiscalPosition::find((int) $data['fiscal_position_id']) : null;
+        $preparedLines = $this->priceLines($rawLines, $pricelistId, $requestId, $fiscalPos);
 
         $untaxed = 0.0;
         $tax = 0.0;
         $total = 0.0;
+        $marginTotal = 0.0;
         foreach ($preparedLines as $line) {
             $untaxed += $line['price_subtotal'];
             $tax += $line['price_tax'];
             $total += $line['price_total'];
+            $marginTotal += $line['margin'];
         }
+        $paymentTermsLabel = $data['payment_terms'] ?? 'immediate';
+        if (!empty($data['payment_term_id'])) {
+            $pt = PaymentTerm::find((int) $data['payment_term_id']);
+            if ($pt) {
+                $paymentTermsLabel = $pt->name;
+            }
+        }
+        $validityDate = $data['validity_date'] ?? ($template ? now()->addDays($template->validity_days)->toDateString() : now()->addDays(14)->toDateString());
 
         $order = DB::transaction(function () use (
             $partner,
@@ -57,6 +79,9 @@ final class OrderService
             $untaxed,
             $tax,
             $total,
+            $marginTotal,
+            $paymentTermsLabel,
+            $validityDate,
             $source,
             $idempotencyKey,
             $data,
@@ -68,6 +93,7 @@ final class OrderService
             $order = SaleOrder::create([
                 'name' => $orderName,
                 'partner_id' => $partner->id,
+                'sales_team_id' => $data['sales_team_id'] ?? null,
                 'state' => OrderStatus::Draft,
                 'locked' => false,
                 'delivery_status' => DeliveryStatus::Pending,
@@ -76,6 +102,20 @@ final class OrderService
                 'amount_untaxed' => round($untaxed, 2),
                 'amount_tax' => round($tax, 2),
                 'amount_total' => round($total, 2),
+                'margin_total' => round($marginTotal, 2),
+                'validity_date' => $validityDate,
+                'payment_terms' => $paymentTermsLabel,
+                'payment_term_id' => $data['payment_term_id'] ?? null,
+                'fiscal_position_id' => $data['fiscal_position_id'] ?? null,
+                'invoicing_policy' => $data['invoicing_policy'] ?? 'ordered',
+                'invoice_status' => 'nothing',
+                'client_order_ref' => $data['client_order_ref'] ?? null,
+                'salesperson_id' => $data['salesperson_id'] ?? null,
+                'template_id' => $data['template_id'] ?? null,
+                'optional_lines' => $data['optional_lines'] ?? null,
+                'utm_campaign' => $data['utm_campaign'] ?? null,
+                'utm_medium' => $data['utm_medium'] ?? null,
+                'utm_source' => $data['utm_source'] ?? null,
                 'source' => $source,
                 'idempotency_key' => $idempotencyKey ?: null,
                 'note' => $data['note'] ?? null,
@@ -264,6 +304,7 @@ final class OrderService
         $pickingId = $res['id'] ?? ($res['picking']['id'] ?? null);
 
         $order->state = OrderStatus::Sale;
+        $order->invoice_status = 'to_invoice';
         $order->date_order = $order->date_order ?? now();
         $order->picking_ref = $pickingRef;
         $order->picking_id = $pickingId ? (int) $pickingId : null;
@@ -350,6 +391,9 @@ final class OrderService
                 'sku' => (string) $l['sku'],
                 'quantity' => (float) $l['quantity'],
                 'discount' => isset($l['discount']) ? (float) $l['discount'] : null,
+                'tax_id' => isset($l['tax_id']) ? (int) $l['tax_id'] : null,
+                'uom_name' => $l['uom_name'] ?? 'Units',
+                'display_type' => $l['display_type'] ?? 'line',
             ], $data['lines']);
         }
 
@@ -357,10 +401,13 @@ final class OrderService
             'sku' => (string) $data['sku'],
             'quantity' => (float) $data['quantity'],
             'discount' => isset($data['discount']) ? (float) $data['discount'] : null,
+            'tax_id' => isset($data['tax_id']) ? (int) $data['tax_id'] : null,
+            'uom_name' => $data['uom_name'] ?? 'Units',
+            'display_type' => 'line',
         ]];
     }
 
-    private function priceLines(array $rawLines, int $pricelistId, ?string $requestId): array
+    private function priceLines(array $rawLines, int $pricelistId, ?string $requestId, ?FiscalPosition $fiscalPos = null): array
     {
         $prepared = [];
         foreach ($rawLines as $raw) {
@@ -374,28 +421,44 @@ final class OrderService
             $categoryName = $product['category_name'] ?? 'Apparel';
             $oldPrice = (float) ($product['old_price'] ?? ($product['list_price'] ?? 100.00));
             $unitPrice = (float) ($priceEval['unit_price'] ?? ($product['price'] ?? 100.00));
+            $purchaseCost = (float) ($product['standard_price'] ?? 0.0);
             $discount = $raw['discount'] ?? (float) ($priceEval['discount_pct'] ?? 0.0);
 
-            // If a manual line discount is passed on top of base price
             $effectiveUnit = $raw['discount'] !== null
                 ? $unitPrice * (1 - ($discount / 100.0))
                 : $unitPrice;
 
             $subtotal = round($effectiveUnit * $qty, 2);
             $taxRate = 0.0;
+            if (!empty($raw['tax_id'])) {
+                $t = Tax::find((int) $raw['tax_id']);
+                if ($t) {
+                    $taxRate = $t->amount / 100.0;
+                }
+            }
+            if ($fiscalPos && $fiscalPos->tax_rate_override !== null) {
+                $taxRate = $fiscalPos->tax_rate_override / 100.0;
+            }
             $taxAmount = round($subtotal * $taxRate, 2);
             $total = round($subtotal + $taxAmount, 2);
+            $margin = round($subtotal - ($purchaseCost * $qty), 2);
 
             $prepared[] = [
                 'sku' => $sku,
                 'product_name' => $productName,
                 'category_name' => $categoryName,
                 'product_uom_qty' => $qty,
+                'uom_name' => $raw['uom_name'] ?? ($product['uom_name'] ?? 'Units'),
                 'qty_delivered' => 0,
+                'qty_invoiced' => 0,
                 'price_unit' => round($unitPrice, 2),
+                'purchase_cost' => round($purchaseCost, 2),
+                'margin' => $margin,
                 'old_price' => round($oldPrice, 2),
                 'discount' => round($discount, 2),
-                'tax_rate' => $taxRate,
+                'tax_rate' => round($taxRate * 100, 3),
+                'tax_id' => $raw['tax_id'] ?? null,
+                'display_type' => $raw['display_type'] ?? 'line',
                 'price_subtotal' => $subtotal,
                 'price_tax' => $taxAmount,
                 'price_total' => $total,

@@ -8,12 +8,12 @@ Each backend service owns its own PostgreSQL schema (`inventory`, `orders`, `rep
 
 | Service | Port | Responsibilities |
 | --- | --- | --- |
-| `inventory-go` | `8080` | Product catalog with pagination, hierarchical `parent_path` categories, pricelist rules (`fixed`, `discount`, `markup`, rounding, margin clamps), `SELECT ... FOR UPDATE` stock quants, pickings, return pickings, lot and serial tracking, scrap orders, suppliers and vendor pricelists, purchase orders (`PO00001`), auto-replenishment from orderpoints, multi-warehouse locations, per-IP rate limiting, and `/metrics` telemetry. |
-| `orders-laravel` | `8000` | Authentication, 9 coarse system roles, custom roles, 27 fine-grained permissions with per-user grant and revoke overrides, Super Admin onboarding, platform settings, account sessions, Sign in with Telegram (Login Widget HMAC-SHA256 verification and 6-digit bot codes), quotations (`draft` and `sent`), quotation templates, sales orders (`SO00001`), customer invoices (`draft`, `posted`, `paid`), delivery validation, chatter notes, scheduled follow-up activities, scheduled automation jobs, and audit logs. |
+| `inventory-go` | `8080` | Product catalog with pagination, hierarchical `parent_path` categories, product attributes and variants, units of measure and pack conversion ratios, pricelist rules (`fixed`, `discount`, `markup`, rounding, margin clamps), `SELECT ... FOR UPDATE` multi-location stock quants, internal warehouse moving (`WH/Stock -> WH2/Stock`, bin-to-bin transfers), partial picking validation with backorders, return pickings, putaway rules, push and pull routes, packages, batch pickings, stock valuation layers, landed costs, stock forecasting, lot and serial tracking, scrap orders, suppliers, vendor pricelists, purchase approvals, partial receiving, blanket and tender agreements, auto-replenishment from orderpoints, per-IP rate limiting, and `/metrics` telemetry. |
+| `orders-laravel` | `8000` | Authentication, 9 coarse system roles, custom roles, 27+ fine-grained permissions including accounting and contacts scopes, Super Admin onboarding, platform settings, account sessions, Sign in with Telegram, contacts directory, sales teams, quotations (`draft` and `sent`), quotation templates, optional lines, digital acceptance, quotation duplication, sales orders (`SO00001`), down payment invoicing, customer invoices, vendor bills with three-way matching (`matched`, `partial`, `exception`), partial and full payments, credit notes, taxes, payment terms, journals, currencies, fiscal positions, mail templates, delivery validation, chatter notes, scheduled follow-up activities, scheduled automation jobs, and audit logs. |
 | `reports-django` | `8001` | Periodic and on-demand `sync_orders` upsert from Laravel, database ORM aggregations (`daily-sales`, `summary`, `monthly-orders`, `top-categories`, `sales-by-country`, `product-sales`), date and SKU filtering, throttling, and CSV export. |
 | `bot-telegram` | `8090` | `grammY` bot supporting customer browsing, stock checks, ordering, tracking, cancellation, and `/login` one-time sign-in codes alongside administrator order, inventory, low-stock, supplier, replenishment, and sales commands. |
 | `s3` | `9000` | SeaweedFS S3-compatible object storage used by `/api/uploads` for product photos, company branding logos, and user profile avatars, with an automatic local disk fallback when `S3_ENDPOINT` is unset. |
-| `web` | `3000` | Next.js 15 BFF with signed `HttpOnly` session cookies, CSP and security headers, light and dark modes, Nothing Design v3.0 monochrome layout with Doto display typography, layout-mirroring skeletons, lazy image loading, infinite scroll pagination, slide-over drawers, command palette (`Cmd+K`), and the public `/shop` storefront. |
+| `web` | `3000` | Next.js 15 BFF with signed `HttpOnly` session cookies, CSP and security headers, light and dark modes, Nothing Design v3.0 monochrome layout with Doto display typography, 6-mode workspace views (`List`, `Kanban`, `Card`, `Calendar`, `Pivot`, `Graph`) with CSV export, sticky navigation sidebar, layout-mirroring skeletons, lazy image loading, infinite scroll pagination, slide-over drawers, command palette (`Cmd+K`), and the public `/shop` storefront. |
 
 OpenAPI 3.1 specifications live in `openapi/inventory.yaml`, `openapi/orders.yaml`, and `openapi/reports.yaml`.
 
@@ -48,7 +48,7 @@ OpenAPI 3.1 specifications live in `openapi/inventory.yaml`, `openapi/orders.yam
    You can also sign in using the Telegram tab on `/login` by running `/login` in `http://localhost:3000/bot` or inside your Telegram chat to issue a 6-digit code valid for 5 minutes.
 
 4. Readiness, metrics, and UI routes:
-   - Web Console & Workspaces: `http://localhost:3000` (`/catalog`, `/inventory`, `/purchasing`, `/orders`, `/users`, `/settings`, `/onboarding`, `/reports`, `/bot`, `/audit`)
+   - Web Console & Workspaces: `http://localhost:3000` (`/catalog`, `/inventory`, `/purchasing`, `/orders`, `/invoicing`, `/contacts`, `/users`, `/settings`, `/onboarding`, `/reports`, `/bot`, `/audit`)
    - Customer Storefront: `http://localhost:3000/shop`
    - Go Inventory Readiness & Prometheus Metrics: `http://localhost:8080/readyz`, `http://localhost:8080/metrics`
    - Laravel Orders Readiness: `http://localhost:8000/api/readyz`
@@ -141,7 +141,7 @@ Automated Telegram alerts fire when an order is confirmed, when an order is canc
 
 ## Deploying to Vercel, Supabase, and Upstash
 
-Production manifests include Vercel Services (`vercel.json`), Supabase SQL migrations (`infra/supabase/migrations/0001_stockly_schemas.sql`, `0002_enterprise_indexes_and_audit.sql`, `0003_full_erp_rbac_and_purchasing.sql`), and Upstash Redis configuration:
+Production manifests include Vercel Services (`vercel.json`), Supabase SQL migrations (`infra/supabase/migrations/0001_stockly_schemas.sql`, `0002_enterprise_indexes_and_audit.sql`, `0003_full_erp_rbac_and_purchasing.sql`, `0004_full_erp_inventory_purchase_sales_account.sql`), and Upstash Redis configuration:
 
 1. Apply all migrations in `infra/supabase/migrations/` in numeric order to initialize schemas, purchasing and RBAC tables, composite indexes, audit tables, and Row Level Security policies.
 2. Provision an Upstash Redis database and configure `REDIS_HOST`, `REDIS_PORT`, and `REDIS_PASSWORD` for Laravel queue workers.

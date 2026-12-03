@@ -9,6 +9,7 @@ import {
   Box,
   ChevronRight,
   Compass,
+  Contact,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -17,6 +18,7 @@ import {
   Package,
   PanelLeftClose,
   PanelLeftOpen,
+  Receipt,
   RefreshCw,
   Search,
   Settings,
@@ -50,6 +52,8 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/inventory", label: "Inventory", short: "Stock", group: "CORE", icon: Box, permission: "inventory.read" },
   { href: "/purchasing", label: "Purchasing", short: "Supply", group: "PROCUREMENT", icon: Truck, permission: "suppliers.read" },
   { href: "/orders", label: "Sales & Quotes", short: "Orders", group: "REVENUE", icon: ShoppingBag, permission: "orders.read" },
+  { href: "/invoicing", label: "Invoicing", short: "Invoices", group: "REVENUE", icon: Receipt, permission: "invoices.read" },
+  { href: "/contacts", label: "Contacts", short: "Contacts", group: "REVENUE", icon: Contact, permission: "orders.read" },
   { href: "/reports", label: "Analytics", short: "Reports", group: "REVENUE", icon: Activity, permission: "reports.read" },
   { href: "/bot", label: "Bot & Alerts", short: "Bot", group: "SYSTEM", icon: Bot, permission: "bot.manage" },
   { href: "/users", label: "Users & RBAC", short: "Users", group: "SYSTEM", icon: Users, permission: "users.read" },
@@ -233,9 +237,6 @@ export function AppShell({
                 <div className="min-w-0">
                   <div className="font-doto text-lg leading-none text-[var(--text-display)] tracking-[0.04em]">
                     STOCKLY
-                  </div>
-                  <div className="text-[10px] font-mono uppercase tracking-[0.08em] text-[var(--text-secondary)] mt-1">
-                    ERP // V3.0
                   </div>
                 </div>
               )}

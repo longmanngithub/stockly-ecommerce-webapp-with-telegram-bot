@@ -2,7 +2,17 @@
 
 import React, { Suspense, useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { Plus, RotateCcw, Search, SlidersHorizontal, Trash2, Truck } from "lucide-react";
+import {
+  ArrowRightLeft,
+  Boxes,
+  CheckCircle2,
+  Layers,
+  MapPin,
+  Plus,
+  RotateCcw,
+  Trash2,
+  Warehouse as WarehouseIcon,
+} from "lucide-react";
 import { AppShell } from "@/components/shell/AppShell";
 import { ActionMenu } from "@/components/ui/ActionMenu";
 import { PopoverSelect } from "@/components/ui/PopoverSelect";
@@ -10,50 +20,126 @@ import { SkeletonBox, SkeletonProvider } from "@/components/ui/Skeleton";
 import { SlideDrawer } from "@/components/ui/SlideDrawer";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { SegmentedMeter } from "@/components/charts/Charts";
+import { CalendarView } from "@/components/views/CalendarView";
+import { CardGrid } from "@/components/views/CardGrid";
+import { GraphView } from "@/components/views/GraphView";
+import { KanbanBoard } from "@/components/views/KanbanBoard";
+import { PivotTable } from "@/components/views/PivotTable";
+import { ViewToolbar, exportRowsToCsv, type ViewMode } from "@/components/views/ViewToolbar";
 import {
   api,
   parseApiError,
+  type LandedCost,
   type Orderpoint,
   type Picking,
+  type PickingBatch,
   type Product,
+  type PutawayRule,
   type Quant,
+  type StockForecast,
+  type StockLocation,
   type StockLot,
+  type StockMoveRow,
+  type StockPackage,
+  type StockPackageType,
+  type StockRoute,
   type StockScrap,
+  type ValuationLayer,
   type Warehouse,
 } from "@/lib/api";
+
+type InvTab = "transfers" | "quants" | "moves" | "batches" | "warehouses" | "lots" | "valuation";
 
 function InventoryPageInner() {
   const params = useSearchParams();
   const [search, setSearch] = useState(params.get("search") || "");
-  const [tab, setTab] = useState<"quants" | "pickings" | "rules" | "lots" | "scrap">("quants");
+  const [tab, setTab] = useState<InvTab>("transfers");
+  const [viewMode, setViewMode] = useState<ViewMode>("list");
+  const [typeFilter, setTypeFilter] = useState("");
+  const [whFilter, setWhFilter] = useState("");
   const [loading, setLoading] = useState(true);
 
   const [products, setProducts] = useState<Product[]>([]);
   const [quants, setQuants] = useState<Quant[]>([]);
   const [pickings, setPickings] = useState<Picking[]>([]);
+  const [moves, setMoves] = useState<StockMoveRow[]>([]);
   const [rules, setRules] = useState<Orderpoint[]>([]);
   const [lots, setLots] = useState<StockLot[]>([]);
   const [scraps, setScraps] = useState<StockScrap[]>([]);
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
+  const [locations, setLocations] = useState<StockLocation[]>([]);
+  const [putawayRules, setPutawayRules] = useState<PutawayRule[]>([]);
+  const [routes, setRoutes] = useState<StockRoute[]>([]);
+  const [pkgTypes, setPkgTypes] = useState<StockPackageType[]>([]);
+  const [packages, setPackages] = useState<StockPackage[]>([]);
+  const [batches, setBatches] = useState<PickingBatch[]>([]);
+  const [valuations, setValuations] = useState<ValuationLayer[]>([]);
+  const [landedCosts, setLandedCosts] = useState<LandedCost[]>([]);
+  const [forecast, setForecast] = useState<StockForecast | null>(null);
+  const [forecastSku, setForecastSku] = useState("SKU-1");
 
+  // Move Stock / Create Transfer Drawer
+  const [moveOpen, setMoveOpen] = useState(false);
+  const [mvType, setMvType] = useState<"internal" | "incoming" | "outgoing">("internal");
+  const [mvSrcId, setMvSrcId] = useState("1");
+  const [mvDstId, setMvDstId] = useState("5");
+  const [mvOrigin, setMvOrigin] = useState("");
+  const [mvPriority, setMvPriority] = useState<"normal" | "urgent">("normal");
+  const [mvNote, setMvNote] = useState("");
+  const [mvLines, setMvLines] = useState<Array<{ sku: string; qty: number }>>([{ sku: "SKU-1", qty: 5 }]);
+
+  // Partial Validate & Backorder Drawer
+  const [validateTarget, setValidateTarget] = useState<Picking | null>(null);
+  const [doneQtys, setDoneQtys] = useState<Record<number, string>>({});
+  const [createBackorder, setCreateBackorder] = useState(true);
+
+  // Cycle count adjust drawer
   const [adjustTarget, setAdjustTarget] = useState<Quant | null>(null);
   const [newQty, setNewQty] = useState("0");
   const [adjustReason, setAdjustReason] = useState("Cycle count");
 
+  // Reorder Rule drawer
   const [ruleTarget, setRuleTarget] = useState<Orderpoint | null>(null);
   const [minQty, setMinQty] = useState("10");
   const [maxQty, setMaxQty] = useState("50");
 
+  // Warehouse / Location / Putaway drawers
+  const [whOpen, setWhOpen] = useState(false);
+  const [whCode, setWhCode] = useState("");
+  const [whName, setWhName] = useState("");
+  const [whSteps, setWhSteps] = useState("1_step");
+  const [locOpen, setLocOpen] = useState(false);
+  const [locName, setLocName] = useState("");
+  const [locWhId, setLocWhId] = useState("1");
+  const [locStrategy, setLocStrategy] = useState("fifo");
+  const [putOpen, setPutOpen] = useState(false);
+  const [putInId, setPutInId] = useState("7");
+  const [putOutId, setPutOutId] = useState("9");
+  const [putSku, setPutSku] = useState("");
+
+  // Package & Batch & Lot & Scrap & Landed Cost forms
+  const [pkgOpen, setPkgOpen] = useState(false);
+  const [pkgSku, setPkgSku] = useState("SKU-1");
+  const [pkgQty, setPkgQty] = useState("10");
+  const [pkgLocId, setPkgLocId] = useState("1");
+  const [pkgTypeId, setPkgTypeId] = useState("1");
+
   const [lotOpen, setLotOpen] = useState(false);
-  const [lotSku, setLotSku] = useState("");
+  const [lotSku, setLotSku] = useState("SKU-1");
   const [lotName, setLotName] = useState("");
   const [lotQty, setLotQty] = useState("25");
   const [lotNote, setLotNote] = useState("");
 
   const [scrapOpen, setScrapOpen] = useState(false);
-  const [scrapSku, setScrapSku] = useState("");
+  const [scrapSku, setScrapSku] = useState("SKU-1");
   const [scrapQty, setScrapQty] = useState("1");
   const [scrapReason, setScrapReason] = useState("Damaged in transit");
+
+  const [lcOpen, setLcOpen] = useState(false);
+  const [lcPickingId, setLcPickingId] = useState("");
+  const [lcMethod, setLcMethod] = useState("equal");
+  const [lcDesc, setLcDesc] = useState("Freight & Customs");
+  const [lcAmt, setLcAmt] = useState("120");
 
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
@@ -63,710 +149,1127 @@ function InventoryPageInner() {
     setLoading(true);
     setError("");
     try {
-      const [prodRes, qRes, pRes, rRes, lotRes, scrapRes, whRes] = await Promise.all([
-        api.listProducts({ per_page: 50 }),
+      const [
+        prodRes,
+        qRes,
+        pRes,
+        mRes,
+        rRes,
+        lotRes,
+        scrapRes,
+        whRes,
+        locRes,
+        putRes,
+        rtRes,
+        ptRes,
+        pkgRes,
+        bRes,
+        valRes,
+        lcRes,
+      ] = await Promise.all([
+        api.listProducts({ per_page: 100 }),
         api.listQuants(),
         api.listPickings(),
+        api.listMoves().catch(() => ({ data: [] as StockMoveRow[] })),
         api.listOrderpoints(),
         api.listLots(),
         api.listScraps(),
         api.listWarehouses(),
+        api.listLocations(),
+        api.listPutawayRules().catch(() => ({ data: [] as PutawayRule[] })),
+        api.listRoutes().catch(() => ({ data: [] as StockRoute[] })),
+        api.listPackageTypes().catch(() => ({ data: [] as StockPackageType[] })),
+        api.listPackages().catch(() => ({ data: [] as StockPackage[] })),
+        api.listBatches().catch(() => ({ data: [] as PickingBatch[] })),
+        api.listValuationLayers().catch(() => ({ data: [] as ValuationLayer[] })),
+        api.listLandedCosts().catch(() => ({ data: [] as LandedCost[] })),
       ]);
-      setProducts(prodRes.data);
-      setQuants(qRes.data);
-      setPickings(pRes.data);
-      setRules(rRes.data);
+      setProducts(prodRes.data || []);
+      setQuants(qRes.data || []);
+      setPickings(pRes.data || []);
+      setMoves(mRes.data || []);
+      setRules(rRes.data || []);
       setLots(lotRes.data || []);
       setScraps(scrapRes.data || []);
       setWarehouses(whRes.data || []);
-      if (prodRes.data[0]) {
-        if (!lotSku) setLotSku(prodRes.data[0].sku);
-        if (!scrapSku) setScrapSku(prodRes.data[0].sku);
-      }
+      setLocations(locRes.data || []);
+      setPutawayRules(putRes.data || []);
+      setRoutes(rtRes.data || []);
+      setPkgTypes(ptRes.data || []);
+      setPackages(pkgRes.data || []);
+      setBatches(bRes.data || []);
+      setValuations(valRes.data || []);
+      setLandedCosts(lcRes.data || []);
+      const firstIn = (pRes.data || []).find((pk) => pk.picking_type === "incoming");
+      if (firstIn && !lcPickingId) setLcPickingId(String(firstIn.id));
     } catch (err) {
       setError(parseApiError(err, "Unable to fetch warehouse inventory"));
     } finally {
       setLoading(false);
     }
-  }, [lotSku, scrapSku]);
+  }, [lcPickingId]);
 
   useEffect(() => {
-    loadAll();
+    void loadAll();
   }, [loadAll]);
+
+  useEffect(() => {
+    if (tab !== "valuation" || !forecastSku) return;
+    api.getStockForecast(forecastSku).then(setForecast).catch(() => setForecast(null));
+  }, [tab, forecastSku]);
 
   const ruleMap = new Map(rules.map((r) => [r.sku, r]));
   const qLower = search.trim().toLowerCase();
 
-  const filteredQuants = quants.filter((q) =>
-    qLower
-      ? q.sku.toLowerCase().includes(qLower) ||
-        q.product_name.toLowerCase().includes(qLower) ||
-        q.location_name.toLowerCase().includes(qLower)
-      : true
-  );
+  const internalLocs = locations.filter((l) => l.usage === "internal");
+  const allLocOptions = locations.map((l) => ({ value: String(l.id), label: `${l.complete_name} (${l.usage})` }));
+  const internalLocOptions = internalLocs.map((l) => ({ value: String(l.id), label: l.complete_name }));
 
-  const filteredPickings = pickings.filter((p) =>
-    qLower
-      ? p.name.toLowerCase().includes(qLower) ||
-        p.origin.toLowerCase().includes(qLower)
-      : true
-  );
+  const filteredPickings = pickings.filter((pk) => {
+    if (typeFilter && pk.picking_type !== typeFilter) return false;
+    if (!qLower) return true;
+    return (
+      pk.name.toLowerCase().includes(qLower) ||
+      pk.origin.toLowerCase().includes(qLower) ||
+      (pk.location_name || "").toLowerCase().includes(qLower) ||
+      (pk.location_dest_name || "").toLowerCase().includes(qLower)
+    );
+  });
 
-  async function submitAdjustment(e: React.FormEvent) {
-    e.preventDefault();
-    if (!adjustTarget) return;
-    setBusy(true);
-    setError("");
-    try {
-      await api.adjustStock({
-        sku: adjustTarget.sku,
-        new_quantity: Math.max(0, Number(newQty) || 0),
-        reason: adjustReason.trim() || "Cycle count",
-      });
-      setNotice(`[SAVED] Adjusted ${adjustTarget.sku} on-hand stock to ${newQty}`);
-      setAdjustTarget(null);
-      await loadAll();
-    } catch (err) {
-      setError(parseApiError(err, "Stock adjustment failed"));
-    } finally {
-      setBusy(false);
-    }
+  const filteredQuants = quants.filter((q) => {
+    if (whFilter && !q.location_name.toLowerCase().startsWith(whFilter.toLowerCase() + "/")) return false;
+    if (!qLower) return true;
+    return (
+      q.sku.toLowerCase().includes(qLower) ||
+      q.product_name.toLowerCase().includes(qLower) ||
+      q.location_name.toLowerCase().includes(qLower)
+    );
+  });
+
+  function openMoveFromQuant(q: Quant) {
+    setMvType("internal");
+    setMvSrcId(String(q.location_id || 1));
+    const other = internalLocs.find((l) => l.id !== q.location_id);
+    setMvDstId(String(other?.id || 5));
+    setMvLines([{ sku: q.sku, qty: Math.min(5, Math.max(1, Math.floor(q.available_quantity))) }]);
+    setMvOrigin(`MOVE-${q.sku}`);
+    setMoveOpen(true);
   }
 
-  async function submitRule(e: React.FormEvent) {
-    e.preventDefault();
-    if (!ruleTarget) return;
-    setBusy(true);
-    setError("");
-    try {
-      await api.updateOrderpoint(ruleTarget.sku, {
-        product_min_qty: Math.max(0, Number(minQty) || 0),
-        product_max_qty: Math.max(1, Number(maxQty) || 1),
-      });
-      setNotice(`[SAVED] Updated reorder rule for ${ruleTarget.sku}`);
-      setRuleTarget(null);
-      await loadAll();
-    } catch (err) {
-      setError(parseApiError(err, "Failed to update reorder rule"));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleValidatePicking(id: number, name: string) {
-    setBusy(true);
-    setError("");
-    try {
-      await api.validatePicking(id);
-      setNotice(`[VALIDATED] Transfer ${name} completed.`);
-      await loadAll();
-    } catch (err) {
-      setError(parseApiError(err, "Transfer validation failed"));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleReturnPicking(id: number, name: string) {
-    setBusy(true);
-    setError("");
-    try {
-      const ret = await api.returnPicking(id);
-      setNotice(`[RETURNED] Created reverse picking ${ret.name} for ${name}.`);
-      await loadAll();
-    } catch (err) {
-      setError(parseApiError(err, "Return transfer failed"));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleReplenish(sku: string) {
-    setBusy(true);
-    setError("");
-    try {
-      const po = await api.replenishProduct(sku, { auto_confirm: true });
-      setNotice(`[REPLENISHED] Created & confirmed ${po.name} for ${sku}.`);
-      await loadAll();
-    } catch (err) {
-      setError(parseApiError(err, "Replenish failed"));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleCreateLot(e: React.FormEvent) {
+  async function submitTransfer(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
     setError("");
     try {
-      const lot = await api.createLot({
-        sku: lotSku,
-        name: lotName.trim() || undefined,
-        quantity: Math.max(1, Number(lotQty) || 1),
-        note: lotNote.trim() || undefined,
+      const pk = await api.createPicking({
+        origin: mvOrigin.trim() || `TRANSFER-${Date.now().toString().slice(-4)}`,
+        picking_type: mvType,
+        location_id: Number(mvSrcId),
+        location_dest_id: Number(mvDstId),
+        priority: mvPriority,
+        note: mvNote.trim(),
+        lines: mvLines.map((l) => ({ sku: l.sku, qty: Math.max(0.01, Number(l.qty) || 1) })),
       });
-      setLotOpen(false);
-      setLotName("");
-      setLotNote("");
-      setNotice(`[CREATED] Lot ${lot.name} registered for ${lot.sku}`);
+      setNotice(`[CREATED] Transfer ${pk.name} (${pk.location_name || mvSrcId} → ${pk.location_dest_name || mvDstId})`);
+      setMoveOpen(false);
       await loadAll();
     } catch (err) {
-      setError(parseApiError(err, "Failed to register lot"));
+      setError(parseApiError(err, "Unable to create warehouse transfer"));
     } finally {
       setBusy(false);
     }
   }
 
-  async function handleCreateScrap(e: React.FormEvent) {
+  function openValidateDrawer(pk: Picking) {
+    const map: Record<number, string> = {};
+    pk.moves.forEach((m) => {
+      map[m.id] = String(m.product_uom_qty);
+    });
+    setDoneQtys(map);
+    setCreateBackorder(true);
+    setValidateTarget(pk);
+  }
+
+  async function submitValidate(e: React.FormEvent) {
     e.preventDefault();
+    if (!validateTarget) return;
     setBusy(true);
     setError("");
     try {
-      const sc = await api.createScrap({
-        sku: scrapSku,
-        quantity: Math.max(1, Number(scrapQty) || 1),
-        reason: scrapReason.trim() || "Damaged stock",
+      const payload: Record<number, number> = {};
+      Object.entries(doneQtys).forEach(([k, v]) => {
+        payload[Number(k)] = Math.max(0, Number(v) || 0);
       });
-      setScrapOpen(false);
-      setNotice(`[SCRAPPED] ${sc.name} deducted ${sc.quantity} of ${sc.sku}`);
+      const done = await api.validatePickingWithInput(validateTarget.id, {
+        line_done_qty: payload,
+        create_backorder: createBackorder,
+      });
+      setNotice(`[VALIDATED] ${done.name} completed across warehouse locations`);
+      setValidateTarget(null);
       await loadAll();
     } catch (err) {
-      setError(parseApiError(err, "Scrap deduction failed"));
+      setError(parseApiError(err, "Transfer validation failed (check available source stock)"));
     } finally {
       setBusy(false);
     }
   }
 
-  const lowStockCount = products.filter((p) => p.is_low_stock).length;
+  async function quickAction(fn: () => Promise<unknown>, okMsg: string) {
+    setBusy(true);
+    setError("");
+    try {
+      await fn();
+      setNotice(okMsg);
+      await loadAll();
+    } catch (err) {
+      setError(parseApiError(err, "Operation failed"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const stageCols = [
+    { key: "draft", label: "Draft" },
+    { key: "waiting", label: "Waiting" },
+    { key: "partially_available", label: "Partial" },
+    { key: "assigned", label: "Ready" },
+    { key: "done", label: "Done" },
+  ].map((s) => ({
+    key: s.key,
+    label: s.label,
+    items: filteredPickings.filter((pk) => pk.state === s.key),
+  }));
 
   return (
     <AppShell
       title="Warehouse Inventory"
-      subtitle="Multi-warehouse stock quants, transfers & returns, reorder rules, lots, and scrap"
-      lowStockCount={lowStockCount}
+      subtitle="Multi-warehouse moves, putaway rules, batches, packages, lots, scrap & valuation"
+      lowStockCount={rules.filter((r) => r.is_low_stock).length}
     >
       <SkeletonProvider loading={loading && quants.length === 0}>
         <div className="space-y-6">
-          {notice && (
-            <div className="py-2.5 border-b border-[var(--success)]/40 text-xs font-mono text-[var(--success)]">
-              {notice}
-            </div>
-          )}
-          {error && (
-            <div className="py-2.5 border-b border-[var(--accent)]/40 text-xs font-mono text-[var(--accent)]">
-              [ERROR: {error}]
-            </div>
-          )}
+          {notice && <div className="py-2.5 border-b border-[var(--success)]/40 text-xs font-mono text-[var(--success)]">{notice}</div>}
+          {error && <div className="py-2.5 border-b border-[var(--accent)]/40 text-xs font-mono text-[var(--accent)]">[ERROR: {error}]</div>}
 
-          {/* Warehouse Summary Strip */}
-          {warehouses.length > 0 && (
-            <div className="flex flex-wrap items-center gap-3 text-xs font-mono text-[var(--text-secondary)]">
-              <span className="label-tech">Warehouses:</span>
-              {warehouses.map((w) => (
-                <span key={w.id} className="px-2.5 py-1 rounded-full border border-[var(--border-visible)] text-[var(--text-display)]">
-                  {w.code} · {w.name}
-                </span>
-              ))}
-            </div>
-          )}
-
-          {/* Controls directly on canvas */}
-          <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[var(--border)]">
+          {/* Top Navigation Tabs + Primary Warehouse Move CTA */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--border)]">
             <div className="flex flex-wrap items-center gap-1.5">
-              {(
-                [
-                  { id: "quants", label: `Quants (${filteredQuants.length})` },
-                  { id: "pickings", label: `Transfers (${filteredPickings.length})` },
-                  { id: "rules", label: `Reorder (${rules.length})` },
-                  { id: "lots", label: `Lots (${lots.length})` },
-                  { id: "scrap", label: `Scrap (${scraps.length})` },
-                ] as const
-              ).map((item) => (
+              {[
+                { id: "transfers", label: `Transfers (${pickings.length})` },
+                { id: "quants", label: `Stock On Hand (${quants.length})` },
+                { id: "moves", label: `Move History (${moves.length})` },
+                { id: "batches", label: `Batches & Packs (${batches.length + packages.length})` },
+                { id: "warehouses", label: `Warehouses & Routes (${warehouses.length})` },
+                { id: "lots", label: `Lots & Scrap (${lots.length + scraps.length})` },
+                { id: "valuation", label: `Valuation & Forecast` },
+              ].map((t) => (
                 <button
-                  key={item.id}
+                  key={t.id}
                   type="button"
-                  onClick={() => setTab(item.id)}
-                  className={`h-10 px-4 rounded-full text-xs font-mono uppercase tracking-[0.06em] transition-colors ${
-                    tab === item.id
+                  onClick={() => setTab(t.id as InvTab)}
+                  className={`h-9 px-3.5 rounded-full text-[11px] font-mono uppercase tracking-[0.05em] whitespace-nowrap ${
+                    tab === t.id
                       ? "bg-[var(--surface-invert)] text-[var(--text-on-invert)]"
-                      : "border border-[var(--border-visible)] text-[var(--text-secondary)] hover:text-[var(--text-display)]"
+                      : "border border-[var(--border-visible)] text-[var(--text-secondary)]"
                   }`}
                 >
-                  {item.label}
+                  {t.label}
                 </button>
               ))}
             </div>
 
-            <div className="flex items-center gap-2 w-full sm:w-auto">
-              <div className="relative flex-1 sm:w-56">
-                <Search className="w-4 h-4 text-[var(--text-secondary)] absolute left-3 top-3.5" />
-                <input
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Filter SKU or transfer..."
-                  className="h-11 w-full pl-9 pr-3 rounded-full border border-[var(--border-visible)] bg-transparent text-sm text-[var(--text-display)]"
-                />
-              </div>
-              {tab === "lots" && (
-                <button type="button" onClick={() => setLotOpen(true)} className="nd-btn-primary h-11 px-4 shrink-0">
-                  <Plus className="w-4 h-4" /> New Lot
-                </button>
-              )}
-              {tab === "scrap" && (
-                <button type="button" onClick={() => setScrapOpen(true)} className="nd-btn-destructive h-11 px-4 shrink-0">
-                  <Trash2 className="w-4 h-4" /> Scrap Stock
-                </button>
-              )}
-            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setMvType("internal");
+                setMvSrcId("1");
+                setMvDstId(String(internalLocs.find((l) => l.id !== 1)?.id || 5));
+                setMoveOpen(true);
+              }}
+              className="nd-btn-primary h-10 px-4 text-xs"
+            >
+              <ArrowRightLeft className="w-4 h-4" /> Move Stock / New Transfer
+            </button>
           </div>
 
-          <SkeletonBox>
-            {tab === "quants" && (
-              <div>
-                <div className="md:hidden divide-y divide-[var(--border)]">
+          {/* 1. TRANSFERS (Receipts, Deliveries & Internal Warehouse Moves) */}
+          {tab === "transfers" && (
+            <div className="space-y-4">
+              <ViewToolbar
+                search={search}
+                onSearchChange={setSearch}
+                searchPlaceholder="Search WH/INT, origin, location..."
+                activeFilter={typeFilter}
+                onFilterChange={setTypeFilter}
+                filters={[
+                  { value: "", label: "All Transfers" },
+                  { value: "internal", label: "Internal Moves" },
+                  { value: "incoming", label: "Receipts" },
+                  { value: "outgoing", label: "Deliveries" },
+                ]}
+                modes={["list", "kanban", "calendar", "graph"]}
+                viewMode={viewMode}
+                onViewModeChange={setViewMode}
+                onExportCsv={() =>
+                  exportRowsToCsv(
+                    "stock-transfers.csv",
+                    ["Reference", "Type", "From", "To", "Origin", "State", "Scheduled"],
+                    filteredPickings.map((p) => [
+                      p.name,
+                      p.picking_type,
+                      p.location_name || p.location_id,
+                      p.location_dest_name || p.location_dest_id,
+                      p.origin,
+                      p.state,
+                      p.scheduled_date,
+                    ])
+                  )
+                }
+                actions={
+                  pickings.filter((p) => p.state === "assigned").length >= 1 ? (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => {
+                        const readyIds = pickings.filter((p) => p.state === "assigned").slice(0, 3).map((p) => p.id);
+                        void quickAction(() => api.createBatch({ picking_ids: readyIds, user_name: "Dispatcher" }), `[BATCH] Created batch transfer for ${readyIds.length} picking(s)`);
+                      }}
+                      className="nd-btn-secondary h-9 min-h-[36px] px-3 text-[11px]"
+                    >
+                      <Layers className="w-3.5 h-3.5" /> Group Ready into Batch
+                    </button>
+                  ) : null
+                }
+              />
+
+              <SkeletonBox className="w-full">
+                {viewMode === "kanban" && (
+                  <KanbanBoard
+                    columns={stageCols}
+                    renderCard={(pk) => (
+                      <>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono text-xs font-bold text-[var(--text-display)]">{pk.name}</span>
+                          <StatusBadge value={pk.picking_type} />
+                        </div>
+                        <div className="text-xs font-mono text-[var(--text-secondary)] truncate">
+                          {pk.location_name || `LOC ${pk.location_id}`} → {pk.location_dest_name || `LOC ${pk.location_dest_id}`}
+                        </div>
+                        <div className="text-[11px] font-mono text-[var(--text-secondary)]">
+                          Origin: {pk.origin || "Manual"} · {pk.moves.length} move(s)
+                        </div>
+                        {pk.state !== "done" && pk.state !== "cancel" && (
+                          <button type="button" onClick={() => openValidateDrawer(pk)} className="nd-btn-primary w-full h-8 min-h-[32px] text-[10px] justify-center">
+                            Validate Transfer
+                          </button>
+                        )}
+                      </>
+                    )}
+                  />
+                )}
+
+                {viewMode === "calendar" && (
+                  <CalendarView
+                    events={filteredPickings.map((p) => ({
+                      id: p.id,
+                      date: p.scheduled_date,
+                      label: `${p.name} (${p.picking_type})`,
+                      tone: p.state === "done" ? "success" : p.priority === "urgent" ? "accent" : "default",
+                      raw: p,
+                    }))}
+                    onSelectEvent={(pk) => {
+                      if (pk.state !== "done" && pk.state !== "cancel") openValidateDrawer(pk);
+                    }}
+                  />
+                )}
+
+                {viewMode === "graph" && (
+                  <GraphView
+                    title="Transfers by Type"
+                    items={filteredPickings}
+                    metrics={[
+                      { key: "count", label: "Transfer Count", groupBy: (p) => `${p.picking_type.toUpperCase()} (${p.state})`, valueOf: () => 1 },
+                      { key: "qty", label: "Total Units Moved", groupBy: (p) => p.picking_type.toUpperCase(), valueOf: (p) => p.moves.reduce((s, m) => s + m.product_uom_qty, 0) },
+                    ]}
+                  />
+                )}
+
+                {viewMode === "list" && (
+                  <div className="divide-y divide-[var(--border)]">
+                    {filteredPickings.map((pk) => (
+                      <div key={pk.id} className="py-4 flex flex-wrap items-center justify-between gap-3">
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-mono text-sm font-bold text-[var(--text-display)]">{pk.name}</span>
+                            <StatusBadge value={pk.picking_type} />
+                            <StatusBadge value={pk.state} />
+                            {pk.priority === "urgent" && <StatusBadge value="low" label="URGENT" />}
+                            {pk.backorder_id && <span className="text-[10px] font-mono text-[var(--warning)]">[BACKORDER]</span>}
+                          </div>
+                          <div className="text-xs font-mono text-[var(--text-secondary)]">
+                            {pk.location_name || `LOC ${pk.location_id}`} → {pk.location_dest_name || `LOC ${pk.location_dest_id}`} · Origin: {pk.origin || "—"}
+                          </div>
+                          <div className="text-[11px] font-mono text-[var(--text-secondary)]">
+                            {pk.moves.map((m) => `${m.sku} × ${m.done_qty > 0 ? `${m.done_qty}/${m.product_uom_qty}` : m.product_uom_qty}`).join(" · ")}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          {pk.state !== "done" && pk.state !== "cancel" && (
+                            <>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => void quickAction(() => api.checkPickingAvailability(pk.id), `[CHECKED] Availability refreshed for ${pk.name}`)}
+                                className="nd-btn-secondary h-9 min-h-[36px] px-3 text-[11px]"
+                              >
+                                Check Avail.
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => openValidateDrawer(pk)}
+                                className="nd-btn-primary h-9 min-h-[36px] px-3 text-[11px]"
+                              >
+                                <CheckCircle2 className="w-3.5 h-3.5" /> Validate
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => void quickAction(() => api.cancelPicking(pk.id), `[CANCELLED] ${pk.name} cancelled`)}
+                                className="nd-btn-secondary h-9 min-h-[36px] px-3 text-[11px]"
+                              >
+                                Cancel
+                              </button>
+                            </>
+                          )}
+                          {pk.state === "done" && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void quickAction(() => api.returnPicking(pk.id), `[RETURN] Reverse picking generated for ${pk.name}`)}
+                              className="nd-btn-secondary h-9 min-h-[36px] px-3 text-[11px]"
+                            >
+                              <RotateCcw className="w-3.5 h-3.5" /> Return
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </SkeletonBox>
+            </div>
+          )}
+
+          {/* 2. STOCK ON HAND (Multi-Warehouse Quants + 1-click Move) */}
+          {tab === "quants" && (
+            <div className="space-y-4">
+              <ViewToolbar
+                search={search}
+                onSearchChange={setSearch}
+                searchPlaceholder="Search SKU, product, warehouse location..."
+                activeFilter={whFilter}
+                onFilterChange={setWhFilter}
+                filters={[
+                  { value: "", label: "All Warehouses" },
+                  ...warehouses.map((w) => ({ value: w.code, label: `${w.code} · ${w.name}` })),
+                ]}
+                modes={["list", "card", "pivot"]}
+                viewMode={viewMode === "kanban" || viewMode === "calendar" || viewMode === "graph" ? "list" : viewMode}
+                onViewModeChange={setViewMode}
+                onExportCsv={() =>
+                  exportRowsToCsv(
+                    "stock-on-hand.csv",
+                    ["SKU", "Product", "Location", "On Hand", "Reserved", "Available"],
+                    filteredQuants.map((q) => [q.sku, q.product_name, q.location_name, q.quantity, q.reserved_quantity, q.available_quantity])
+                  )
+                }
+              />
+
+              {viewMode === "pivot" ? (
+                <PivotTable
+                  items={filteredQuants}
+                  filename="quants-pivot.csv"
+                  dimensions={[
+                    { key: "sku", label: "Product SKU", getValue: (q) => `${q.sku} · ${q.product_name}` },
+                    { key: "loc", label: "Location", getValue: (q) => q.location_name },
+                  ]}
+                  measures={[
+                    { key: "qty", label: "On Hand", getValue: (q) => q.quantity },
+                    { key: "avail", label: "Free Qty", getValue: (q) => q.available_quantity },
+                    { key: "res", label: "Reserved", getValue: (q) => q.reserved_quantity },
+                  ]}
+                />
+              ) : viewMode === "card" ? (
+                <CardGrid
+                  items={filteredQuants}
+                  keyExtractor={(q) => `${q.id}-${q.location_id}`}
+                  renderCard={(q) => (
+                    <div className="nd-card p-4 space-y-3">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="text-[11px] font-mono text-[var(--accent)]">{q.location_name}</div>
+                          <div className="font-medium text-[var(--text-display)]">{q.product_name}</div>
+                          <div className="text-xs font-mono text-[var(--text-secondary)]">{q.sku}</div>
+                        </div>
+                        <button type="button" onClick={() => openMoveFromQuant(q)} className="nd-btn-secondary h-8 min-h-[32px] px-2.5 text-[10px]">
+                          <ArrowRightLeft className="w-3 h-3" /> Move
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[var(--border)] text-xs font-mono">
+                        <div><div className="label-tech">On Hand</div><div className="font-bold text-[var(--text-display)]">{q.quantity}</div></div>
+                        <div><div className="label-tech">Reserved</div><div>{q.reserved_quantity}</div></div>
+                        <div><div className="label-tech">Free</div><div className="font-bold">{q.available_quantity}</div></div>
+                      </div>
+                    </div>
+                  )}
+                />
+              ) : (
+                <div className="divide-y divide-[var(--border)]">
                   {filteredQuants.map((q) => {
                     const rule = ruleMap.get(q.sku);
-                    const threshold = rule?.product_min_qty ?? 10;
-                    const isLow = q.available_quantity < threshold;
                     return (
-                      <div key={q.id} className="py-4 space-y-2.5">
-                        <div className="flex items-start justify-between gap-2">
-                          <div>
-                            <div className="text-sm font-medium text-[var(--text-display)]">
-                              {q.product_name}
-                            </div>
-                            <div className="text-[11px] font-mono text-[var(--text-secondary)]">
-                              {q.sku} · {q.location_name}
-                            </div>
+                      <div key={`${q.id}-${q.location_id}`} className="py-3.5 flex flex-wrap items-center justify-between gap-3">
+                        <div className="min-w-0 space-y-1 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-medium text-sm text-[var(--text-display)]">{q.product_name}</span>
+                            <span className="text-xs font-mono text-[var(--text-secondary)]">{q.sku}</span>
+                            <StatusBadge value="assigned" label={q.location_name} />
+                            {rule?.is_low_stock && <StatusBadge value="low" label="LOW STOCK" />}
                           </div>
+                          <div className="flex items-center gap-4 text-xs font-mono text-[var(--text-secondary)]">
+                            <span>On Hand: <strong className="text-[var(--text-display)]">{q.quantity}</strong></span>
+                            <span>Reserved: {q.reserved_quantity}</span>
+                            <span>Available: <strong className="text-[var(--text-display)]">{q.available_quantity}</strong></span>
+                          </div>
+                          <div className="max-w-xs">
+                            <SegmentedMeter value={q.available_quantity} max={Math.max(100, q.quantity)} segments={18} tone={rule?.is_low_stock ? "danger" : "neutral"} heightClass="h-1.5" />
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button type="button" onClick={() => openMoveFromQuant(q)} className="nd-btn-primary h-9 min-h-[36px] px-3 text-[11px]">
+                            <ArrowRightLeft className="w-3.5 h-3.5" /> Move Stock
+                          </button>
                           <ActionMenu
-                            label={`Actions for ${q.sku}`}
+                            label={`Actions for ${q.sku} at ${q.location_name}`}
                             items={[
                               {
                                 label: "Cycle Count Adjust",
                                 onSelect: () => {
                                   setAdjustTarget(q);
-                                  setNewQty(String(Math.round(q.quantity)));
+                                  setNewQty(String(q.quantity));
                                 },
                               },
-                              { label: "Quick Replenish", onSelect: () => handleReplenish(q.sku) },
+                              ...(rule
+                                ? [{
+                                    label: "Edit Reorder Rule",
+                                    onSelect: () => {
+                                      setRuleTarget(rule);
+                                      setMinQty(String(rule.product_min_qty));
+                                      setMaxQty(String(rule.product_max_qty));
+                                    },
+                                  }]
+                                : []),
                             ]}
                           />
-                        </div>
-                        <SegmentedMeter
-                          value={q.available_quantity}
-                          max={Math.max(threshold * 4, q.quantity, 40)}
-                          segments={16}
-                          tone={isLow ? "danger" : "good"}
-                        />
-                        <div className="flex items-center justify-between text-xs font-mono text-[var(--text-secondary)]">
-                          <span>On hand: {Math.round(q.quantity)}</span>
-                          <span>Reserved: {Math.round(q.reserved_quantity)}</span>
-                          <span className="font-bold text-[var(--text-display)]">
-                            Free: {Math.round(q.available_quantity)}
-                          </span>
                         </div>
                       </div>
                     );
                   })}
                 </div>
+              )}
+            </div>
+          )}
 
-                <div className="hidden md:block overflow-x-auto">
-                  <table className="w-full text-left border-collapse">
-                    <thead>
-                      <tr className="border-b border-[var(--border)] label-tech">
-                        <th className="py-3 pr-3">SKU & Product</th>
-                        <th className="py-3 px-3">Location</th>
-                        <th className="py-3 px-3">On Hand</th>
-                        <th className="py-3 px-3">Reserved</th>
-                        <th className="py-3 px-3">Free</th>
-                        <th className="py-3 px-3 w-44">Health</th>
-                        <th className="py-3 pl-3 text-right">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[var(--border)] text-sm">
-                      {filteredQuants.map((q) => {
-                        const rule = ruleMap.get(q.sku);
-                        const threshold = rule?.product_min_qty ?? 10;
-                        const isLow = q.available_quantity < threshold;
-                        return (
-                          <tr key={q.id} className="hover:bg-[var(--surface)]">
-                            <td className="py-3.5 pr-3">
-                              <div className="font-medium text-[var(--text-display)]">
-                                {q.product_name}
-                              </div>
-                              <div className="text-[11px] font-mono text-[var(--text-secondary)]">
-                                {q.sku} · Min {Math.round(threshold)}
-                              </div>
-                            </td>
-                            <td className="py-3.5 px-3 text-xs font-mono text-[var(--text-secondary)]">
-                              {q.location_name}
-                            </td>
-                            <td className="py-3.5 px-3 font-mono tabular-nums">{Math.round(q.quantity)}</td>
-                            <td className="py-3.5 px-3 font-mono tabular-nums text-[var(--text-secondary)]">
-                              {Math.round(q.reserved_quantity)}
-                            </td>
-                            <td className="py-3.5 px-3 font-mono font-bold tabular-nums text-[var(--text-display)]">
-                              {Math.round(q.available_quantity)}
-                            </td>
-                            <td className="py-3.5 px-3">
-                              <SegmentedMeter
-                                value={q.available_quantity}
-                                max={Math.max(threshold * 4, q.quantity, 40)}
-                                segments={16}
-                                tone={isLow ? "danger" : "good"}
-                              />
-                            </td>
-                            <td className="py-3.5 pl-3 text-right">
-                              <ActionMenu
-                                label={`Actions for ${q.sku}`}
-                                items={[
-                                  {
-                                    label: "Cycle Count Adjust",
-                                    onSelect: () => {
-                                      setAdjustTarget(q);
-                                      setNewQty(String(Math.round(q.quantity)));
-                                    },
-                                  },
-                                  ...(rule
-                                    ? [
-                                        {
-                                          label: "Edit Reorder Rule",
-                                          onSelect: () => {
-                                            setRuleTarget(rule);
-                                            setMinQty(String(rule.product_min_qty));
-                                            setMaxQty(String(rule.product_max_qty));
-                                          },
-                                        },
-                                      ]
-                                    : []),
-                                  { label: "Replenish Stock", onSelect: () => handleReplenish(q.sku) },
-                                ]}
-                              />
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
+          {/* 3. MOVE HISTORY */}
+          {tab === "moves" && (
+            <div className="space-y-4">
+              <ViewToolbar
+                search={search}
+                onSearchChange={setSearch}
+                searchPlaceholder="Filter SKU or origin..."
+                modes={["list", "pivot", "graph"]}
+                viewMode={viewMode === "kanban" || viewMode === "card" || viewMode === "calendar" ? "list" : viewMode}
+                onViewModeChange={setViewMode}
+              />
+              {viewMode === "pivot" ? (
+                <PivotTable
+                  items={moves}
+                  filename="moves-pivot.csv"
+                  dimensions={[
+                    { key: "sku", label: "SKU", getValue: (m) => m.sku },
+                    { key: "dest", label: "Destination", getValue: (m) => m.location_dest_name || String(m.location_dest_id) },
+                    { key: "state", label: "State", getValue: (m) => m.state },
+                  ]}
+                  measures={[
+                    { key: "demand", label: "Demand Qty", getValue: (m) => m.product_uom_qty },
+                    { key: "done", label: "Done Qty", getValue: (m) => m.done_qty },
+                  ]}
+                />
+              ) : viewMode === "graph" ? (
+                <GraphView
+                  title="Units Moved by SKU"
+                  items={moves}
+                  metrics={[{ key: "qty", label: "Demand Units", groupBy: (m) => m.sku, valueOf: (m) => m.product_uom_qty }]}
+                />
+              ) : (
+                <div className="divide-y divide-[var(--border)]">
+                  {moves.map((m) => (
+                    <div key={m.id} className="py-3 flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
+                      <div>
+                        <span className="font-bold text-[var(--text-display)]">{m.sku}</span> · {m.location_name || m.location_id} → {m.location_dest_name || m.location_dest_id} · Origin: {m.origin}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span>{m.done_qty}/{m.product_uom_qty} {m.uom_name || "Units"}</span>
+                        <StatusBadge value={m.state} />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 4. BATCHES & PACKAGES */}
+          {tab === "batches" && (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <div className="nd-section space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="label-tech flex items-center gap-1.5"><Layers className="w-3.5 h-3.5 text-[var(--accent)]" /> Wave / Batch Transfers</div>
+                </div>
+                <div className="divide-y divide-[var(--border)]">
+                  {batches.length === 0 ? (
+                    <div className="py-6 text-xs font-mono text-[var(--text-secondary)]">Group ready transfers on the Transfers tab to form a Batch.</div>
+                  ) : (
+                    batches.map((b) => (
+                      <div key={b.id} className="py-3 flex items-center justify-between gap-2">
+                        <div>
+                          <div className="font-mono text-sm font-bold text-[var(--text-display)]">{b.name}</div>
+                          <div className="text-xs font-mono text-[var(--text-secondary)]">{b.picking_ids.length} picking(s) · {b.user_name || "Team"}</div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <StatusBadge value={b.state} />
+                          {b.state !== "done" && (
+                            <button type="button" disabled={busy} onClick={() => void quickAction(() => api.validateBatch(b.id), `[BATCH] Validated ${b.name}`)} className="nd-btn-primary h-8 min-h-[32px] px-3 text-[10px]">
+                              Validate All
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))
+                  )}
                 </div>
               </div>
-            )}
 
-            {tab === "pickings" && (
-              <div className="divide-y divide-[var(--border)]">
-                {filteredPickings.map((pk) => (
-                  <div
-                    key={pk.id}
-                    className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                  >
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-2.5">
-                        <span className="font-mono font-bold text-sm text-[var(--text-display)]">
-                          {pk.name}
-                        </span>
-                        <StatusBadge value={pk.state} />
-                      </div>
-                      <div className="text-xs font-mono text-[var(--text-secondary)]">
-                        Origin {pk.origin || "Manual"} · {pk.picking_type} ·{" "}
-                        {pk.moves.map((m) => `${m.sku} x${m.product_uom_qty}`).join(", ")}
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      {pk.state === "assigned" && (
+              <div className="nd-section space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="label-tech flex items-center gap-1.5"><Boxes className="w-3.5 h-3.5 text-[var(--accent)]" /> Packages & Pallets</div>
+                  <button type="button" onClick={() => setPkgOpen(true)} className="nd-btn-secondary h-8 min-h-[32px] px-3 text-[10px]"><Plus className="w-3 h-3" /> Put in Pack</button>
+                </div>
+                <div className="divide-y divide-[var(--border)]">
+                  {packages.length === 0 ? (
+                    <div className="py-6 text-xs font-mono text-[var(--text-secondary)]">No active packages yet.</div>
+                  ) : (
+                    packages.map((pkg) => (
+                      <div key={pkg.id} className="py-3 flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className="font-mono text-sm font-bold text-[var(--text-display)]">{pkg.name} ({pkg.type_name || "Box"})</div>
+                          <div className="text-xs font-mono text-[var(--text-secondary)]">
+                            @ {pkg.location_name} · {pkg.contents.map((c) => `${c.sku}×${c.quantity}`).join(", ") || "Empty"}
+                          </div>
+                        </div>
                         <button
                           type="button"
                           disabled={busy}
-                          onClick={() => handleValidatePicking(pk.id, pk.name)}
-                          className="nd-btn-primary h-10 px-4 shrink-0"
+                          onClick={() => {
+                            const nextLoc = internalLocs.find((l) => l.id !== pkg.location_id);
+                            if (nextLoc) void quickAction(() => api.movePackage(pkg.id, nextLoc.id), `[PACK MOVED] ${pkg.name} → ${nextLoc.complete_name}`);
+                          }}
+                          className="nd-btn-secondary h-8 min-h-[32px] px-3 text-[10px]"
                         >
-                          Validate Transfer
+                          <ArrowRightLeft className="w-3 h-3" /> Move Pack
                         </button>
-                      )}
-                      {pk.state === "done" && (
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => handleReturnPicking(pk.id, pk.name)}
-                          className="nd-btn-secondary h-10 px-4 shrink-0"
-                        >
-                          <RotateCcw className="w-3.5 h-3.5" /> Return Stock
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {tab === "rules" && (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {rules.map((r) => (
-                  <div key={r.sku} className="nd-card p-4 space-y-3">
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <div className="text-sm font-medium text-[var(--text-display)]">
-                          {r.product_name}
-                        </div>
-                        <div className="text-[11px] font-mono text-[var(--text-secondary)]">
-                          {r.sku}
-                        </div>
                       </div>
-                      {r.is_low_stock ? (
-                        <StatusBadge value="low" label="Reorder Due" />
-                      ) : (
-                        <StatusBadge value="sale" label="Optimal" />
-                      )}
+                    ))
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* 5. WAREHOUSES, LOCATIONS, PUTAWAY & ROUTES */}
+          {tab === "warehouses" && (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <div className="nd-section space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="label-tech flex items-center gap-1.5"><WarehouseIcon className="w-3.5 h-3.5 text-[var(--accent)]" /> Warehouses ({warehouses.length})</div>
+                  <button type="button" onClick={() => setWhOpen(true)} className="nd-btn-secondary h-8 min-h-[32px] px-3 text-[10px]"><Plus className="w-3 h-3" /> New Warehouse</button>
+                </div>
+                <div className="divide-y divide-[var(--border)]">
+                  {warehouses.map((w) => (
+                    <div key={w.id} className="py-2.5 flex items-center justify-between text-xs">
+                      <div>
+                        <div className="font-medium text-[var(--text-display)]">{w.code} · {w.name}</div>
+                        <div className="font-mono text-[var(--text-secondary)]">{w.address || "Main Hub"} · Rec: {w.reception_steps || "1_step"} / Del: {w.delivery_steps || "1_step"}</div>
+                      </div>
                     </div>
-                    <div className="flex items-center justify-between text-xs font-mono text-[var(--text-secondary)]">
-                      <span>Min: {Math.round(r.product_min_qty)}</span>
-                      <span>Max: {Math.round(r.product_max_qty)}</span>
-                      <span>Forecast: {Math.round(r.qty_forecast)}</span>
+                  ))}
+                </div>
+              </div>
+
+              <div className="nd-section space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="label-tech flex items-center gap-1.5"><MapPin className="w-3.5 h-3.5 text-[var(--accent)]" /> Storage Locations ({locations.length})</div>
+                  <button type="button" onClick={() => setLocOpen(true)} className="nd-btn-secondary h-8 min-h-[32px] px-3 text-[10px]"><Plus className="w-3 h-3" /> New Location</button>
+                </div>
+                <div className="divide-y divide-[var(--border)] max-h-64 overflow-y-auto">
+                  {locations.map((l) => (
+                    <div key={l.id} className="py-2 flex items-center justify-between text-xs font-mono">
+                      <span className="text-[var(--text-display)]">{l.complete_name}</span>
+                      <span className="text-[var(--text-secondary)]">{l.usage} · {(l.removal_strategy || "fifo").toUpperCase()}</span>
                     </div>
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setRuleTarget(r);
-                          setMinQty(String(r.product_min_qty));
-                          setMaxQty(String(r.product_max_qty));
-                        }}
-                        className="nd-btn-secondary h-9 min-h-[36px] text-[11px]"
-                      >
-                        <SlidersHorizontal className="w-3.5 h-3.5" /> Edit
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => handleReplenish(r.sku)}
-                        className="nd-btn-primary h-9 min-h-[36px] text-[11px]"
-                      >
-                        <Truck className="w-3.5 h-3.5" /> Replenish
+                  ))}
+                </div>
+              </div>
+
+              <div className="nd-section space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="label-tech">Putaway Rules ({putawayRules.length})</div>
+                  <button type="button" onClick={() => setPutOpen(true)} className="nd-btn-secondary h-8 min-h-[32px] px-3 text-[10px]"><Plus className="w-3 h-3" /> Add Putaway</button>
+                </div>
+                <div className="divide-y divide-[var(--border)]">
+                  {putawayRules.map((pr) => (
+                    <div key={pr.id} className="py-2.5 flex items-center justify-between gap-2 text-xs font-mono">
+                      <span>{pr.location_in_name} → <strong className="text-[var(--text-display)]">{pr.location_out_name}</strong> ({pr.sku || pr.category_name || "All"})</span>
+                      <button type="button" onClick={() => void quickAction(() => api.deletePutawayRule(pr.id), "[DELETED] Putaway rule removed")} className="text-[var(--accent)]">
+                        <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     </div>
-                  </div>
-                ))}
+                  ))}
+                </div>
               </div>
-            )}
 
-            {tab === "lots" && (
-              <div className="divide-y divide-[var(--border)]">
-                {lots.map((l) => (
-                  <div key={l.id} className="py-3.5 flex items-center justify-between gap-3">
-                    <div>
-                      <div className="font-mono font-bold text-sm text-[var(--text-display)]">
-                        {l.name}
-                      </div>
-                      <div className="text-xs font-mono text-[var(--text-secondary)]">
-                        {l.sku} · {l.product_name} {l.note ? `· ${l.note}` : ""}
-                      </div>
+              <div className="nd-section space-y-3">
+                <div className="label-tech">Push & Pull Logistics Routes ({routes.length})</div>
+                <div className="divide-y divide-[var(--border)]">
+                  {routes.map((rt) => (
+                    <div key={rt.id} className="py-2.5 space-y-1 text-xs">
+                      <div className="font-medium text-[var(--text-display)]">{rt.name}</div>
+                      {rt.rules.map((r) => (
+                        <div key={r.id} className="font-mono text-[var(--text-secondary)]">
+                          [{r.action.toUpperCase()}] {r.location_src_name} → {r.location_dest_name}
+                        </div>
+                      ))}
                     </div>
-                    <span className="font-mono font-bold tabular-nums text-[var(--text-display)]">
-                      {Math.round(l.quantity)} units
-                    </span>
-                  </div>
-                ))}
+                  ))}
+                </div>
               </div>
-            )}
+            </div>
+          )}
 
-            {tab === "scrap" && (
-              <div className="divide-y divide-[var(--border)]">
-                {scraps.length === 0 ? (
-                  <div className="py-10 text-center text-xs font-mono text-[var(--text-secondary)]">
-                    [NO SCRAP ORDERS LOGGED]
-                  </div>
-                ) : (
-                  scraps.map((s) => (
-                    <div key={s.id} className="py-3.5 flex items-center justify-between gap-3">
+          {/* 6. LOTS & SCRAP */}
+          {tab === "lots" && (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <div className="nd-section space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="label-tech">Lots & Serial Numbers ({lots.length})</div>
+                  <button type="button" onClick={() => setLotOpen(true)} className="nd-btn-secondary h-8 min-h-[32px] px-3 text-[10px]"><Plus className="w-3 h-3" /> New Lot</button>
+                </div>
+                <div className="divide-y divide-[var(--border)]">
+                  {lots.map((lt) => (
+                    <div key={lt.id} className="py-2.5 flex items-center justify-between text-xs font-mono">
                       <div>
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono font-bold text-sm text-[var(--text-display)]">
-                            {s.name}
-                          </span>
-                          <StatusBadge value={s.state} />
-                        </div>
-                        <div className="text-xs font-mono text-[var(--text-secondary)]">
-                          {s.sku} · {s.product_name} · Reason: {s.reason}
-                        </div>
+                        <div className="font-bold text-[var(--text-display)]">{lt.name} · {lt.sku}</div>
+                        <div className="text-[var(--text-secondary)]">{lt.product_name} {lt.note ? `· ${lt.note}` : ""}</div>
                       </div>
-                      <span className="font-mono font-bold text-[var(--accent)] tabular-nums">
-                        -{Math.round(s.quantity)}
-                      </span>
+                      <span className="font-bold text-[var(--text-display)]">{lt.quantity} units</span>
                     </div>
-                  ))
-                )}
+                  ))}
+                </div>
               </div>
-            )}
-          </SkeletonBox>
+
+              <div className="nd-section space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="label-tech">Scrap Orders ({scraps.length})</div>
+                  <button type="button" onClick={() => setScrapOpen(true)} className="nd-btn-secondary h-8 min-h-[32px] px-3 text-[10px]"><Plus className="w-3 h-3" /> Scrap Stock</button>
+                </div>
+                <div className="divide-y divide-[var(--border)]">
+                  {scraps.map((sc) => (
+                    <div key={sc.id} className="py-2.5 flex items-center justify-between text-xs font-mono">
+                      <div>
+                        <div className="font-bold text-[var(--text-display)]">{sc.name} · {sc.sku}</div>
+                        <div className="text-[var(--text-secondary)]">{sc.reason}</div>
+                      </div>
+                      <StatusBadge value="cancel" label={`-${sc.quantity}`} />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* 7. VALUATION, LANDED COSTS & FORECAST */}
+          {tab === "valuation" && (
+            <div className="space-y-6">
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <div className="nd-section space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div className="label-tech">Inventory Valuation Layers ({valuations.length})</div>
+                    <button type="button" onClick={() => setLcOpen(true)} className="nd-btn-secondary h-8 min-h-[32px] px-3 text-[10px]">
+                      <Plus className="w-3 h-3" /> Add Landed Cost
+                    </button>
+                  </div>
+                  <div className="divide-y divide-[var(--border)] max-h-72 overflow-y-auto">
+                    {valuations.map((v) => (
+                      <div key={v.id} className="py-2 flex items-center justify-between text-xs font-mono">
+                        <div>
+                          <div className="font-bold text-[var(--text-display)]">{v.sku} · {v.reference}</div>
+                          <div className="text-[var(--text-secondary)]">{v.method.toUpperCase()} · {v.quantity} @ ${v.unit_cost.toFixed(2)}</div>
+                        </div>
+                        <span className="font-bold text-[var(--text-display)]">${v.value.toFixed(2)}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="nd-section space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="label-tech">SKU Replenishment Forecast</div>
+                    <PopoverSelect
+                      value={forecastSku}
+                      onChange={setForecastSku}
+                      className="w-44"
+                      options={products.map((p) => ({ value: p.sku, label: `${p.sku} · ${p.name}` }))}
+                    />
+                  </div>
+                  {forecast && (
+                    <div className="space-y-3">
+                      <div className="grid grid-cols-4 gap-2 text-xs font-mono pt-1">
+                        <div><div className="label-tech">On Hand</div><div className="font-doto text-xl text-[var(--text-display)]">{forecast.on_hand}</div></div>
+                        <div><div className="label-tech">In</div><div className="font-doto text-xl text-[var(--success)]">+{forecast.incoming}</div></div>
+                        <div><div className="label-tech">Out</div><div className="font-doto text-xl text-[var(--accent)]">-{forecast.outgoing}</div></div>
+                        <div><div className="label-tech">Forecast</div><div className="font-doto text-xl text-[var(--text-display)]">{forecast.forecasted}</div></div>
+                      </div>
+                      <div className="divide-y divide-[var(--border)]">
+                        {(forecast.entries || []).map((en, idx) => (
+                          <div key={idx} className="py-1.5 flex items-center justify-between text-xs font-mono">
+                            <span>{en.reference} ({en.direction.toUpperCase()})</span>
+                            <span>{en.direction === "in" ? "+" : "-"}{en.quantity} → <strong>{en.running_qty}</strong></span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {landedCosts.length > 0 && (
+                <div className="nd-section space-y-2">
+                  <div className="label-tech">Posted Landed Costs ({landedCosts.length})</div>
+                  <div className="divide-y divide-[var(--border)]">
+                    {landedCosts.map((lc) => (
+                      <div key={lc.id} className="py-2 flex items-center justify-between text-xs font-mono">
+                        <span>{lc.name} · Receipt {lc.picking_ref} ({lc.split_method})</span>
+                        <span className="font-bold">${lc.total_cost.toFixed(2)}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </SkeletonProvider>
 
-      {/* Drawers */}
+      {/* MOVE STOCK / CREATE TRANSFER DRAWER */}
       <SlideDrawer
-        open={Boolean(adjustTarget)}
-        onClose={() => setAdjustTarget(null)}
-        title={`Cycle Count · ${adjustTarget?.sku || ""}`}
-        subtitle={adjustTarget?.product_name}
+        open={moveOpen}
+        onClose={() => setMoveOpen(false)}
+        title="Move Stock / Warehouse Transfer"
+        subtitle="Execute internal warehouse moves, receipts, or deliveries"
       >
-        <form onSubmit={submitAdjustment} className="space-y-4">
-          <div>
-            <label className="label-tech block mb-1.5">Counted On-Hand Quantity</label>
-            <input
-              type="number"
-              min={0}
-              required
-              value={newQty}
-              onChange={(e) => setNewQty(e.target.value)}
-              className="h-11 w-full px-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm font-mono tabular-nums text-[var(--text-display)]"
-            />
+        <form onSubmit={submitTransfer} className="space-y-4">
+          <div className="grid grid-cols-2 gap-3">
+            <label className="block space-y-1.5">
+              <span className="label-tech">Operation Type</span>
+              <PopoverSelect
+                value={mvType}
+                onChange={(v) => {
+                  const t = v as "internal" | "incoming" | "outgoing";
+                  setMvType(t);
+                  if (t === "internal") { setMvSrcId("1"); setMvDstId("5"); }
+                  if (t === "incoming") { setMvSrcId("3"); setMvDstId("1"); }
+                  if (t === "outgoing") { setMvSrcId("1"); setMvDstId("2"); }
+                }}
+                options={[
+                  { value: "internal", label: "Internal Warehouse Move" },
+                  { value: "incoming", label: "Incoming Receipt" },
+                  { value: "outgoing", label: "Delivery Order" },
+                ]}
+              />
+            </label>
+            <label className="block space-y-1.5">
+              <span className="label-tech">Priority</span>
+              <PopoverSelect
+                value={mvPriority}
+                onChange={(v) => setMvPriority(v as "normal" | "urgent")}
+                options={[
+                  { value: "normal", label: "Normal" },
+                  { value: "urgent", label: "Urgent" },
+                ]}
+              />
+            </label>
           </div>
-          <div>
-            <label className="label-tech block mb-1.5">Audit Reason</label>
-            <input
-              type="text"
-              required
-              value={adjustReason}
-              onChange={(e) => setAdjustReason(e.target.value)}
-              className="h-11 w-full px-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm text-[var(--text-display)]"
-            />
+          <label className="block space-y-1.5">
+            <span className="label-tech">Source Location</span>
+            <PopoverSelect value={mvSrcId} onChange={setMvSrcId} options={mvType === "internal" ? internalLocOptions : allLocOptions} />
+          </label>
+          <label className="block space-y-1.5">
+            <span className="label-tech">Destination Location</span>
+            <PopoverSelect value={mvDstId} onChange={setMvDstId} options={mvType === "internal" ? internalLocOptions : allLocOptions} />
+          </label>
+          <label className="block space-y-1.5">
+            <span className="label-tech">Reference / Origin</span>
+            <input value={mvOrigin} onChange={(e) => setMvOrigin(e.target.value)} placeholder="WH-MOVE-001" className="w-full h-11 px-3 rounded-[10px] border border-[var(--border-visible)] bg-transparent text-sm font-mono" />
+          </label>
+          <label className="block space-y-1.5">
+            <span className="label-tech">Transfer Note (Optional)</span>
+            <input value={mvNote} onChange={(e) => setMvNote(e.target.value)} placeholder="Rebalancing WH -> WH2" className="w-full h-11 px-3 rounded-[10px] border border-[var(--border-visible)] bg-transparent text-sm" />
+          </label>
+
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="label-tech">Products to Move</span>
+              <button type="button" onClick={() => setMvLines([...mvLines, { sku: products[0]?.sku || "SKU-1", qty: 1 }])} className="text-xs font-mono text-[var(--accent)]">+ Add SKU</button>
+            </div>
+            {mvLines.map((ln, idx) => (
+              <div key={idx} className="grid grid-cols-12 gap-2">
+                <div className="col-span-8">
+                  <PopoverSelect
+                    value={ln.sku}
+                    onChange={(v) => setMvLines(mvLines.map((row, i) => (i === idx ? { ...row, sku: v } : row)))}
+                    options={products.map((p) => ({ value: p.sku, label: `${p.sku} · ${p.name}` }))}
+                  />
+                </div>
+                <input
+                  type="number"
+                  min={1}
+                  value={ln.qty}
+                  onChange={(e) => setMvLines(mvLines.map((row, i) => (i === idx ? { ...row, qty: Number(e.target.value) } : row)))}
+                  className="col-span-4 h-10 px-2 rounded-[8px] border border-[var(--border-visible)] bg-transparent text-xs font-mono"
+                />
+              </div>
+            ))}
           </div>
+
           <button type="submit" disabled={busy} className="nd-btn-primary w-full h-11 justify-center">
-            {busy ? "Recording..." : "Apply Stock Adjustment"}
+            {busy ? "Creating Transfer..." : "Create Stock Transfer"}
           </button>
         </form>
       </SlideDrawer>
 
-      <SlideDrawer
-        open={Boolean(ruleTarget)}
-        onClose={() => setRuleTarget(null)}
-        title={`Reorder Rule · ${ruleTarget?.sku || ""}`}
-        subtitle={ruleTarget?.product_name}
-      >
-        <form onSubmit={submitRule} className="space-y-4">
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="label-tech block mb-1.5">Minimum Qty</label>
+      {/* PARTIAL VALIDATE & BACKORDER DRAWER */}
+      <SlideDrawer open={Boolean(validateTarget)} onClose={() => setValidateTarget(null)} title={`Validate · ${validateTarget?.name || ""}`} subtitle="Confirm done quantities or split partial backorder">
+        <form onSubmit={submitValidate} className="space-y-4">
+          {validateTarget?.moves.map((m) => (
+            <div key={m.id} className="flex items-center justify-between gap-3 py-2 border-b border-[var(--border)]">
+              <div className="text-xs">
+                <div className="font-mono font-bold text-[var(--text-display)]">{m.sku}</div>
+                <div className="text-[var(--text-secondary)]">Demand: {m.product_uom_qty}</div>
+              </div>
               <input
                 type="number"
                 min={0}
-                required
-                value={minQty}
-                onChange={(e) => setMinQty(e.target.value)}
-                className="h-11 w-full px-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm font-mono text-[var(--text-display)]"
+                max={m.product_uom_qty}
+                step="0.01"
+                value={doneQtys[m.id] ?? String(m.product_uom_qty)}
+                onChange={(e) => setDoneQtys({ ...doneQtys, [m.id]: e.target.value })}
+                className="w-24 h-10 px-2 rounded-[8px] border border-[var(--border-visible)] bg-transparent text-xs font-mono text-right"
               />
             </div>
-            <div>
-              <label className="label-tech block mb-1.5">Maximum Qty</label>
-              <input
-                type="number"
-                min={1}
-                required
-                value={maxQty}
-                onChange={(e) => setMaxQty(e.target.value)}
-                className="h-11 w-full px-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm font-mono text-[var(--text-display)]"
-              />
-            </div>
-          </div>
+          ))}
+          <label className="flex items-center gap-2 text-xs font-mono">
+            <input type="checkbox" checked={createBackorder} onChange={(e) => setCreateBackorder(e.target.checked)} />
+            Create Backorder for remaining demand quantities
+          </label>
           <button type="submit" disabled={busy} className="nd-btn-primary w-full h-11 justify-center">
-            {busy ? "Saving..." : "Save Reorder Rule"}
+            {busy ? "Validating..." : "Confirm & Post Stock Moves"}
           </button>
         </form>
       </SlideDrawer>
 
-      <SlideDrawer
-        open={lotOpen}
-        onClose={() => setLotOpen(false)}
-        title="Register Lot / Batch"
-        subtitle="Traceability Tracking Number"
-      >
-        <form onSubmit={handleCreateLot} className="space-y-4">
-          <div>
-            <label className="label-tech block mb-1.5">Product SKU</label>
-            <PopoverSelect
-              value={lotSku}
-              onChange={setLotSku}
-              options={products.map((p) => ({ value: p.sku, label: `${p.sku} · ${p.name}` }))}
-            />
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="label-tech block mb-1.5">Lot Number</label>
-              <input
-                value={lotName}
-                onChange={(e) => setLotName(e.target.value)}
-                placeholder="LOT-2026-009"
-                className="h-11 w-full px-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm font-mono text-[var(--text-display)]"
-              />
-            </div>
-            <div>
-              <label className="label-tech block mb-1.5">Batch Qty</label>
-              <input
-                type="number"
-                min={1}
-                value={lotQty}
-                onChange={(e) => setLotQty(e.target.value)}
-                className="h-11 w-full px-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm font-mono text-[var(--text-display)]"
-              />
-            </div>
-          </div>
-          <div>
-            <label className="label-tech block mb-1.5">Notes</label>
-            <input
-              value={lotNote}
-              onChange={(e) => setLotNote(e.target.value)}
-              placeholder="Origin mill batch certificate"
-              className="h-11 w-full px-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm text-[var(--text-display)]"
-            />
-          </div>
-          <button type="submit" disabled={busy} className="nd-btn-primary w-full h-11">
-            Register Lot
-          </button>
+      {/* CYCLE COUNT DRAWER */}
+      <SlideDrawer open={Boolean(adjustTarget)} onClose={() => setAdjustTarget(null)} title={`Cycle Count · ${adjustTarget?.sku || ""}`} subtitle={adjustTarget?.location_name}>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!adjustTarget) return;
+            void quickAction(
+              () => api.adjustStock({ sku: adjustTarget.sku, location_id: adjustTarget.location_id, new_quantity: Number(newQty) || 0, reason: adjustReason }),
+              `[ADJUSTED] ${adjustTarget.sku} @ ${adjustTarget.location_name} set to ${newQty}`
+            ).then(() => setAdjustTarget(null));
+          }}
+          className="space-y-4"
+        >
+          <label className="block space-y-1.5">
+            <span className="label-tech">New On-Hand Quantity</span>
+            <input type="number" min={0} required value={newQty} onChange={(e) => setNewQty(e.target.value)} className="w-full h-11 px-3 rounded-[10px] border border-[var(--border-visible)] bg-transparent text-sm font-mono" />
+          </label>
+          <label className="block space-y-1.5">
+            <span className="label-tech">Reason</span>
+            <input value={adjustReason} onChange={(e) => setAdjustReason(e.target.value)} className="w-full h-11 px-3 rounded-[10px] border border-[var(--border-visible)] bg-transparent text-sm" />
+          </label>
+          <button type="submit" disabled={busy} className="nd-btn-primary w-full h-11 justify-center">Apply Inventory Adjustment</button>
         </form>
       </SlideDrawer>
 
-      <SlideDrawer
-        open={scrapOpen}
-        onClose={() => setScrapOpen(false)}
-        title="Record Scrap Stock"
-        subtitle="Deduct Damaged Stock to Virtual/Scrap"
-      >
-        <form onSubmit={handleCreateScrap} className="space-y-4">
-          <div>
-            <label className="label-tech block mb-1.5">Product SKU</label>
-            <PopoverSelect
-              value={scrapSku}
-              onChange={setScrapSku}
-              options={products.map((p) => ({
-                value: p.sku,
-                label: `${p.sku} · ${p.name}`,
-                hint: `${Math.round(p.free_qty)} free`,
-              }))}
-            />
-          </div>
-          <div>
-            <label className="label-tech block mb-1.5">Scrap Quantity</label>
-            <input
-              type="number"
-              min={1}
-              required
-              value={scrapQty}
-              onChange={(e) => setScrapQty(e.target.value)}
-              className="h-11 w-full px-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm font-mono text-[var(--text-display)]"
-            />
-          </div>
-          <div>
-            <label className="label-tech block mb-1.5">Scrap Reason</label>
-            <input
-              required
-              value={scrapReason}
-              onChange={(e) => setScrapReason(e.target.value)}
-              className="h-11 w-full px-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm text-[var(--text-display)]"
-            />
-          </div>
-          <button type="submit" disabled={busy} className="nd-btn-destructive w-full h-11">
-            Confirm Scrap Deduction
-          </button>
+      {/* REORDER RULE DRAWER */}
+      <SlideDrawer open={Boolean(ruleTarget)} onClose={() => setRuleTarget(null)} title={`Orderpoint · ${ruleTarget?.sku || ""}`}>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!ruleTarget) return;
+            void quickAction(
+              () => api.updateOrderpoint(ruleTarget.sku, { product_min_qty: Number(minQty) || 0, product_max_qty: Number(maxQty) || 0 }),
+              `[UPDATED] Reorder thresholds for ${ruleTarget.sku}`
+            ).then(() => setRuleTarget(null));
+          }}
+          className="space-y-4"
+        >
+          <label className="block space-y-1.5"><span className="label-tech">Min Qty</span><input type="number" value={minQty} onChange={(e) => setMinQty(e.target.value)} className="w-full h-11 px-3 rounded-[10px] border border-[var(--border-visible)] bg-transparent text-sm font-mono" /></label>
+          <label className="block space-y-1.5"><span className="label-tech">Max Qty</span><input type="number" value={maxQty} onChange={(e) => setMaxQty(e.target.value)} className="w-full h-11 px-3 rounded-[10px] border border-[var(--border-visible)] bg-transparent text-sm font-mono" /></label>
+          <button type="submit" disabled={busy} className="nd-btn-primary w-full h-11 justify-center">Save Rule</button>
+        </form>
+      </SlideDrawer>
+
+      {/* WAREHOUSE CREATE DRAWER */}
+      <SlideDrawer open={whOpen} onClose={() => setWhOpen(false)} title="Create Warehouse">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void quickAction(
+              () => api.createWarehouse({ code: whCode, name: whName, reception_steps: whSteps, delivery_steps: whSteps }),
+              `[WAREHOUSE] Created ${whCode.toUpperCase()}`
+            ).then(() => { setWhOpen(false); setWhCode(""); setWhName(""); });
+          }}
+          className="space-y-4"
+        >
+          <label className="block space-y-1.5"><span className="label-tech">Short Code</span><input required value={whCode} onChange={(e) => setWhCode(e.target.value.toUpperCase())} placeholder="WH3" className="w-full h-11 px-3 rounded-[10px] border border-[var(--border-visible)] bg-transparent text-sm font-mono" /></label>
+          <label className="block space-y-1.5"><span className="label-tech">Warehouse Name</span><input required value={whName} onChange={(e) => setWhName(e.target.value)} placeholder="EU Fulfilment Center" className="w-full h-11 px-3 rounded-[10px] border border-[var(--border-visible)] bg-transparent text-sm" /></label>
+          <label className="block space-y-1.5"><span className="label-tech">Incoming / Outgoing Steps</span><PopoverSelect value={whSteps} onChange={setWhSteps} options={[{ value: "1_step", label: "1 Step (Direct)" }, { value: "2_step", label: "2 Steps (Input -> Stock)" }, { value: "3_step", label: "3 Steps (Input -> QC -> Stock)" }]} /></label>
+          <button type="submit" disabled={busy} className="nd-btn-primary w-full h-11 justify-center">Create Warehouse</button>
+        </form>
+      </SlideDrawer>
+
+      {/* LOCATION CREATE DRAWER */}
+      <SlideDrawer open={locOpen} onClose={() => setLocOpen(false)} title="Create Storage Location">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void quickAction(
+              () => api.createLocation({ name: locName, warehouse_id: Number(locWhId), removal_strategy: locStrategy }),
+              `[LOCATION] Created ${locName}`
+            ).then(() => { setLocOpen(false); setLocName(""); });
+          }}
+          className="space-y-4"
+        >
+          <label className="block space-y-1.5"><span className="label-tech">Warehouse</span><PopoverSelect value={locWhId} onChange={setLocWhId} options={warehouses.map((w) => ({ value: String(w.id), label: `${w.code} · ${w.name}` }))} /></label>
+          <label className="block space-y-1.5"><span className="label-tech">Location Name</span><input required value={locName} onChange={(e) => setLocName(e.target.value)} placeholder="Shelf-C / Cold Storage" className="w-full h-11 px-3 rounded-[10px] border border-[var(--border-visible)] bg-transparent text-sm" /></label>
+          <label className="block space-y-1.5"><span className="label-tech">Removal Strategy</span><PopoverSelect value={locStrategy} onChange={setLocStrategy} options={[{ value: "fifo", label: "FIFO" }, { value: "lifo", label: "LIFO" }, { value: "fefo", label: "FEFO" }]} /></label>
+          <button type="submit" disabled={busy} className="nd-btn-primary w-full h-11 justify-center">Create Location</button>
+        </form>
+      </SlideDrawer>
+
+      {/* PUTAWAY RULE DRAWER */}
+      <SlideDrawer open={putOpen} onClose={() => setPutOpen(false)} title="Create Putaway Rule">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void quickAction(
+              () => api.createPutawayRule({ location_in_id: Number(putInId), location_out_id: Number(putOutId), sku: putSku.trim() || undefined }),
+              "[PUTAWAY] Storage rule created"
+            ).then(() => setPutOpen(false));
+          }}
+          className="space-y-4"
+        >
+          <label className="block space-y-1.5"><span className="label-tech">When Product Arrives In</span><PopoverSelect value={putInId} onChange={setPutInId} options={internalLocOptions} /></label>
+          <label className="block space-y-1.5"><span className="label-tech">Redirect To Sub-Location</span><PopoverSelect value={putOutId} onChange={setPutOutId} options={internalLocOptions} /></label>
+          <label className="block space-y-1.5"><span className="label-tech">Optional Specific SKU</span><PopoverSelect value={putSku} onChange={setPutSku} options={[{ value: "", label: "Any SKU" }, ...products.map((p) => ({ value: p.sku, label: `${p.sku} · ${p.name}` }))]} /></label>
+          <button type="submit" disabled={busy} className="nd-btn-primary w-full h-11 justify-center">Save Putaway Rule</button>
+        </form>
+      </SlideDrawer>
+
+      {/* PACKAGE DRAWER */}
+      <SlideDrawer open={pkgOpen} onClose={() => setPkgOpen(false)} title="Create Package / Pallet">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void quickAction(
+              () => api.createPackage({ package_type_id: Number(pkgTypeId), location_id: Number(pkgLocId), sku: pkgSku, quantity: Number(pkgQty) || 1 }),
+              `[PACK] Created package for ${pkgSku}`
+            ).then(() => setPkgOpen(false));
+          }}
+          className="space-y-4"
+        >
+          <label className="block space-y-1.5"><span className="label-tech">Package Type</span><PopoverSelect value={pkgTypeId} onChange={setPkgTypeId} options={pkgTypes.map((pt) => ({ value: String(pt.id), label: pt.name }))} /></label>
+          <label className="block space-y-1.5"><span className="label-tech">Location</span><PopoverSelect value={pkgLocId} onChange={setPkgLocId} options={internalLocOptions} /></label>
+          <label className="block space-y-1.5"><span className="label-tech">SKU</span><PopoverSelect value={pkgSku} onChange={setPkgSku} options={products.map((p) => ({ value: p.sku, label: `${p.sku} · ${p.name}` }))} /></label>
+          <label className="block space-y-1.5"><span className="label-tech">Quantity</span><input type="number" value={pkgQty} onChange={(e) => setPkgQty(e.target.value)} className="w-full h-11 px-3 rounded-[10px] border border-[var(--border-visible)] bg-transparent text-sm font-mono" /></label>
+          <button type="submit" disabled={busy} className="nd-btn-primary w-full h-11 justify-center">Pack Items</button>
+        </form>
+      </SlideDrawer>
+
+      {/* LOT / SCRAP / LANDED COST DRAWERS */}
+      <SlideDrawer open={lotOpen} onClose={() => setLotOpen(false)} title="Create Traceability Lot">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void quickAction(() => api.createLot({ sku: lotSku, name: lotName || undefined, quantity: Number(lotQty) || 1, note: lotNote }), `[LOT] Registered lot for ${lotSku}`).then(() => setLotOpen(false));
+          }}
+          className="space-y-4"
+        >
+          <label className="block space-y-1.5"><span className="label-tech">SKU</span><PopoverSelect value={lotSku} onChange={setLotSku} options={products.map((p) => ({ value: p.sku, label: `${p.sku} · ${p.name}` }))} /></label>
+          <label className="block space-y-1.5"><span className="label-tech">Lot / Serial Code</span><input value={lotName} onChange={(e) => setLotName(e.target.value)} placeholder="Auto-generated if empty" className="w-full h-11 px-3 rounded-[10px] border border-[var(--border-visible)] bg-transparent text-sm font-mono" /></label>
+          <label className="block space-y-1.5"><span className="label-tech">Quantity</span><input type="number" value={lotQty} onChange={(e) => setLotQty(e.target.value)} className="w-full h-11 px-3 rounded-[10px] border border-[var(--border-visible)] bg-transparent text-sm font-mono" /></label>
+          <label className="block space-y-1.5"><span className="label-tech">Note</span><input value={lotNote} onChange={(e) => setLotNote(e.target.value)} className="w-full h-11 px-3 rounded-[10px] border border-[var(--border-visible)] bg-transparent text-sm" /></label>
+          <button type="submit" disabled={busy} className="nd-btn-primary w-full h-11 justify-center">Register Lot</button>
+        </form>
+      </SlideDrawer>
+
+      <SlideDrawer open={scrapOpen} onClose={() => setScrapOpen(false)} title="Record Scrap Order">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void quickAction(() => api.createScrap({ sku: scrapSku, quantity: Number(scrapQty) || 1, reason: scrapReason }), `[SCRAP] Removed ${scrapQty} × ${scrapSku}`).then(() => setScrapOpen(false));
+          }}
+          className="space-y-4"
+        >
+          <label className="block space-y-1.5"><span className="label-tech">SKU</span><PopoverSelect value={scrapSku} onChange={setScrapSku} options={products.map((p) => ({ value: p.sku, label: `${p.sku} · ${p.name}` }))} /></label>
+          <label className="block space-y-1.5"><span className="label-tech">Quantity</span><input type="number" min={1} value={scrapQty} onChange={(e) => setScrapQty(e.target.value)} className="w-full h-11 px-3 rounded-[10px] border border-[var(--border-visible)] bg-transparent text-sm font-mono" /></label>
+          <label className="block space-y-1.5"><span className="label-tech">Reason</span><input required value={scrapReason} onChange={(e) => setScrapReason(e.target.value)} className="w-full h-11 px-3 rounded-[10px] border border-[var(--border-visible)] bg-transparent text-sm" /></label>
+          <button type="submit" disabled={busy} className="nd-btn-primary w-full h-11 justify-center">Confirm Scrap</button>
+        </form>
+      </SlideDrawer>
+
+      <SlideDrawer open={lcOpen} onClose={() => setLcOpen(false)} title="Post Landed Cost to Receipt">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!lcPickingId) return;
+            void quickAction(
+              () => api.createLandedCost({ picking_id: Number(lcPickingId), split_method: lcMethod, lines: [{ name: lcDesc, amount: Number(lcAmt) || 0 }] }),
+              "[VALUATION] Landed cost allocated to stock layers"
+            ).then(() => setLcOpen(false));
+          }}
+          className="space-y-4"
+        >
+          <label className="block space-y-1.5"><span className="label-tech">Receipt Transfer</span><PopoverSelect value={lcPickingId} onChange={setLcPickingId} options={pickings.filter((p) => p.picking_type === "incoming").map((p) => ({ value: String(p.id), label: `${p.name} (${p.origin})` }))} /></label>
+          <label className="block space-y-1.5"><span className="label-tech">Split Method</span><PopoverSelect value={lcMethod} onChange={setLcMethod} options={[{ value: "equal", label: "Equal" }, { value: "by_quantity", label: "By Quantity" }]} /></label>
+          <label className="block space-y-1.5"><span className="label-tech">Cost Description</span><input required value={lcDesc} onChange={(e) => setLcDesc(e.target.value)} className="w-full h-11 px-3 rounded-[10px] border border-[var(--border-visible)] bg-transparent text-sm" /></label>
+          <label className="block space-y-1.5"><span className="label-tech">Amount ($)</span><input type="number" step="0.01" required value={lcAmt} onChange={(e) => setLcAmt(e.target.value)} className="w-full h-11 px-3 rounded-[10px] border border-[var(--border-visible)] bg-transparent text-sm font-mono" /></label>
+          <button type="submit" disabled={busy || !lcPickingId} className="nd-btn-primary w-full h-11 justify-center">Compute & Post Valuation</button>
         </form>
       </SlideDrawer>
     </AppShell>
@@ -775,7 +1278,7 @@ function InventoryPageInner() {
 
 export default function InventoryPage() {
   return (
-    <Suspense fallback={<div className="min-h-screen bg-[var(--black)]" />}>
+    <Suspense fallback={<div className="p-8 text-xs font-mono">[LOADING INVENTORY...]</div>}>
       <InventoryPageInner />
     </Suspense>
   );

@@ -1,62 +1,79 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { Plus, RefreshCw, Search, Truck } from "lucide-react";
+import { Check, FileSpreadsheet, Plus, Receipt, RefreshCw, Send, Truck, XCircle } from "lucide-react";
 import { AppShell } from "@/components/shell/AppShell";
 import { ActionMenu } from "@/components/ui/ActionMenu";
 import { PopoverSelect } from "@/components/ui/PopoverSelect";
 import { SkeletonBox, SkeletonProvider } from "@/components/ui/Skeleton";
 import { SlideDrawer } from "@/components/ui/SlideDrawer";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import { ToggleSwitch } from "@/components/ui/ToggleSwitch";
+import { CalendarView } from "@/components/views/CalendarView";
+import { CardGrid } from "@/components/views/CardGrid";
+import { ChatterPanel } from "@/components/views/ChatterPanel";
+import { GraphView } from "@/components/views/GraphView";
+import { KanbanBoard } from "@/components/views/KanbanBoard";
+import { PivotTable } from "@/components/views/PivotTable";
+import { ViewToolbar, exportRowsToCsv, type ViewMode } from "@/components/views/ViewToolbar";
 import {
   api,
   parseApiError,
   type Orderpoint,
   type Product,
+  type ProductSupplierInfo,
+  type PurchaseAgreement,
   type PurchaseOrder,
   type Supplier,
+  type Warehouse,
 } from "@/lib/api";
 
-const TEMPLATE_POS: PurchaseOrder[] = Array.from({ length: 4 }).map((_, i) => ({
-  id: -(i + 1),
-  name: `PO0000${i + 1}`,
-  supplier_id: 1,
-  supplier_name: "Atelier Textile Mill",
-  warehouse_id: 1,
-  warehouse_code: "WH",
-  state: "purchase",
-  amount_total: 1200,
-  currency: "USD",
-  expected_date: "",
-  lines: [],
-  created_at: "",
-}));
+type PurTab = "pos" | "replenishment" | "agreements" | "vendor_pricelists" | "suppliers";
 
 export default function PurchasingPage() {
-  const [tab, setTab] = useState<"replenish" | "pos" | "suppliers">("replenish");
-  const [loading, setLoading] = useState(true);
+  const [tab, setTab] = useState<PurTab>("pos");
+  const [viewMode, setViewMode] = useState<ViewMode>("list");
+  const [statusFilter, setStatusFilter] = useState("");
   const [search, setSearch] = useState("");
-  const [poStatusFilter, setPoStatusFilter] = useState("");
+  const [loading, setLoading] = useState(true);
 
+  const [pos, setPos] = useState<PurchaseOrder[]>([]);
   const [orderpoints, setOrderpoints] = useState<Orderpoint[]>([]);
-  const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
+  const [vendorPrices, setVendorPrices] = useState<ProductSupplierInfo[]>([]);
+  const [agreements, setAgreements] = useState<PurchaseAgreement[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
+  const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
 
-  const [createPoOpen, setCreatePoOpen] = useState(false);
-  const [poSupplierId, setPoSupplierId] = useState("");
-  const [poSku, setPoSku] = useState("");
-  const [poQty, setPoQty] = useState("25");
-  const [poAutoConfirm, setPoAutoConfirm] = useState(true);
+  const [selectedPO, setSelectedPO] = useState<PurchaseOrder | null>(null);
+  const [recvTarget, setRecvTarget] = useState<PurchaseOrder | null>(null);
+  const [recvQtys, setRecvQtys] = useState<Record<number, string>>({});
 
-  const [createSupOpen, setCreateSupOpen] = useState(false);
+  // Create PO Drawer
+  const [poOpen, setPoOpen] = useState(false);
+  const [poSupId, setPoSupId] = useState("1");
+  const [poWhId, setPoWhId] = useState("1");
+  const [poTerms, setPoTerms] = useState("Net 30");
+  const [poIncoterm, setPoIncoterm] = useState("CIF");
+  const [poApproval, setPoApproval] = useState(false);
+  const [poSku, setPoSku] = useState("SKU-1");
+  const [poQty, setPoQty] = useState("10");
+  const [poPrice, setPoPrice] = useState("");
+
+  // Supplier Drawer
+  const [supOpen, setSupOpen] = useState(false);
   const [supName, setSupName] = useState("");
-  const [supCode, setSupCode] = useState("");
   const [supEmail, setSupEmail] = useState("");
   const [supCity, setSupCity] = useState("");
   const [supCountry, setSupCountry] = useState("US");
-  const [supLeadDays, setSupLeadDays] = useState("5");
+  const [supLead, setSupLead] = useState("5");
+
+  // Agreement Drawer
+  const [agOpen, setAgOpen] = useState(false);
+  const [agType, setAgType] = useState<"blanket" | "tender">("blanket");
+  const [agSupId, setAgSupId] = useState("1");
+  const [agSku, setAgSku] = useState("SKU-1");
+  const [agQty, setAgQty] = useState("50");
+  const [agPrice, setAgPrice] = useState("45");
 
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
@@ -66,546 +83,596 @@ export default function PurchasingPage() {
     setLoading(true);
     setError("");
     try {
-      const [opRes, poRes, supRes, prodRes] = await Promise.all([
-        api.listOrderpoints(false),
-        api.listPurchaseOrders(poStatusFilter || undefined),
-        api.listSuppliers(search.trim() || undefined),
-        api.listProducts({ per_page: 50 }),
+      const [poRes, opRes, supRes, vpRes, agRes, prodRes, whRes] = await Promise.all([
+        api.listPurchaseOrders(),
+        api.listOrderpoints(),
+        api.listSuppliers(),
+        api.listVendorPricelists().catch(() => ({ data: [] as ProductSupplierInfo[] })),
+        api.listPurchaseAgreements().catch(() => ({ data: [] as PurchaseAgreement[] })),
+        api.listProducts({ per_page: 100 }),
+        api.listWarehouses(),
       ]);
+      setPos(poRes.data || []);
       setOrderpoints(opRes.data || []);
-      setPurchaseOrders(poRes.data || []);
       setSuppliers(supRes.data || []);
+      setVendorPrices(vpRes.data || []);
+      setAgreements(agRes.data || []);
       setProducts(prodRes.data || []);
-      if (supRes.data[0] && !poSupplierId) setPoSupplierId(String(supRes.data[0].id));
-      if (prodRes.data[0] && !poSku) setPoSku(prodRes.data[0].sku);
+      setWarehouses(whRes.data || []);
     } catch (err) {
-      setError(parseApiError(err, "Unable to load purchasing & replenishment workspace"));
+      setError(parseApiError(err, "Failed to load procurement workspace"));
     } finally {
       setLoading(false);
     }
-  }, [poStatusFilter, search, poSupplierId, poSku]);
+  }, []);
 
   useEffect(() => {
-    loadAll();
+    void loadAll();
   }, [loadAll]);
 
-  async function handleAutoReplenish() {
+  const qLower = search.trim().toLowerCase();
+  const filteredPOs = pos.filter((p) => {
+    if (statusFilter && p.state !== statusFilter) return false;
+    if (!qLower) return true;
+    return p.name.toLowerCase().includes(qLower) || p.supplier_name.toLowerCase().includes(qLower) || (p.origin || "").toLowerCase().includes(qLower);
+  });
+
+  const lowCount = orderpoints.filter((o) => o.is_low_stock).length;
+  const openCount = pos.filter((p) => p.state !== "done" && p.state !== "cancel").length;
+
+  async function runAction(fn: () => Promise<unknown>, okMsg: string) {
     setBusy(true);
     setError("");
-    setNotice("");
     try {
-      const res = await api.runAutoReplenishment();
-      setNotice(
-        res.items_ordered > 0
-          ? `[REPLENISHED] Generated ${res.purchase_orders.length} Purchase Order(s) across ${res.items_ordered} low-stock SKU(s).`
-          : "[OK] All orderpoints are currently above minimum thresholds."
-      );
-      setTab("pos");
+      await fn();
+      setNotice(okMsg);
       await loadAll();
     } catch (err) {
-      setError(parseApiError(err, "Auto-replenishment failed"));
+      setError(parseApiError(err, "Procurement action failed"));
     } finally {
       setBusy(false);
     }
   }
 
-  async function handleReplenishOne(sku: string) {
-    setBusy(true);
-    setError("");
-    setNotice("");
-    try {
-      const po = await api.replenishProduct(sku, { auto_confirm: true });
-      setNotice(`[ORDERED] Created & confirmed ${po.name} for ${sku} ($${po.amount_total.toFixed(2)}).`);
-      await loadAll();
-    } catch (err) {
-      setError(parseApiError(err, "Replenishment failed"));
-    } finally {
-      setBusy(false);
-    }
+  function openPartialReceive(po: PurchaseOrder) {
+    const map: Record<number, string> = {};
+    po.lines.forEach((l) => {
+      map[l.id] = String(Math.max(0, l.quantity - l.received_qty));
+    });
+    setRecvQtys(map);
+    setRecvTarget(po);
   }
 
-  async function handlePoAction(id: number, action: "confirm" | "receive" | "cancel") {
-    setBusy(true);
-    setError("");
-    setNotice("");
-    try {
-      const updated =
-        action === "confirm"
-          ? await api.confirmPurchaseOrder(id)
-          : action === "receive"
-          ? await api.receivePurchaseOrder(id)
-          : await api.cancelPurchaseOrder(id);
-      setNotice(`[SAVED] ${updated.name} -> ${updated.state.toUpperCase()}`);
-      await loadAll();
-    } catch (err) {
-      setError(parseApiError(err, `Failed to ${action} PO`));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleCreatePo(e: React.FormEvent) {
+  async function submitReceive(e: React.FormEvent) {
     e.preventDefault();
-    setBusy(true);
-    setError("");
-    try {
-      const created = await api.createPurchaseOrder({
-        supplier_id: Number(poSupplierId),
-        auto_confirm: poAutoConfirm,
-        lines: [{ sku: poSku, quantity: Math.max(1, Number(poQty) || 1) }],
-      });
-      setCreatePoOpen(false);
-      setNotice(`[CREATED] Purchase Order ${created.name}`);
-      setTab("pos");
-      await loadAll();
-    } catch (err) {
-      setError(parseApiError(err, "Failed to create Purchase Order"));
-    } finally {
-      setBusy(false);
-    }
+    if (!recvTarget) return;
+    const payload: Record<number, number> = {};
+    Object.entries(recvQtys).forEach(([id, v]) => {
+      payload[Number(id)] = Math.max(0, Number(v) || 0);
+    });
+    await runAction(() => api.receivePurchaseOrder(recvTarget.id, payload), `[RECEIVED] Updated stock receipt for ${recvTarget.name}`);
+    setRecvTarget(null);
   }
 
-  async function handleCreateSupplier(e: React.FormEvent) {
-    e.preventDefault();
-    setBusy(true);
-    setError("");
-    try {
-      const created = await api.createSupplier({
-        name: supName.trim(),
-        code: supCode.trim() || undefined,
-        email: supEmail.trim(),
-        city: supCity.trim(),
-        country_code: supCountry.trim().toUpperCase(),
-        lead_time_days: Math.max(1, Number(supLeadDays) || 5),
-      });
-      setCreateSupOpen(false);
-      setSupName("");
-      setSupCode("");
-      setSupEmail("");
-      setSupCity("");
-      setNotice(`[CREATED] Supplier ${created.name} (${created.code})`);
-      await loadAll();
-    } catch (err) {
-      setError(parseApiError(err, "Failed to create supplier"));
-    } finally {
-      setBusy(false);
-    }
+  async function createBillFromPO(po: PurchaseOrder) {
+    const ord = po.lines.reduce((s, l) => s + l.quantity, 0);
+    const rec = po.lines.reduce((s, l) => s + l.received_qty, 0);
+    await runAction(
+      () =>
+        api.createBill({
+          supplier_name: po.supplier_name,
+          purchase_order_id: po.id,
+          purchase_order_ref: po.name,
+          amount_untaxed: po.amount_total,
+          ordered_qty: ord,
+          received_qty: rec,
+          billed_qty: rec || ord,
+        }),
+      `[BILL CREATED] Vendor bill linked to ${po.name}`
+    );
   }
 
-  const lowOps = orderpoints.filter((op) => op.is_low_stock);
-  const lowStockCount = products.filter((p) => p.is_low_stock).length;
-  const visiblePOs = loading && purchaseOrders.length === 0 ? TEMPLATE_POS : purchaseOrders;
+  const poKanbanCols = [
+    { key: "draft", label: "RFQ Draft" },
+    { key: "sent", label: "RFQ Sent" },
+    { key: "to_approve", label: "To Approve" },
+    { key: "purchase", label: "Purchase Order" },
+    { key: "done", label: "Locked / Done" },
+  ].map((c) => {
+    const items = filteredPOs.filter((p) => p.state === c.key);
+    return { key: c.key, label: c.label, items, totalAmount: items.reduce((s, p) => s + p.amount_total, 0) };
+  });
 
   return (
     <AppShell
       title="Procurement & Supply"
-      subtitle="Auto-replenishment orderpoints, purchase orders, receipts, and supplier pricelists"
-      lowStockCount={lowStockCount}
+      subtitle="RFQs, approvals, partial receipts, 3-way vendor bills, blanket agreements, and auto-replenishment"
+      lowStockCount={lowCount}
     >
-      <SkeletonProvider loading={loading && orderpoints.length === 0 && suppliers.length === 0}>
+      <SkeletonProvider loading={loading && suppliers.length === 0}>
         <div className="space-y-6">
-          {notice && (
-            <div className="py-2.5 border-b border-[var(--success)]/40 text-xs font-mono text-[var(--success)]">
-              {notice}
-            </div>
-          )}
-          {error && (
-            <div className="py-2.5 border-b border-[var(--accent)]/40 text-xs font-mono text-[var(--accent)]">
-              [ERROR: {error}]
-            </div>
-          )}
+          {notice && <div className="py-2.5 border-b border-[var(--success)]/40 text-xs font-mono text-[var(--success)]">{notice}</div>}
+          {error && <div className="py-2.5 border-b border-[var(--accent)]/40 text-xs font-mono text-[var(--accent)]">[ERROR: {error}]</div>}
 
-          {/* Hero Metrics Row — only telemetry KPIs carry surface/invert weight */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div className="rounded-[16px] p-5 bg-[var(--surface-invert)] text-[var(--text-on-invert)]">
-              <div className="text-[11px] font-mono uppercase tracking-[0.08em] opacity-70">
-                Replenishment Needed
-              </div>
-              <div className="font-doto text-4xl font-bold mt-2 tabular-nums">
-                {lowOps.length}
-              </div>
-              <div className="text-xs font-mono opacity-75 mt-2">
-                SKUs below orderpoint min threshold
-              </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="nd-card nd-card-invert p-5 space-y-1.5">
+              <div className="text-[11px] font-mono uppercase tracking-[0.08em] opacity-70">Replenishment Needed</div>
+              <div className="font-doto text-3xl tabular-nums">{lowCount}</div>
+              <div className="text-xs font-mono opacity-80">SKUs below orderpoint min threshold</div>
             </div>
-            <div className="nd-card p-5">
+            <div className="nd-card p-5 space-y-1.5">
               <div className="label-tech">Open Purchase Orders</div>
-              <div className="font-doto text-4xl font-bold text-[var(--text-display)] mt-2 tabular-nums">
-                {purchaseOrders.filter((p) => p.state !== "done" && p.state !== "cancel").length}
-              </div>
-              <div className="text-xs font-mono text-[var(--text-secondary)] mt-2">
-                Draft RFQs & pending warehouse receipts
-              </div>
+              <div className="font-doto text-3xl text-[var(--text-display)] tabular-nums">{openCount}</div>
+              <div className="text-xs font-mono text-[var(--text-secondary)]">Draft RFQs, approvals & pending receipts</div>
             </div>
-            <div className="nd-card p-5">
-              <div className="label-tech">Active Suppliers</div>
-              <div className="font-doto text-4xl font-bold text-[var(--text-display)] mt-2 tabular-nums">
-                {suppliers.length}
-              </div>
-              <div className="text-xs font-mono text-[var(--text-secondary)] mt-2">
-                Verified vendor accounts with lead times
-              </div>
+            <div className="nd-card p-5 space-y-1.5">
+              <div className="label-tech">Agreements & Suppliers</div>
+              <div className="font-doto text-3xl text-[var(--text-display)] tabular-nums">{suppliers.length}</div>
+              <div className="text-xs font-mono text-[var(--text-secondary)]">{agreements.length} agreements · {vendorPrices.length} vendor price rules</div>
             </div>
           </div>
 
-          {/* Flat Filter & Navigation Strip (ZERO unnecessary container background) */}
-          <div className="flex flex-wrap items-center justify-between gap-3 py-2 border-b border-[var(--border)]">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--border)]">
             <div className="flex flex-wrap items-center gap-1.5">
-              {(
-                [
-                  { id: "replenish", label: `Replenishment (${orderpoints.length})` },
-                  { id: "pos", label: `Purchase Orders (${purchaseOrders.length})` },
-                  { id: "suppliers", label: `Suppliers (${suppliers.length})` },
-                ] as const
-              ).map((item) => (
+              {[
+                { id: "pos", label: `Purchase Orders (${pos.length})` },
+                { id: "replenishment", label: `Replenishment (${orderpoints.length})` },
+                { id: "agreements", label: `Agreements & Tenders (${agreements.length})` },
+                { id: "vendor_pricelists", label: `Vendor Pricelists (${vendorPrices.length})` },
+                { id: "suppliers", label: `Suppliers (${suppliers.length})` },
+              ].map((t) => (
                 <button
-                  key={item.id}
+                  key={t.id}
                   type="button"
-                  onClick={() => setTab(item.id)}
-                  className={`h-10 px-4 rounded-full text-xs font-mono uppercase tracking-[0.06em] transition-colors ${
-                    tab === item.id
+                  onClick={() => setTab(t.id as PurTab)}
+                  className={`h-9 px-3.5 rounded-full text-[11px] font-mono uppercase tracking-[0.05em] whitespace-nowrap ${
+                    tab === t.id
                       ? "bg-[var(--surface-invert)] text-[var(--text-on-invert)]"
-                      : "border border-[var(--border-visible)] text-[var(--text-secondary)] hover:text-[var(--text-display)]"
+                      : "border border-[var(--border-visible)] text-[var(--text-secondary)]"
                   }`}
                 >
-                  {item.label}
+                  {t.label}
                 </button>
               ))}
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              {tab === "replenish" && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={handleAutoReplenish}
-                  className="nd-btn-primary h-10 px-4"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${busy ? "animate-spin" : ""}`} />
-                  Run Auto-Replenishment
-                </button>
-              )}
-              {tab === "pos" && (
-                <>
-                  <PopoverSelect
-                    value={poStatusFilter}
-                    onChange={setPoStatusFilter}
-                    className="w-36"
-                    options={[
-                      { value: "", label: "All States" },
-                      { value: "draft", label: "Draft RFQ" },
-                      { value: "purchase", label: "Incoming" },
-                      { value: "done", label: "Received" },
-                    ]}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setCreatePoOpen(true)}
-                    className="nd-btn-primary h-10 px-4"
-                  >
-                    <Plus className="w-4 h-4" /> New RFQ / PO
-                  </button>
-                </>
-              )}
-              {tab === "suppliers" && (
-                <>
-                  <div className="relative w-48">
-                    <Search className="w-4 h-4 text-[var(--text-secondary)] absolute left-3 top-3" />
-                    <input
-                      value={search}
-                      onChange={(e) => setSearch(e.target.value)}
-                      placeholder="Filter supplier..."
-                      className="h-10 w-full pl-9 pr-3 rounded-full border border-[var(--border-visible)] bg-transparent text-xs text-[var(--text-display)]"
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setCreateSupOpen(true)}
-                    className="nd-btn-primary h-10 px-4"
-                  >
-                    <Plus className="w-4 h-4" /> Add Supplier
-                  </button>
-                </>
-              )}
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() =>
+                  void runAction(async () => {
+                    const res = await api.runAutoReplenishment();
+                    return res;
+                  }, "[REPLENISH] Auto-replenishment scheduler executed")
+                }
+                className="nd-btn-secondary h-10 px-3.5 text-xs"
+              >
+                <RefreshCw className="w-3.5 h-3.5" /> Auto-Replenish
+              </button>
+              <button type="button" onClick={() => setPoOpen(true)} className="nd-btn-primary h-10 px-4 text-xs">
+                <Plus className="w-4 h-4" /> New RFQ / PO
+              </button>
             </div>
           </div>
 
-          {/* Tab 1: Replenishment Queue */}
-          {tab === "replenish" && (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="border-b border-[var(--border)] label-tech">
-                    <th className="py-3 pr-3">SKU & Product</th>
-                    <th className="py-3 px-3">On Hand</th>
-                    <th className="py-3 px-3">Forecast</th>
-                    <th className="py-3 px-3">Min / Max</th>
-                    <th className="py-3 px-3">To Order</th>
-                    <th className="py-3 px-3">Status</th>
-                    <th className="py-3 pl-3 text-right">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border)] text-sm">
-                  {orderpoints.map((op) => (
-                    <tr key={op.sku}>
-                      <td className="py-3.5 pr-3">
-                        <div className="font-medium text-[var(--text-display)]">
-                          {op.product_name}
+          {/* 1. PURCHASE ORDERS */}
+          {tab === "pos" && (
+            <div className="space-y-4">
+              <ViewToolbar
+                search={search}
+                onSearchChange={setSearch}
+                searchPlaceholder="Search PO00001, vendor, origin..."
+                activeFilter={statusFilter}
+                onFilterChange={setStatusFilter}
+                filters={[
+                  { value: "", label: "All States" },
+                  { value: "draft", label: "Draft" },
+                  { value: "sent", label: "Sent" },
+                  { value: "to_approve", label: "To Approve" },
+                  { value: "purchase", label: "Confirmed" },
+                  { value: "done", label: "Done" },
+                ]}
+                modes={["list", "kanban", "card", "calendar", "pivot", "graph"]}
+                viewMode={viewMode}
+                onViewModeChange={setViewMode}
+                onExportCsv={() =>
+                  exportRowsToCsv(
+                    "purchase-orders.csv",
+                    ["Reference", "Vendor", "Warehouse", "Total", "State", "Receipt", "Billing", "Expected"],
+                    filteredPOs.map((p) => [p.name, p.supplier_name, p.warehouse_code, p.amount_total, p.state, p.receipt_status || "", p.invoice_status || "", p.expected_date])
+                  )
+                }
+              />
+
+              <SkeletonBox className="w-full">
+                {viewMode === "kanban" && (
+                  <KanbanBoard
+                    columns={poKanbanCols}
+                    onCardClick={setSelectedPO}
+                    renderCard={(po) => (
+                      <>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono text-xs font-bold text-[var(--text-display)]">{po.name}</span>
+                          <StatusBadge value={po.state} />
                         </div>
-                        <div className="text-[11px] font-mono text-[var(--text-secondary)]">
-                          {op.sku}
+                        <div className="text-sm font-medium text-[var(--text-display)] truncate">{po.supplier_name}</div>
+                        <div className="flex items-center justify-between text-xs font-mono text-[var(--text-secondary)]">
+                          <span>{po.warehouse_code} · {po.lines.length} line(s)</span>
+                          <span className="font-bold text-[var(--text-display)]">${po.amount_total.toFixed(2)}</span>
                         </div>
-                      </td>
-                      <td className="py-3.5 px-3 font-mono tabular-nums">{Math.round(op.qty_on_hand)}</td>
-                      <td className="py-3.5 px-3 font-mono tabular-nums">{Math.round(op.qty_forecast)}</td>
-                      <td className="py-3.5 px-3 font-mono text-xs text-[var(--text-secondary)] tabular-nums">
-                        {Math.round(op.product_min_qty)} / {Math.round(op.product_max_qty)}
-                      </td>
-                      <td className="py-3.5 px-3 font-mono font-bold tabular-nums text-[var(--text-display)]">
-                        {Math.round(op.qty_to_order)}
-                      </td>
-                      <td className="py-3.5 px-3">
-                        <StatusBadge
-                          value={op.is_low_stock ? "low" : "sale"}
-                          label={op.is_low_stock ? "Reorder Due" : "Healthy"}
-                        />
-                      </td>
-                      <td className="py-3.5 pl-3 text-right">
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => handleReplenishOne(op.sku)}
-                          className="nd-btn-secondary h-9 min-h-[36px] px-3 text-[11px]"
-                        >
-                          <Truck className="w-3.5 h-3.5" /> Replenish Now
+                      </>
+                    )}
+                  />
+                )}
+
+                {viewMode === "card" && (
+                  <CardGrid
+                    items={filteredPOs}
+                    keyExtractor={(p) => p.id}
+                    renderCard={(po) => (
+                      <div onClick={() => setSelectedPO(po)} className="nd-card p-4 space-y-2.5 cursor-pointer">
+                        <div className="flex items-center justify-between"><span className="font-mono text-xs font-bold">{po.name}</span><StatusBadge value={po.state} /></div>
+                        <div className="font-medium text-sm text-[var(--text-display)]">{po.supplier_name}</div>
+                        <div className="text-xs font-mono text-[var(--text-secondary)]">
+                          {po.warehouse_code} · Receipt: {po.receipt_status || "pending"} · Bill: {po.invoice_status || "no"}
+                        </div>
+                        <div className="pt-2 border-t border-[var(--border)] font-doto text-xl text-[var(--text-display)]">${po.amount_total.toFixed(2)}</div>
+                      </div>
+                    )}
+                  />
+                )}
+
+                {viewMode === "calendar" && (
+                  <CalendarView
+                    events={filteredPOs.map((p) => ({
+                      id: p.id,
+                      date: p.expected_date,
+                      label: `${p.name} · ${p.supplier_name}`,
+                      tone: p.state === "done" ? "success" : p.state === "to_approve" ? "accent" : "default",
+                      raw: p,
+                    }))}
+                    onSelectEvent={setSelectedPO}
+                  />
+                )}
+
+                {viewMode === "pivot" && (
+                  <PivotTable
+                    items={filteredPOs}
+                    filename="po-pivot.csv"
+                    dimensions={[
+                      { key: "vendor", label: "Supplier", getValue: (p) => p.supplier_name },
+                      { key: "state", label: "Stage", getValue: (p) => p.state },
+                      { key: "wh", label: "Warehouse", getValue: (p) => p.warehouse_code },
+                    ]}
+                    measures={[
+                      { key: "total", label: "Spend ($)", getValue: (p) => p.amount_total, format: (v) => `$${v.toFixed(2)}` },
+                      { key: "count", label: "PO Count", getValue: () => 1 },
+                    ]}
+                  />
+                )}
+
+                {viewMode === "graph" && (
+                  <GraphView
+                    title="Procurement Spend by Supplier"
+                    items={filteredPOs}
+                    metrics={[
+                      { key: "spend", label: "Spend ($)", groupBy: (p) => p.supplier_name, valueOf: (p) => p.amount_total, format: (v) => `$${v.toFixed(2)}` },
+                      { key: "stage", label: "By PO Stage ($)", groupBy: (p) => p.state.toUpperCase(), valueOf: (p) => p.amount_total, format: (v) => `$${v.toFixed(2)}` },
+                    ]}
+                  />
+                )}
+
+                {viewMode === "list" && (
+                  <div className="divide-y divide-[var(--border)]">
+                    {filteredPOs.map((po) => (
+                      <div key={po.id} className="py-4 flex flex-wrap items-center justify-between gap-3">
+                        <button type="button" onClick={() => setSelectedPO(po)} className="text-left min-w-0 space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-mono text-sm font-bold text-[var(--text-display)]">{po.name}</span>
+                            <StatusBadge value={po.state} />
+                            {po.receipt_status && <StatusBadge value={po.receipt_status === "full" ? "done" : po.receipt_status} label={`REC:${po.receipt_status.toUpperCase()}`} />}
+                            {po.invoice_status && po.invoice_status !== "no" && <StatusBadge value={po.invoice_status === "invoiced" ? "paid" : "waiting"} label={`BILL:${po.invoice_status.toUpperCase()}`} />}
+                          </div>
+                          <div className="text-xs font-mono text-[var(--text-secondary)]">
+                            {po.supplier_name} · WH: {po.warehouse_code} · Expected: {new Date(po.expected_date).toLocaleDateString()} · {po.lines.map((l) => `${l.sku}(${l.received_qty}/${l.quantity})`).join(", ")}
+                          </div>
                         </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-sm font-bold text-[var(--text-display)] tabular-nums">${po.amount_total.toFixed(2)}</span>
+                          {po.state === "draft" && (
+                            <button type="button" disabled={busy} onClick={() => void runAction(() => api.sendPurchaseOrder(po.id), `[SENT] RFQ ${po.name} emailed`)} className="nd-btn-secondary h-9 min-h-[36px] px-3 text-[11px]">
+                              <Send className="w-3.5 h-3.5" /> Send RFQ
+                            </button>
+                          )}
+                          {(po.state === "draft" || po.state === "sent") && (
+                            <button type="button" disabled={busy} onClick={() => void runAction(() => api.confirmPurchaseOrder(po.id), `[CONFIRMED] ${po.name}`)} className="nd-btn-primary h-9 min-h-[36px] px-3 text-[11px]">
+                              <Check className="w-3.5 h-3.5" /> Confirm PO
+                            </button>
+                          )}
+                          {po.state === "to_approve" && (
+                            <button type="button" disabled={busy} onClick={() => void runAction(() => api.approvePurchaseOrder(po.id), `[APPROVED] ${po.name}`)} className="nd-btn-primary h-9 min-h-[36px] px-3 text-[11px]">
+                              Approve & Confirm
+                            </button>
+                          )}
+                          {po.state === "purchase" && (
+                            <button type="button" disabled={busy} onClick={() => openPartialReceive(po)} className="nd-btn-primary h-9 min-h-[36px] px-3 text-[11px]">
+                              <Truck className="w-3.5 h-3.5" /> Receive
+                            </button>
+                          )}
+                          {(po.state === "purchase" || po.state === "done") && po.invoice_status !== "invoiced" && (
+                            <button type="button" disabled={busy} onClick={() => void createBillFromPO(po)} className="nd-btn-secondary h-9 min-h-[36px] px-3 text-[11px]">
+                              <Receipt className="w-3.5 h-3.5" /> Create Bill
+                            </button>
+                          )}
+                          <ActionMenu
+                            label={`Actions for ${po.name}`}
+                            items={[
+                              { label: "Inspect & Chatter", onSelect: () => setSelectedPO(po) },
+                              ...(po.state === "purchase" ? [{ label: "Lock PO", onSelect: () => void runAction(() => api.lockPurchaseOrder(po.id, true), `[LOCKED] ${po.name}`) }] : []),
+                              ...(po.state === "done" ? [{ label: "Unlock PO", onSelect: () => void runAction(() => api.lockPurchaseOrder(po.id, false), `[UNLOCKED] ${po.name}`) }] : []),
+                              ...(po.state !== "done" && po.state !== "cancel" ? [{ label: "Cancel PO", tone: "danger" as const, onSelect: () => void runAction(() => api.cancelPurchaseOrder(po.id), `[CANCELLED] ${po.name}`) }] : []),
+                            ]}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </SkeletonBox>
             </div>
           )}
 
-          {/* Tab 2: Purchase Orders */}
-          {tab === "pos" && (
-            <SkeletonBox className="divide-y divide-[var(--border)]">
-              {visiblePOs.length === 0 ? (
-                <div className="py-12 text-center text-xs font-mono text-[var(--text-secondary)]">
-                  [NO PURCHASE ORDERS — CREATE AN RFQ OR RUN AUTO-REPLENISHMENT]
-                </div>
-              ) : (
-                visiblePOs.map((po) => (
-                  <div
-                    key={po.id}
-                    className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                  >
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-2.5">
-                        <span className="font-mono font-bold text-sm text-[var(--text-display)]">
-                          {po.name}
-                        </span>
-                        <StatusBadge value={po.state} />
-                        {po.receipt_ref && (
-                          <span className="text-[11px] font-mono text-[var(--text-secondary)]">
-                            Receipt: {po.receipt_ref}
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-xs font-mono text-[var(--text-secondary)]">
-                        {po.supplier_name} · {po.warehouse_code} ·{" "}
-                        {po.lines.map((l) => `${l.sku} x${Math.round(l.quantity)}`).join(", ")}
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-between sm:justify-end gap-3">
-                      <span className="font-mono font-bold tabular-nums text-[var(--text-display)]">
-                        ${po.amount_total.toFixed(2)}
-                      </span>
-                      <ActionMenu
-                        label={`Actions for ${po.name}`}
-                        items={[
-                          {
-                            label: "Confirm PO & Create Receipt",
-                            disabled: po.state !== "draft" && po.state !== "sent",
-                            onSelect: () => handlePoAction(po.id, "confirm"),
-                          },
-                          {
-                            label: "Receive Stock into Warehouse",
-                            disabled: po.state !== "purchase",
-                            onSelect: () => handlePoAction(po.id, "receive"),
-                          },
-                          {
-                            label: "Cancel PO",
-                            tone: "danger",
-                            disabled: po.state === "done" || po.state === "cancel",
-                            onSelect: () => handlePoAction(po.id, "cancel"),
-                          },
-                        ]}
-                      />
-                    </div>
-                  </div>
-                ))
-              )}
-            </SkeletonBox>
-          )}
-
-          {/* Tab 3: Suppliers Directory */}
-          {tab === "suppliers" && (
+          {/* 2. REPLENISHMENT */}
+          {tab === "replenishment" && (
             <div className="divide-y divide-[var(--border)]">
-              {suppliers.map((sup) => (
-                <div
-                  key={sup.id}
-                  className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                >
-                  <div className="space-y-1">
+              {orderpoints.map((op) => (
+                <div key={op.id} className="py-3.5 flex flex-wrap items-center justify-between gap-3">
+                  <div>
                     <div className="flex items-center gap-2">
-                      <span className="font-medium text-[var(--text-display)]">{sup.name}</span>
-                      <span className="text-[11px] font-mono text-[var(--text-secondary)]">
-                        {sup.code}
-                      </span>
+                      <span className="font-mono text-sm font-bold text-[var(--text-display)]">{op.sku}</span>
+                      <span className="text-sm text-[var(--text-display)]">{op.product_name}</span>
+                      {op.is_low_stock ? <StatusBadge value="low" label="REORDER" /> : <StatusBadge value="done" label="OK" />}
                     </div>
                     <div className="text-xs font-mono text-[var(--text-secondary)]">
-                      {sup.city} ({sup.country_code}) · {sup.email} · Lead {sup.lead_time_days}d
+                      On Hand {op.qty_on_hand} · Forecast {op.qty_forecast} · Min/Max {op.product_min_qty}/{op.product_max_qty} · To Order {op.qty_to_order}
                     </div>
                   </div>
-                  <div className="flex items-center gap-3 text-xs font-mono text-[var(--text-primary)]">
-                    <span>{sup.sku_count ?? 0} linked SKUs</span>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void runAction(() => api.replenishProduct(op.sku), `[REPLENISHED] Draft PO generated for ${op.sku}`)}
+                    className="nd-btn-secondary h-9 min-h-[36px] px-3 text-[11px]"
+                  >
+                    Order Once
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* 3. AGREEMENTS & TENDERS */}
+          {tab === "agreements" && (
+            <div className="space-y-4">
+              <div className="flex justify-end">
+                <button type="button" onClick={() => setAgOpen(true)} className="nd-btn-secondary h-9 px-3.5 text-xs">
+                  <FileSpreadsheet className="w-3.5 h-3.5" /> New Blanket Agreement / Tender
+                </button>
+              </div>
+              <div className="divide-y divide-[var(--border)]">
+                {agreements.length === 0 ? (
+                  <div className="py-10 text-center text-xs font-mono text-[var(--text-secondary)]">[NO PURCHASE AGREEMENTS YET]</div>
+                ) : (
+                  agreements.map((ag) => (
+                    <div key={ag.id} className="py-4 flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono text-sm font-bold text-[var(--text-display)]">{ag.name}</span>
+                          <StatusBadge value={ag.state} />
+                          <span className="text-[11px] font-mono uppercase text-[var(--accent)]">{ag.agreement_type}</span>
+                        </div>
+                        <div className="text-xs font-mono text-[var(--text-secondary)]">
+                          Vendor: {ag.supplier_name} · {ag.lines.map((l) => `${l.sku}×${l.quantity}@$${l.price_unit}`).join(", ")} · Linked RFQs: {ag.po_ids?.length || 0}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void runAction(() => api.createRFQFromAgreement(ag.id), `[RFQ] Created PO call-off from ${ag.name}`)}
+                        className="nd-btn-primary h-9 min-h-[36px] px-3 text-[11px]"
+                      >
+                        Create RFQ Call-Off
+                      </button>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* 4. VENDOR PRICELISTS */}
+          {tab === "vendor_pricelists" && (
+            <div className="divide-y divide-[var(--border)]">
+              {vendorPrices.map((vp) => (
+                <div key={vp.id} className="py-3 flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
+                  <div>
+                    <span className="font-bold text-[var(--text-display)]">{vp.sku}</span> · {vp.product_name} → {vp.supplier_name} ({vp.vendor_code || "—"})
+                  </div>
+                  <div className="text-[var(--text-display)]">
+                    Min {vp.min_qty} · <strong>${vp.price.toFixed(2)}</strong> · Lead {vp.delay_days}d
                   </div>
                 </div>
               ))}
             </div>
           )}
+
+          {/* 5. SUPPLIERS */}
+          {tab === "suppliers" && (
+            <div className="space-y-4">
+              <div className="flex justify-end">
+                <button type="button" onClick={() => setSupOpen(true)} className="nd-btn-secondary h-9 px-3.5 text-xs">
+                  <Plus className="w-3.5 h-3.5" /> Add Supplier
+                </button>
+              </div>
+              <CardGrid
+                items={suppliers}
+                keyExtractor={(s) => s.id}
+                renderCard={(s) => (
+                  <div className="nd-card p-4 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="font-mono text-xs text-[var(--accent)]">{s.code}</span>
+                      <span className="text-xs font-mono text-[var(--text-secondary)]">Lead {s.lead_time_days}d</span>
+                    </div>
+                    <div className="font-medium text-sm text-[var(--text-display)]">{s.name}</div>
+                    <div className="text-xs font-mono text-[var(--text-secondary)]">{s.email} · {s.city}, {s.country_code}</div>
+                  </div>
+                )}
+              />
+            </div>
+          )}
         </div>
       </SkeletonProvider>
 
-      {/* New Purchase Order Drawer */}
-      <SlideDrawer
-        open={createPoOpen}
-        onClose={() => setCreatePoOpen(false)}
-        title="New Request for Quotation"
-        subtitle="Create Purchase Order & Incoming Receipt"
-      >
-        <form onSubmit={handleCreatePo} className="space-y-4">
-          <div>
-            <label className="label-tech block mb-1.5">Vendor / Supplier</label>
-            <PopoverSelect
-              value={poSupplierId}
-              onChange={setPoSupplierId}
-              options={suppliers.map((s) => ({
-                value: String(s.id),
-                label: s.name,
-                hint: `${s.code} · Lead ${s.lead_time_days}d`,
-              }))}
-            />
+      {/* CREATE PO DRAWER */}
+      <SlideDrawer open={poOpen} onClose={() => setPoOpen(false)} title="Create Request for Quotation / PO">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void runAction(
+              () =>
+                api.createPurchaseOrder({
+                  supplier_id: Number(poSupId),
+                  warehouse_id: Number(poWhId),
+                  payment_terms: poTerms,
+                  incoterm: poIncoterm,
+                  approval_required: poApproval,
+                  lines: [{ sku: poSku, quantity: Number(poQty) || 1, price_unit: poPrice ? Number(poPrice) : undefined }],
+                }),
+              `[PO CREATED] Draft RFQ created for ${poSku}`
+            ).then(() => setPoOpen(false));
+          }}
+          className="space-y-4"
+        >
+          <label className="block space-y-1.5"><span className="label-tech">Supplier</span><PopoverSelect value={poSupId} onChange={setPoSupId} options={suppliers.map((s) => ({ value: String(s.id), label: `${s.name} (${s.code})` }))} /></label>
+          <label className="block space-y-1.5"><span className="label-tech">Destination Warehouse</span><PopoverSelect value={poWhId} onChange={setPoWhId} options={warehouses.map((w) => ({ value: String(w.id), label: `${w.code} · ${w.name}` }))} /></label>
+          <div className="grid grid-cols-2 gap-3">
+            <label className="block space-y-1.5"><span className="label-tech">SKU</span><PopoverSelect value={poSku} onChange={setPoSku} options={products.map((p) => ({ value: p.sku, label: `${p.sku} · ${p.name}` }))} /></label>
+            <label className="block space-y-1.5"><span className="label-tech">Quantity</span><input type="number" min={1} value={poQty} onChange={(e) => setPoQty(e.target.value)} className="w-full h-11 px-3 rounded-[10px] border border-[var(--border-visible)] bg-transparent text-sm font-mono" /></label>
           </div>
-          <div>
-            <label className="label-tech block mb-1.5">Product SKU</label>
-            <PopoverSelect
-              value={poSku}
-              onChange={setPoSku}
-              options={products.map((p) => ({
-                value: p.sku,
-                label: `${p.sku} · ${p.name}`,
-                hint: `Cost $${p.standard_price.toFixed(2)}`,
-              }))}
-            />
+          <div className="grid grid-cols-3 gap-2">
+            <label className="block space-y-1"><span className="label-tech">Unit Cost</span><input type="number" step="0.01" placeholder="Auto" value={poPrice} onChange={(e) => setPoPrice(e.target.value)} className="w-full h-10 px-2 rounded-[8px] border border-[var(--border-visible)] bg-transparent text-xs font-mono" /></label>
+            <label className="block space-y-1"><span className="label-tech">Terms</span><input value={poTerms} onChange={(e) => setPoTerms(e.target.value)} className="w-full h-10 px-2 rounded-[8px] border border-[var(--border-visible)] bg-transparent text-xs" /></label>
+            <label className="block space-y-1"><span className="label-tech">Incoterm</span><input value={poIncoterm} onChange={(e) => setPoIncoterm(e.target.value)} className="w-full h-10 px-2 rounded-[8px] border border-[var(--border-visible)] bg-transparent text-xs font-mono" /></label>
           </div>
-          <div>
-            <label className="label-tech block mb-1.5">Order Quantity</label>
-            <input
-              type="number"
-              min={1}
-              required
-              value={poQty}
-              onChange={(e) => setPoQty(e.target.value)}
-              className="h-11 w-full px-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm font-mono text-[var(--text-display)]"
-            />
-          </div>
-          <ToggleSwitch
-            checked={poAutoConfirm}
-            onChange={setPoAutoConfirm}
-            label="Confirm immediately"
-            hint="Generates incoming warehouse receipt (WH/IN) upon creation"
-          />
-          <button type="submit" disabled={busy} className="nd-btn-primary w-full h-11">
-            {busy ? "Creating..." : "Create Purchase Order"}
-          </button>
+          <label className="flex items-center gap-2 text-xs font-mono">
+            <input type="checkbox" checked={poApproval} onChange={(e) => setPoApproval(e.target.checked)} />
+            Require Manager Approval before Confirming
+          </label>
+          <button type="submit" disabled={busy} className="nd-btn-primary w-full h-11 justify-center">Create Purchase Order</button>
         </form>
       </SlideDrawer>
 
-      {/* Add Supplier Drawer */}
-      <SlideDrawer
-        open={createSupOpen}
-        onClose={() => setCreateSupOpen(false)}
-        title="Add Supplier"
-        subtitle="Create Vendor & Lead Time Profile"
-      >
-        <form onSubmit={handleCreateSupplier} className="space-y-4">
-          <div>
-            <label className="label-tech block mb-1.5">Vendor Name</label>
-            <input
-              required
-              value={supName}
-              onChange={(e) => setSupName(e.target.value)}
-              placeholder="Seoul Knitwear Mill"
-              className="h-11 w-full px-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm text-[var(--text-display)]"
-            />
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="label-tech block mb-1.5">Code (Optional)</label>
-              <input
-                value={supCode}
-                onChange={(e) => setSupCode(e.target.value)}
-                placeholder="SUP-SKM"
-                className="h-11 w-full px-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm font-mono uppercase text-[var(--text-display)]"
-              />
-            </div>
-            <div>
-              <label className="label-tech block mb-1.5">Lead Time (Days)</label>
+      {/* PARTIAL RECEIVE DRAWER */}
+      <SlideDrawer open={Boolean(recvTarget)} onClose={() => setRecvTarget(null)} title={`Receive Products · ${recvTarget?.name || ""}`} subtitle="Supports partial receipt increments">
+        <form onSubmit={submitReceive} className="space-y-4">
+          {recvTarget?.lines.map((l) => (
+            <div key={l.id} className="flex items-center justify-between gap-2 py-2 border-b border-[var(--border)] text-xs">
+              <div>
+                <div className="font-mono font-bold text-[var(--text-display)]">{l.sku} · {l.product_name}</div>
+                <div className="font-mono text-[var(--text-secondary)]">Already received: {l.received_qty} / {l.quantity}</div>
+              </div>
               <input
                 type="number"
-                min={1}
-                value={supLeadDays}
-                onChange={(e) => setSupLeadDays(e.target.value)}
-                className="h-11 w-full px-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm font-mono text-[var(--text-display)]"
+                min={0}
+                max={Math.max(0, l.quantity - l.received_qty)}
+                step="0.01"
+                value={recvQtys[l.id] ?? "0"}
+                onChange={(e) => setRecvQtys({ ...recvQtys, [l.id]: e.target.value })}
+                className="w-24 h-10 px-2 rounded-[8px] border border-[var(--border-visible)] bg-transparent text-xs font-mono text-right"
               />
             </div>
-          </div>
-          <div>
-            <label className="label-tech block mb-1.5">Order Email</label>
-            <input
-              type="email"
-              value={supEmail}
-              onChange={(e) => setSupEmail(e.target.value)}
-              placeholder="orders@supplier.com"
-              className="h-11 w-full px-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm text-[var(--text-display)]"
-            />
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="label-tech block mb-1.5">City</label>
-              <input
-                value={supCity}
-                onChange={(e) => setSupCity(e.target.value)}
-                className="h-11 w-full px-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm text-[var(--text-display)]"
-              />
-            </div>
-            <div>
-              <label className="label-tech block mb-1.5">Country</label>
-              <input
-                maxLength={3}
-                value={supCountry}
-                onChange={(e) => setSupCountry(e.target.value.toUpperCase())}
-                className="h-11 w-full px-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm font-mono uppercase text-[var(--text-display)]"
-              />
-            </div>
-          </div>
-          <button type="submit" disabled={busy} className="nd-btn-primary w-full h-11">
-            {busy ? "Saving..." : "Save Supplier"}
-          </button>
+          ))}
+          <button type="submit" disabled={busy} className="nd-btn-primary w-full h-11 justify-center">Validate Receipt</button>
         </form>
+      </SlideDrawer>
+
+      {/* SUPPLIER / AGREEMENT DRAWERS */}
+      <SlideDrawer open={supOpen} onClose={() => setSupOpen(false)} title="Add Supplier">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void runAction(
+              () => api.createSupplier({ name: supName, email: supEmail, city: supCity, country_code: supCountry, lead_time_days: Number(supLead) || 5 }),
+              `[SUPPLIER] Added ${supName}`
+            ).then(() => { setSupOpen(false); setSupName(""); });
+          }}
+          className="space-y-4"
+        >
+          <label className="block space-y-1.5"><span className="label-tech">Company Name *</span><input required value={supName} onChange={(e) => setSupName(e.target.value)} className="w-full h-11 px-3 rounded-[10px] border border-[var(--border-visible)] bg-transparent text-sm" /></label>
+          <label className="block space-y-1.5"><span className="label-tech">Email</span><input type="email" value={supEmail} onChange={(e) => setSupEmail(e.target.value)} className="w-full h-11 px-3 rounded-[10px] border border-[var(--border-visible)] bg-transparent text-sm" /></label>
+          <div className="grid grid-cols-3 gap-2">
+            <label className="block space-y-1 col-span-2"><span className="label-tech">City</span><input value={supCity} onChange={(e) => setSupCity(e.target.value)} className="w-full h-10 px-2 rounded-[8px] border border-[var(--border-visible)] bg-transparent text-xs" /></label>
+            <label className="block space-y-1"><span className="label-tech">Lead (d)</span><input type="number" value={supLead} onChange={(e) => setSupLead(e.target.value)} className="w-full h-10 px-2 rounded-[8px] border border-[var(--border-visible)] bg-transparent text-xs font-mono" /></label>
+          </div>
+          <label className="block space-y-1.5"><span className="label-tech">Country Code</span><input value={supCountry} onChange={(e) => setSupCountry(e.target.value.toUpperCase())} className="w-full h-10 px-3 rounded-[8px] border border-[var(--border-visible)] bg-transparent text-xs font-mono" /></label>
+          <button type="submit" disabled={busy} className="nd-btn-primary w-full h-11 justify-center">Save Supplier</button>
+        </form>
+      </SlideDrawer>
+
+      <SlideDrawer open={agOpen} onClose={() => setAgOpen(false)} title="Create Purchase Agreement">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void runAction(
+              () => api.createPurchaseAgreement({ agreement_type: agType, supplier_id: Number(agSupId), lines: [{ sku: agSku, quantity: Number(agQty) || 10, price_unit: Number(agPrice) || 40 }] }),
+              "[AGREEMENT] Blanket/Tender agreement active"
+            ).then(() => setAgOpen(false));
+          }}
+          className="space-y-4"
+        >
+          <label className="block space-y-1.5"><span className="label-tech">Agreement Type</span><PopoverSelect value={agType} onChange={(v) => setAgType(v as "blanket" | "tender")} options={[{ value: "blanket", label: "Blanket Order" }, { value: "tender", label: "Call for Tender" }]} /></label>
+          <label className="block space-y-1.5"><span className="label-tech">Supplier</span><PopoverSelect value={agSupId} onChange={setAgSupId} options={suppliers.map((s) => ({ value: String(s.id), label: s.name }))} /></label>
+          <div className="grid grid-cols-3 gap-2">
+            <div className="col-span-3"><span className="label-tech">SKU</span><PopoverSelect value={agSku} onChange={setAgSku} options={products.map((p) => ({ value: p.sku, label: `${p.sku} · ${p.name}` }))} /></div>
+            <label className="block space-y-1"><span className="label-tech">Qty</span><input type="number" value={agQty} onChange={(e) => setAgQty(e.target.value)} className="w-full h-10 px-2 rounded-[8px] border border-[var(--border-visible)] bg-transparent text-xs font-mono" /></label>
+            <label className="block space-y-1 col-span-2"><span className="label-tech">Contract Unit Price ($)</span><input type="number" step="0.01" value={agPrice} onChange={(e) => setAgPrice(e.target.value)} className="w-full h-10 px-2 rounded-[8px] border border-[var(--border-visible)] bg-transparent text-xs font-mono" /></label>
+          </div>
+          <button type="submit" disabled={busy} className="nd-btn-primary w-full h-11 justify-center">Create Agreement</button>
+        </form>
+      </SlideDrawer>
+
+      {/* PO DETAIL + CHATTER DRAWER */}
+      <SlideDrawer open={Boolean(selectedPO)} onClose={() => setSelectedPO(null)} title={selectedPO?.name || ""} subtitle={selectedPO?.supplier_name}>
+        {selectedPO && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap gap-2">
+              <StatusBadge value={selectedPO.state} />
+              {selectedPO.payment_terms && <span className="text-xs font-mono text-[var(--text-secondary)]">Terms: {selectedPO.payment_terms}</span>}
+              {selectedPO.incoterm && <span className="text-xs font-mono text-[var(--text-secondary)]">· {selectedPO.incoterm}</span>}
+            </div>
+            <div className="divide-y divide-[var(--border)] border-y border-[var(--border)]">
+              {selectedPO.lines.map((l) => (
+                <div key={l.id} className="py-2 flex items-center justify-between text-xs font-mono">
+                  <span>{l.sku} · {l.product_name} ({l.received_qty}/{l.quantity})</span>
+                  <span>${l.subtotal.toFixed(2)}</span>
+                </div>
+              ))}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {selectedPO.state === "purchase" && (
+                <button type="button" onClick={() => { setSelectedPO(null); openPartialReceive(selectedPO); }} className="nd-btn-primary h-9 px-3 text-xs">Receive</button>
+              )}
+              {(selectedPO.state === "purchase" || selectedPO.state === "done") && selectedPO.invoice_status !== "invoiced" && (
+                <button type="button" onClick={() => { void createBillFromPO(selectedPO); setSelectedPO(null); }} className="nd-btn-secondary h-9 px-3 text-xs">Create Vendor Bill</button>
+              )}
+              {selectedPO.state !== "done" && selectedPO.state !== "cancel" && (
+                <button type="button" onClick={() => { void runAction(() => api.cancelPurchaseOrder(selectedPO.id), `[CANCELLED] ${selectedPO.name}`); setSelectedPO(null); }} className="nd-btn-destructive h-9 px-3 text-xs"><XCircle className="w-3.5 h-3.5" /> Cancel</button>
+              )}
+            </div>
+            <ChatterPanel resModel="purchase.order" resId={selectedPO.name} />
+          </div>
+        )}
       </SlideDrawer>
     </AppShell>
   );

@@ -5,11 +5,12 @@ import "time"
 type PurchaseOrderState string
 
 const (
-	POStateDraft    PurchaseOrderState = "draft"
-	POStateSent     PurchaseOrderState = "sent"
-	POStatePurchase PurchaseOrderState = "purchase"
-	POStateDone     PurchaseOrderState = "done"
-	POStateCancel   PurchaseOrderState = "cancel"
+	POStateDraft     PurchaseOrderState = "draft"
+	POStateSent      PurchaseOrderState = "sent"
+	POStateToApprove PurchaseOrderState = "to_approve"
+	POStatePurchase  PurchaseOrderState = "purchase"
+	POStateDone      PurchaseOrderState = "done"
+	POStateCancel    PurchaseOrderState = "cancel"
 )
 
 type Supplier struct {
@@ -83,6 +84,13 @@ type PurchaseOrder struct {
 	WarehouseCode    string              `json:"warehouse_code"`
 	Origin           string              `json:"origin,omitempty"`
 	State            PurchaseOrderState  `json:"state"`
+	ReceiptStatus    string              `json:"receipt_status,omitempty"`
+	InvoiceStatus    string              `json:"invoice_status,omitempty"`
+	PaymentTerms     string              `json:"payment_terms,omitempty"`
+	VendorRef        string              `json:"vendor_ref,omitempty"`
+	Incoterm         string              `json:"incoterm,omitempty"`
+	AgreementID      *int64              `json:"agreement_id,omitempty"`
+	ApprovalRequired bool                `json:"approval_required,omitempty"`
 	AmountTotal      float64             `json:"amount_total"`
 	Currency         string              `json:"currency"`
 	ExpectedDate     time.Time           `json:"expected_date"`
@@ -93,6 +101,11 @@ type PurchaseOrder struct {
 	CreatedAt        time.Time           `json:"created_at"`
 }
 
+type ReceivePurchaseOrderInput struct {
+	LineQtys        map[int64]float64 `json:"line_qtys"`
+	CreateBackorder bool              `json:"create_backorder"`
+}
+
 type PurchaseOrderLineInput struct {
 	SKU       string  `json:"sku"`
 	Quantity  float64 `json:"quantity"`
@@ -100,12 +113,17 @@ type PurchaseOrderLineInput struct {
 }
 
 type CreatePurchaseOrderInput struct {
-	SupplierID   int64                    `json:"supplier_id"`
-	WarehouseID  int64                    `json:"warehouse_id"`
-	Origin       string                   `json:"origin"`
-	Notes        string                   `json:"notes"`
-	AutoConfirm  bool                     `json:"auto_confirm"`
-	Lines        []PurchaseOrderLineInput `json:"lines"`
+	SupplierID       int64                    `json:"supplier_id"`
+	WarehouseID      int64                    `json:"warehouse_id"`
+	Origin           string                   `json:"origin"`
+	PaymentTerms     string                   `json:"payment_terms"`
+	VendorRef        string                   `json:"vendor_ref"`
+	Incoterm         string                   `json:"incoterm"`
+	AgreementID      *int64                   `json:"agreement_id,omitempty"`
+	ApprovalRequired bool                     `json:"approval_required"`
+	Notes            string                   `json:"notes"`
+	AutoConfirm      bool                     `json:"auto_confirm"`
+	Lines            []PurchaseOrderLineInput `json:"lines"`
 }
 
 type ReplenishInput struct {
@@ -161,12 +179,18 @@ type CreateScrapInput struct {
 }
 
 type CreateWarehouseInput struct {
-	Code string `json:"code"`
-	Name string `json:"name"`
+	Code           string `json:"code"`
+	Name           string `json:"name"`
+	ReceptionSteps string `json:"reception_steps"`
+	DeliverySteps  string `json:"delivery_steps"`
+	Address        string `json:"address"`
 }
 
 type CreateLocationInput struct {
-	Name        string        `json:"name"`
-	Usage       LocationUsage `json:"usage"`
-	WarehouseID *int64        `json:"warehouse_id"`
+	Name            string        `json:"name"`
+	Usage           LocationUsage `json:"usage"`
+	WarehouseID     *int64        `json:"warehouse_id"`
+	ParentID        *int64        `json:"parent_id,omitempty"`
+	RemovalStrategy string        `json:"removal_strategy"`
+	MaxCapacity     float64       `json:"max_capacity"`
 }

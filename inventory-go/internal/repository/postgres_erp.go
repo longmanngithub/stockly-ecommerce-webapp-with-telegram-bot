@@ -62,11 +62,11 @@ func (r *PostgresRepository) ensureERPSeed(ctx context.Context) error {
 			ON CONFLICT (name) DO NOTHING;
 		`)
 	}
-	return nil
+	return r.ensureFullERPSeed(ctx)
 }
 
 func (r *PostgresRepository) ListWarehouses(ctx context.Context) ([]domain.Warehouse, error) {
-	rows, err := r.pool.Query(ctx, `SELECT id, code, name FROM inventory.warehouses ORDER BY id ASC`)
+	rows, err := r.pool.Query(ctx, `SELECT id, code, name, reception_steps, delivery_steps, address FROM inventory.warehouses ORDER BY id ASC`)
 	if err != nil {
 		return nil, err
 	}
@@ -74,7 +74,7 @@ func (r *PostgresRepository) ListWarehouses(ctx context.Context) ([]domain.Wareh
 	var out []domain.Warehouse
 	for rows.Next() {
 		var w domain.Warehouse
-		if err := rows.Scan(&w.ID, &w.Code, &w.Name); err != nil {
+		if err := rows.Scan(&w.ID, &w.Code, &w.Name, &w.ReceptionSteps, &w.DeliverySteps, &w.Address); err != nil {
 			return nil, err
 		}
 		out = append(out, w)
@@ -88,19 +88,30 @@ func (r *PostgresRepository) CreateWarehouse(ctx context.Context, in domain.Crea
 	if code == "" || name == "" {
 		return domain.Warehouse{}, domain.ErrInvalidInput
 	}
+	rec := strings.TrimSpace(in.ReceptionSteps)
+	if rec == "" {
+		rec = "1_step"
+	}
+	del := strings.TrimSpace(in.DeliverySteps)
+	if del == "" {
+		del = "1_step"
+	}
 	var id int64
-	if err := r.pool.QueryRow(ctx, `INSERT INTO inventory.warehouses (code, name) VALUES ($1, $2) RETURNING id`, code, name).Scan(&id); err != nil {
+	if err := r.pool.QueryRow(ctx, `
+		INSERT INTO inventory.warehouses (code, name, reception_steps, delivery_steps, address)
+		VALUES ($1, $2, $3, $4, $5) RETURNING id
+	`, code, name, rec, del, strings.TrimSpace(in.Address)).Scan(&id); err != nil {
 		return domain.Warehouse{}, err
 	}
 	_, _ = r.pool.Exec(ctx, `
 		INSERT INTO inventory.locations (name, complete_name, usage, warehouse_id, active)
 		VALUES ('Stock', $1, 'internal', $2, true)
 	`, code+"/Stock", id)
-	return domain.Warehouse{ID: id, Code: code, Name: name}, nil
+	return domain.Warehouse{ID: id, Code: code, Name: name, ReceptionSteps: rec, DeliverySteps: del, Address: strings.TrimSpace(in.Address)}, nil
 }
 
 func (r *PostgresRepository) ListLocations(ctx context.Context) ([]domain.Location, error) {
-	rows, err := r.pool.Query(ctx, `SELECT id, name, complete_name, usage, warehouse_id, active FROM inventory.locations ORDER BY id ASC`)
+	rows, err := r.pool.Query(ctx, `SELECT id, name, complete_name, usage, warehouse_id, parent_id, removal_strategy, max_capacity::float8, active FROM inventory.locations ORDER BY id ASC`)
 	if err != nil {
 		return nil, err
 	}
@@ -109,7 +120,7 @@ func (r *PostgresRepository) ListLocations(ctx context.Context) ([]domain.Locati
 	for rows.Next() {
 		var l domain.Location
 		var usage string
-		if err := rows.Scan(&l.ID, &l.Name, &l.CompleteName, &usage, &l.WarehouseID, &l.Active); err != nil {
+		if err := rows.Scan(&l.ID, &l.Name, &l.CompleteName, &usage, &l.WarehouseID, &l.ParentID, &l.RemovalStrategy, &l.MaxCapacity, &l.Active); err != nil {
 			return nil, err
 		}
 		l.Usage = domain.LocationUsage(usage)
@@ -134,15 +145,19 @@ func (r *PostgresRepository) CreateLocation(ctx context.Context, in domain.Creat
 	if usage == "" {
 		usage = domain.LocationInternal
 	}
+	remStrat := strings.TrimSpace(in.RemovalStrategy)
+	if remStrat == "" {
+		remStrat = "fifo"
+	}
 	var id int64
 	err := r.pool.QueryRow(ctx, `
-		INSERT INTO inventory.locations (name, complete_name, usage, warehouse_id, active)
-		VALUES ($1, $2, $3, $4, true) RETURNING id
-	`, name, complete, string(usage), in.WarehouseID).Scan(&id)
+		INSERT INTO inventory.locations (name, complete_name, usage, warehouse_id, parent_id, removal_strategy, max_capacity, active)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, true) RETURNING id
+	`, name, complete, string(usage), in.WarehouseID, in.ParentID, remStrat, in.MaxCapacity).Scan(&id)
 	if err != nil {
 		return domain.Location{}, err
 	}
-	return domain.Location{ID: id, Name: name, CompleteName: complete, Usage: usage, WarehouseID: in.WarehouseID, Active: true}, nil
+	return domain.Location{ID: id, Name: name, CompleteName: complete, Usage: usage, WarehouseID: in.WarehouseID, ParentID: in.ParentID, RemovalStrategy: remStrat, MaxCapacity: in.MaxCapacity, Active: true}, nil
 }
 
 func (r *PostgresRepository) ReturnPicking(ctx context.Context, pickingID int64) (domain.Picking, error) {
@@ -525,6 +540,7 @@ func (r *PostgresRepository) DeleteProductSupplier(ctx context.Context, sku stri
 func (r *PostgresRepository) ListPurchaseOrders(ctx context.Context, status string) ([]domain.PurchaseOrder, error) {
 	query := `
 		SELECT po.id, po.name, po.supplier_id, s.name, po.warehouse_id, w.code, po.origin, po.state,
+		       po.receipt_status, po.invoice_status, po.payment_terms, po.vendor_ref, po.incoterm, po.agreement_id, po.approval_required,
 		       po.amount_total::float8, po.currency, po.expected_date, po.receipt_picking_id, COALESCE(pk.name, ''), po.notes, po.created_at
 		FROM inventory.purchase_orders po
 		JOIN inventory.suppliers s ON s.id = po.supplier_id
@@ -536,7 +552,7 @@ func (r *PostgresRepository) ListPurchaseOrders(ctx context.Context, status stri
 		query += ` WHERE po.state = $1`
 		args = append(args, strings.TrimSpace(status))
 	}
-	query += ` ORDER BY po.id DESC LIMIT 100`
+	query += ` ORDER BY po.id DESC LIMIT 200`
 	rows, err := r.pool.Query(ctx, query, args...)
 	if err != nil {
 		return nil, err
@@ -546,7 +562,9 @@ func (r *PostgresRepository) ListPurchaseOrders(ctx context.Context, status stri
 	for rows.Next() {
 		var po domain.PurchaseOrder
 		var st string
-		if err := rows.Scan(&po.ID, &po.Name, &po.SupplierID, &po.SupplierName, &po.WarehouseID, &po.WarehouseCode, &po.Origin, &st, &po.AmountTotal, &po.Currency, &po.ExpectedDate, &po.ReceiptPickingID, &po.ReceiptRef, &po.Notes, &po.CreatedAt); err != nil {
+		if err := rows.Scan(&po.ID, &po.Name, &po.SupplierID, &po.SupplierName, &po.WarehouseID, &po.WarehouseCode, &po.Origin, &st,
+			&po.ReceiptStatus, &po.InvoiceStatus, &po.PaymentTerms, &po.VendorRef, &po.Incoterm, &po.AgreementID, &po.ApprovalRequired,
+			&po.AmountTotal, &po.Currency, &po.ExpectedDate, &po.ReceiptPickingID, &po.ReceiptRef, &po.Notes, &po.CreatedAt); err != nil {
 			return nil, err
 		}
 		po.State = domain.PurchaseOrderState(st)
@@ -600,10 +618,14 @@ func (r *PostgresRepository) CreatePurchaseOrder(ctx context.Context, in domain.
 	var poID int64
 	tmp := fmt.Sprintf("PO-TMP-%d", time.Now().UnixNano())
 	expected := time.Now().UTC().AddDate(0, 0, maxInt(lead, 1))
+	initState := "draft"
+	if in.ApprovalRequired && !in.AutoConfirm {
+		initState = "to_approve"
+	}
 	if err := tx.QueryRow(ctx, `
-		INSERT INTO inventory.purchase_orders (name, supplier_id, warehouse_id, origin, state, expected_date, notes)
-		VALUES ($1,$2,$3,$4,'draft',$5,$6) RETURNING id
-	`, tmp, in.SupplierID, whID, strings.TrimSpace(in.Origin), expected, strings.TrimSpace(in.Notes)).Scan(&poID); err != nil {
+		INSERT INTO inventory.purchase_orders (name, supplier_id, warehouse_id, origin, state, receipt_status, invoice_status, payment_terms, vendor_ref, incoterm, agreement_id, approval_required, expected_date, notes)
+		VALUES ($1,$2,$3,$4,$5,'pending','no',$6,$7,$8,$9,$10,$11,$12) RETURNING id
+	`, tmp, in.SupplierID, whID, strings.TrimSpace(in.Origin), initState, strings.TrimSpace(in.PaymentTerms), strings.TrimSpace(in.VendorRef), strings.TrimSpace(in.Incoterm), in.AgreementID, in.ApprovalRequired, expected, strings.TrimSpace(in.Notes)).Scan(&poID); err != nil {
 		return domain.PurchaseOrder{}, err
 	}
 	poName := fmt.Sprintf("PO%05d", poID)
@@ -671,19 +693,25 @@ func (r *PostgresRepository) ConfirmPurchaseOrder(ctx context.Context, id int64)
 		}
 		return domain.PurchaseOrder{}, err
 	}
-	if state != "draft" && state != "sent" {
+	if state != "draft" && state != "sent" && state != "to_approve" {
 		return domain.PurchaseOrder{}, domain.ErrInvalidState
 	}
 
+	var dstLocID int64 = 1
+	_ = tx.QueryRow(ctx, `SELECT id FROM inventory.locations WHERE warehouse_id=$1 AND usage='internal' AND complete_name LIKE '%/Stock' ORDER BY id ASC LIMIT 1`, whID).Scan(&dstLocID)
+
+	var whCode string = "WH"
+	_ = tx.QueryRow(ctx, `SELECT code FROM inventory.warehouses WHERE id=$1`, whID).Scan(&whCode)
+
 	var pkID int64
-	tmp := fmt.Sprintf("WH/IN/TMP-%d", time.Now().UnixNano())
+	tmp := fmt.Sprintf("%s/IN/TMP-%d", whCode, time.Now().UnixNano())
 	if err := tx.QueryRow(ctx, `
 		INSERT INTO inventory.stock_pickings (name, origin, picking_type, location_id, location_dest_id, state)
-		VALUES ($1,$2,'incoming',3,1,'assigned') RETURNING id
-	`, tmp, poName).Scan(&pkID); err != nil {
+		VALUES ($1,$2,'incoming',3,$3,'assigned') RETURNING id
+	`, tmp, poName, dstLocID).Scan(&pkID); err != nil {
 		return domain.PurchaseOrder{}, err
 	}
-	pkName := fmt.Sprintf("WH/IN/%05d", pkID)
+	pkName := fmt.Sprintf("%s/IN/%05d", whCode, pkID)
 	_, _ = tx.Exec(ctx, `UPDATE inventory.stock_pickings SET name=$1 WHERE id=$2`, pkName, pkID)
 
 	lRows, err := tx.Query(ctx, `SELECT product_id, sku, quantity::float8 FROM inventory.purchase_order_lines WHERE order_id=$1`, id)
@@ -709,12 +737,12 @@ func (r *PostgresRepository) ConfirmPurchaseOrder(ctx context.Context, id int64)
 	for _, l := range lines {
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO inventory.stock_moves (picking_id, product_id, sku, product_uom_qty, reserved_qty, done_qty, location_id, location_dest_id, origin, state)
-			VALUES ($1,$2,$3,$4,0,0,3,1,$5,'assigned')
-		`, pkID, l.prodID, l.sku, l.qty, poName); err != nil {
+			VALUES ($1,$2,$3,$4,0,0,3,$5,$6,'assigned')
+		`, pkID, l.prodID, l.sku, l.qty, dstLocID, poName); err != nil {
 			return domain.PurchaseOrder{}, err
 		}
 	}
-	_, _ = tx.Exec(ctx, `UPDATE inventory.purchase_orders SET state='purchase', receipt_picking_id=$1 WHERE id=$2`, pkID, id)
+	_, _ = tx.Exec(ctx, `UPDATE inventory.purchase_orders SET state='purchase', receipt_status='pending', approval_required=false, receipt_picking_id=$1 WHERE id=$2`, pkID, id)
 	if err := tx.Commit(ctx); err != nil {
 		return domain.PurchaseOrder{}, err
 	}
@@ -731,71 +759,7 @@ func (r *PostgresRepository) ConfirmPurchaseOrder(ctx context.Context, id int64)
 }
 
 func (r *PostgresRepository) ReceivePurchaseOrder(ctx context.Context, id int64) (domain.PurchaseOrder, error) {
-	tx, err := r.pool.Begin(ctx)
-	if err != nil {
-		return domain.PurchaseOrder{}, err
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-
-	var state string
-	var pkID *int64
-	if err := tx.QueryRow(ctx, `SELECT state, receipt_picking_id FROM inventory.purchase_orders WHERE id=$1 FOR UPDATE`, id).
-		Scan(&state, &pkID); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return domain.PurchaseOrder{}, domain.ErrNotFound
-		}
-		return domain.PurchaseOrder{}, err
-	}
-	if state != "purchase" {
-		return domain.PurchaseOrder{}, domain.ErrInvalidState
-	}
-
-	lRows, err := tx.Query(ctx, `SELECT product_id, quantity::float8 FROM inventory.purchase_order_lines WHERE order_id=$1`, id)
-	if err != nil {
-		return domain.PurchaseOrder{}, err
-	}
-	type pol struct {
-		prodID int64
-		qty    float64
-	}
-	var lines []pol
-	for lRows.Next() {
-		var l pol
-		if err := lRows.Scan(&l.prodID, &l.qty); err != nil {
-			lRows.Close()
-			return domain.PurchaseOrder{}, err
-		}
-		lines = append(lines, l)
-	}
-	lRows.Close()
-
-	for _, l := range lines {
-		_, _ = tx.Exec(ctx, `
-			INSERT INTO inventory.stock_quants (product_id, location_id, quantity, reserved_quantity)
-			VALUES ($1, 1, $2, 0)
-			ON CONFLICT (product_id, location_id) DO UPDATE
-			SET quantity = inventory.stock_quants.quantity + EXCLUDED.quantity, updated_at = NOW()
-		`, l.prodID, l.qty)
-	}
-	if pkID != nil {
-		_, _ = tx.Exec(ctx, `UPDATE inventory.stock_moves SET done_qty = product_uom_qty, state='done', updated_at=NOW() WHERE picking_id=$1`, *pkID)
-		_, _ = tx.Exec(ctx, `UPDATE inventory.stock_pickings SET state='done', date_done=NOW() WHERE id=$1`, *pkID)
-	}
-	_, _ = tx.Exec(ctx, `UPDATE inventory.purchase_order_lines SET received_qty = quantity WHERE order_id=$1`, id)
-	_, _ = tx.Exec(ctx, `UPDATE inventory.purchase_orders SET state='done' WHERE id=$1`, id)
-	if err := tx.Commit(ctx); err != nil {
-		return domain.PurchaseOrder{}, err
-	}
-	all, err := r.ListPurchaseOrders(ctx, "")
-	if err != nil {
-		return domain.PurchaseOrder{}, err
-	}
-	for _, po := range all {
-		if po.ID == id {
-			return po, nil
-		}
-	}
-	return domain.PurchaseOrder{}, domain.ErrNotFound
+	return r.ReceivePurchaseOrderWithInput(ctx, id, domain.ReceivePurchaseOrderInput{})
 }
 
 func (r *PostgresRepository) CancelPurchaseOrder(ctx context.Context, id int64) (domain.PurchaseOrder, error) {

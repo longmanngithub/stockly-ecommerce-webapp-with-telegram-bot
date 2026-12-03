@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\AccountingConfigController;
 use App\Http\Controllers\ActivityController;
 use App\Http\Controllers\AuditLogController;
 use App\Http\Controllers\AuthController;
@@ -80,14 +81,37 @@ Route::middleware([AuthenticateEnterpriseRequest::class, 'throttle:120,1'])->gro
     // Fine-grained permission-protected operational & administrative routes
     Route::post('/orders/{idOrRef}/confirm', [OrderController::class, 'confirm'])->middleware('permission:orders.write');
     Route::post('/orders/{idOrRef}/send-quotation', [OrderController::class, 'sendQuotation'])->middleware('permission:orders.write');
+    Route::post('/orders/{idOrRef}/accept', [OrderController::class, 'accept'])->middleware('permission:orders.write');
+    Route::post('/orders/{idOrRef}/duplicate', [OrderController::class, 'duplicate'])->middleware('permission:orders.write');
+    Route::post('/orders/{idOrRef}/add-optional', [OrderController::class, 'addOptional'])->middleware('permission:orders.write');
     Route::post('/orders/{idOrRef}/notes', [OrderController::class, 'addNote'])->middleware('permission:orders.read');
     Route::post('/orders/{idOrRef}/deliver', [OrderController::class, 'deliver'])->middleware('permission:orders.deliver');
     Route::post('/orders/{idOrRef}/lock', [OrderController::class, 'lock'])->middleware('permission:orders.lock');
     Route::post('/orders/{idOrRef}/unlock', [OrderController::class, 'unlock'])->middleware('permission:orders.lock');
 
     Route::post('/orders/{idOrRef}/invoice', [InvoiceController::class, 'createFromOrder'])->middleware('permission:invoices.write');
+    Route::post('/bills', [InvoiceController::class, 'createBill'])->middleware('permission:accounting.write');
     Route::post('/invoices/{id}/post', [InvoiceController::class, 'post'])->middleware('permission:invoices.write');
     Route::post('/invoices/{id}/pay', [InvoiceController::class, 'pay'])->middleware('permission:invoices.write');
+    Route::post('/invoices/{id}/credit-note', [InvoiceController::class, 'createCreditNote'])->middleware('permission:invoices.write');
+    Route::get('/payments', [InvoiceController::class, 'payments'])->middleware('permission:accounting.read');
+    Route::post('/invoices/{id}/payments', [InvoiceController::class, 'registerPayment'])->middleware('permission:invoices.write');
+
+    // Accounting, Sales Teams & Mail Template Dependencies
+    Route::get('/sales-teams', [AccountingConfigController::class, 'listSalesTeams'])->middleware('permission:orders.read');
+    Route::post('/sales-teams', [AccountingConfigController::class, 'storeSalesTeam'])->middleware('permission:orders.write');
+    Route::get('/taxes', [AccountingConfigController::class, 'listTaxes'])->middleware('permission:orders.read');
+    Route::post('/taxes', [AccountingConfigController::class, 'storeTax'])->middleware('permission:accounting.write');
+    Route::get('/payment-terms', [AccountingConfigController::class, 'listPaymentTerms'])->middleware('permission:orders.read');
+    Route::post('/payment-terms', [AccountingConfigController::class, 'storePaymentTerm'])->middleware('permission:accounting.write');
+    Route::get('/journals', [AccountingConfigController::class, 'listJournals'])->middleware('permission:accounting.read');
+    Route::post('/journals', [AccountingConfigController::class, 'storeJournal'])->middleware('permission:accounting.write');
+    Route::get('/currencies', [AccountingConfigController::class, 'listCurrencies'])->middleware('permission:orders.read');
+    Route::post('/currencies', [AccountingConfigController::class, 'storeCurrency'])->middleware('permission:accounting.write');
+    Route::get('/fiscal-positions', [AccountingConfigController::class, 'listFiscalPositions'])->middleware('permission:orders.read');
+    Route::post('/fiscal-positions', [AccountingConfigController::class, 'storeFiscalPosition'])->middleware('permission:accounting.write');
+    Route::get('/mail-templates', [AccountingConfigController::class, 'listMailTemplates'])->middleware('permission:orders.read');
+    Route::post('/mail-templates', [AccountingConfigController::class, 'storeMailTemplate'])->middleware('permission:settings.manage');
 
     Route::get('/quotation-templates', [QuotationTemplateController::class, 'index'])->middleware('permission:orders.read');
     Route::post('/quotation-templates', [QuotationTemplateController::class, 'store'])->middleware('permission:orders.write');
@@ -100,6 +124,8 @@ Route::middleware([AuthenticateEnterpriseRequest::class, 'throttle:120,1'])->gro
     Route::middleware('permission:orders.read')->group(function (): void {
         Route::get('/partners', [PartnerController::class, 'index']);
         Route::post('/partners', [PartnerController::class, 'store'])->middleware('permission:orders.write');
+        Route::patch('/partners/{id}', [PartnerController::class, 'update'])->middleware('permission:orders.write');
+        Route::delete('/partners/{id}', [PartnerController::class, 'destroy'])->middleware('permission:orders.write');
         Route::post('/partners/link-telegram', [PartnerController::class, 'linkTelegram']);
     });
 

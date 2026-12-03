@@ -1,921 +1,624 @@
 "use client";
 
-import React, { Suspense, useCallback, useEffect, useState } from "react";
-import { useSearchParams } from "next/navigation";
-import { Check, FileText, Mail, Plus, Search, Truck } from "lucide-react";
+import React, { useCallback, useEffect, useState } from "react";
+import {
+  Check,
+  Copy,
+  FileText,
+  Lock,
+  PenTool,
+  Plus,
+  Send,
+  ShieldCheck,
+  Truck,
+  Unlock,
+  XCircle,
+} from "lucide-react";
 import { AppShell } from "@/components/shell/AppShell";
 import { ActionMenu } from "@/components/ui/ActionMenu";
 import { PopoverSelect } from "@/components/ui/PopoverSelect";
 import { SkeletonBox, SkeletonProvider } from "@/components/ui/Skeleton";
 import { SlideDrawer } from "@/components/ui/SlideDrawer";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import { ToggleSwitch } from "@/components/ui/ToggleSwitch";
+import { CalendarView } from "@/components/views/CalendarView";
+import { CardGrid } from "@/components/views/CardGrid";
+import { ChatterPanel } from "@/components/views/ChatterPanel";
+import { GraphView } from "@/components/views/GraphView";
+import { KanbanBoard } from "@/components/views/KanbanBoard";
+import { PivotTable } from "@/components/views/PivotTable";
+import { ViewToolbar, exportRowsToCsv, type ViewMode } from "@/components/views/ViewToolbar";
 import { useInfiniteScroll } from "@/hooks/useInfiniteScroll";
 import {
   api,
   parseApiError,
-  type ActivityItem,
-  type Invoice,
+  type FiscalPosition,
   type Partner,
+  type PaymentTerm,
+  type Pricelist,
   type Product,
   type QuotationTemplate,
   type SaleOrder,
+  type SalesTeam,
+  type TaxDef,
 } from "@/lib/api";
 
-const TEMPLATE_ORDERS: SaleOrder[] = Array.from({ length: 6 }).map((_, i) => ({
-  id: -(i + 1),
-  name: `SO0000${i + 1}`,
-  partner_id: 1,
-  partner_name: "Loading Customer Account",
-  country_code: "US",
-  state: "sale",
-  locked: false,
-  delivery_status: "pending",
-  amount_untaxed: 180,
-  amount_tax: 0,
-  amount_total: 180,
-  source: "web",
-  lines: [],
-}));
-
-function OrdersPageInner() {
-  const params = useSearchParams();
-  const initialSearch = params.get("search") || "";
-  const openNewInitially = params.get("new") === "1";
-
-  const [tab, setTab] = useState<"orders" | "invoices" | "templates">("orders");
-  const [orders, setOrders] = useState<SaleOrder[]>([]);
-  const [invoices, setInvoices] = useState<Invoice[]>([]);
-  const [templates, setTemplates] = useState<QuotationTemplate[]>([]);
-  const [activities, setActivities] = useState<ActivityItem[]>([]);
-  const [page, setPage] = useState(1);
-  const [hasMore, setHasMore] = useState(false);
+export default function OrdersPage() {
+  const [tab, setTab] = useState<"orders" | "templates" | "teams">("orders");
+  const [viewMode, setViewMode] = useState<ViewMode>("list");
+  const [statusFilter, setStatusFilter] = useState("");
+  const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
 
-  const [statusFilter, setStatusFilter] = useState("");
-  const [sourceFilter, setSourceFilter] = useState("");
-  const [search, setSearch] = useState(initialSearch);
+  const [orders, setOrders] = useState<SaleOrder[]>([]);
+  const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
 
   const [partners, setPartners] = useState<Partner[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
-  const [selectedOrder, setSelectedOrder] = useState<SaleOrder | null>(null);
-  const [createOpen, setCreateOpen] = useState(openNewInitially);
+  const [pricelists, setPricelists] = useState<Pricelist[]>([]);
+  const [templates, setTemplates] = useState<QuotationTemplate[]>([]);
+  const [salesTeams, setSalesTeams] = useState<SalesTeam[]>([]);
+  const [taxes, setTaxes] = useState<TaxDef[]>([]);
+  const [paymentTerms, setPaymentTerms] = useState<PaymentTerm[]>([]);
+  const [fiscalPositions, setFiscalPositions] = useState<FiscalPosition[]>([]);
 
-  const [partnerId, setPartnerId] = useState("");
-  const [sku, setSku] = useState("");
-  const [qty, setQty] = useState("2");
-  const [autoConfirm, setAutoConfirm] = useState(true);
-  const [templateId, setTemplateId] = useState("");
+  const [selected, setSelected] = useState<SaleOrder | null>(null);
 
-  const [noteInput, setNoteInput] = useState("");
-  const [actSummary, setActSummary] = useState("");
+  // Create Quotation Drawer
+  const [createOpen, setCreateOpen] = useState(false);
+  const [qPartnerId, setQPartnerId] = useState("");
+  const [qTeamId, setQTeamId] = useState("");
+  const [qPricelistId, setQPricelistId] = useState("1");
+  const [qPaymentTermId, setQPaymentTermId] = useState("");
+  const [qFiscalId, setQFiscalId] = useState("");
+  const [qTemplateId, setQTemplateId] = useState("");
+  const [qPolicy, setQPolicy] = useState<"ordered" | "delivered">("ordered");
+  const [qValidity, setQValidity] = useState("");
+  const [qUtmSource, setQUtmSource] = useState("");
+  const [qAutoConfirm, setQAutoConfirm] = useState(false);
+  const [qLines, setQLines] = useState<Array<{ sku: string; quantity: number; discount: number; tax_id?: number; uom_name: string }>>([
+    { sku: "SKU-1", quantity: 1, discount: 0, uom_name: "Units" },
+  ]);
 
-  const [tplOpen, setTplOpen] = useState(false);
-  const [tplName, setTplName] = useState("");
-  const [tplSku, setTplSku] = useState("");
-  const [tplQty, setTplQty] = useState("5");
+  // Digital Sign & Invoice Drawers
+  const [acceptTarget, setAcceptTarget] = useState<SaleOrder | null>(null);
+  const [signerName, setSignerName] = useState("");
+  const [invTarget, setInvTarget] = useState<SaleOrder | null>(null);
+  const [invType, setInvType] = useState<"regular" | "down_payment_percent" | "down_payment_fixed">("regular");
+  const [invValue, setInvValue] = useState("30");
 
-  const [busyAction, setBusyAction] = useState(false);
+  // Team create
+  const [teamName, setTeamName] = useState("");
+  const [teamTarget, setTeamTarget] = useState("100000");
+
+  const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
 
-  const fetchOrders = useCallback(
-    async (pageNum: number, append: boolean) => {
+  const fetchOrdersPage = useCallback(
+    async (pg: number, append: boolean) => {
       if (append) setLoadingMore(true);
       else setLoading(true);
-      setError("");
       try {
         const res = await api.listOrders({
-          page: pageNum,
-          per_page: 15,
+          page: pg,
+          per_page: 25,
           status: statusFilter || undefined,
-          source: sourceFilter || undefined,
           search: search.trim() || undefined,
         });
-        setOrders((prev) => (append ? [...prev, ...res.data] : res.data));
+        setOrders((prev) => (append ? [...prev, ...(res.data || [])] : res.data || []));
+        setPage(pg);
         setHasMore(Boolean(res.meta?.has_more));
-        setPage(pageNum);
       } catch (err) {
-        setError(parseApiError(err, "Unable to fetch orders"));
+        setError(parseApiError(err, "Unable to load sales orders"));
       } finally {
         setLoading(false);
         setLoadingMore(false);
       }
     },
-    [statusFilter, sourceFilter, search]
+    [statusFilter, search]
   );
 
-  useEffect(() => {
-    fetchOrders(1, false);
-  }, [fetchOrders]);
-
-  const loadAux = useCallback(async () => {
+  const loadDeps = useCallback(async () => {
     try {
-      const [pRes, prodRes, invRes, tplRes] = await Promise.all([
-        api.listPartners(),
-        api.listProducts({ per_page: 50 }),
-        api.listInvoices({ per_page: 30 }),
-        api.listQuotationTemplates(),
+      const [pRes, prRes, plRes, tplRes, stRes, txRes, ptRes, fpRes] = await Promise.all([
+        api.listPartners().catch(() => ({ data: [] as Partner[] })),
+        api.listProducts({ per_page: 100 }),
+        api.listPricelists().catch(() => ({ data: [] as Pricelist[] })),
+        api.listQuotationTemplates().catch(() => ({ data: [] as QuotationTemplate[] })),
+        api.listSalesTeams().catch(() => ({ data: [] as SalesTeam[] })),
+        api.listTaxes().catch(() => ({ data: [] as TaxDef[] })),
+        api.listPaymentTerms().catch(() => ({ data: [] as PaymentTerm[] })),
+        api.listFiscalPositions().catch(() => ({ data: [] as FiscalPosition[] })),
       ]);
       setPartners(pRes.data || []);
-      setProducts(prodRes.data || []);
-      setInvoices(invRes.data || []);
+      setProducts(prRes.data || []);
+      setPricelists(plRes.data || []);
       setTemplates(tplRes.data || []);
-      if (pRes.data[0] && !partnerId) setPartnerId(String(pRes.data[0].id));
-      if (prodRes.data[0]) {
-        if (!sku) setSku(prodRes.data[0].sku);
-        if (!tplSku) setTplSku(prodRes.data[0].sku);
-      }
+      setSalesTeams(stRes.data || []);
+      setTaxes(txRes.data || []);
+      setPaymentTerms(ptRes.data || []);
+      setFiscalPositions(fpRes.data || []);
     } catch {
-      // silent
+      // keep existing deps
     }
-  }, [partnerId, sku, tplSku]);
+  }, []);
 
   useEffect(() => {
-    loadAux();
-  }, [loadAux]);
+    void fetchOrdersPage(1, false);
+  }, [fetchOrdersPage]);
+
+  useEffect(() => {
+    void loadDeps();
+  }, [loadDeps]);
 
   const sentinelRef = useInfiniteScroll({
-    hasMore: tab === "orders" && hasMore,
+    hasMore: tab === "orders" && viewMode === "list" && hasMore,
     loading: loading || loadingMore,
-    onLoadMore: () => fetchOrders(page + 1, true),
+    onLoadMore: () => fetchOrdersPage(page + 1, true),
   });
 
-  async function inspectOrder(name: string) {
+  async function refreshSelected(name: string) {
     try {
-      const [full, actRes] = await Promise.all([
-        api.getOrder(name),
-        api.listActivities("sale.order", name),
-      ]);
-      setSelectedOrder(full);
-      setActivities(actRes.data || []);
-    } catch (err) {
-      setError(parseApiError(err, "Unable to open order details"));
+      const detail = await api.getOrder(name);
+      setSelected(detail);
+    } catch {
+      // ignore
     }
   }
 
-  async function runOrderAction(
-    name: string,
-    action: "confirm" | "deliver" | "cancel" | "send-quotation" | "invoice"
-  ) {
-    setBusyAction(true);
+  async function runAction(fn: () => Promise<unknown>, okMsg: string, detailName?: string) {
+    setBusy(true);
     setError("");
-    setNotice("");
     try {
-      if (action === "invoice") {
-        const inv = await api.createInvoiceFromOrder(name);
-        setNotice(`[INVOICE ${inv.name}] Generated from ${name}.`);
-        await loadAux();
-      } else {
-        const updated =
-          action === "confirm"
-            ? await api.confirmOrder(name)
-            : action === "deliver"
-            ? await api.deliverOrder(name)
-            : action === "send-quotation"
-            ? await api.sendQuotation(name)
-            : await api.cancelOrder(name);
-        setSelectedOrder(updated);
-        setNotice(`[SAVED] ${name} -> ${updated.state.toUpperCase()}`);
-        await fetchOrders(1, false);
-      }
+      await fn();
+      setNotice(okMsg);
+      await fetchOrdersPage(1, false);
+      if (detailName) await refreshSelected(detailName);
     } catch (err) {
-      setError(parseApiError(err, `Order ${action} failed`));
+      setError(parseApiError(err, "Order action failed"));
     } finally {
-      setBusyAction(false);
+      setBusy(false);
     }
   }
 
-  async function handleCreateOrder(e: React.FormEvent) {
+  async function submitQuotation(e: React.FormEvent) {
     e.preventDefault();
-    setBusyAction(true);
+    setBusy(true);
     setError("");
-    setNotice("");
     try {
-      const chosenTpl = templates.find((t) => String(t.id) === templateId);
-      const lines = chosenTpl
-        ? chosenTpl.lines.map((l) => ({ sku: l.sku, quantity: l.quantity }))
-        : [{ sku, quantity: Math.max(1, Number(qty) || 1) }];
-
       const created = await api.createOrder({
-        partner_id: Number(partnerId),
-        lines,
-        auto_confirm: autoConfirm,
+        partner_id: qPartnerId ? Number(qPartnerId) : undefined,
+        pricelist_id: qPricelistId ? Number(qPricelistId) : undefined,
+        sales_team_id: qTeamId ? Number(qTeamId) : undefined,
+        payment_term_id: qPaymentTermId ? Number(qPaymentTermId) : undefined,
+        fiscal_position_id: qFiscalId ? Number(qFiscalId) : undefined,
+        template_id: qTemplateId ? Number(qTemplateId) : undefined,
+        invoicing_policy: qPolicy,
+        validity_date: qValidity || undefined,
+        utm_source: qUtmSource.trim() || undefined,
+        auto_confirm: qAutoConfirm,
         source: "web",
+        lines: qLines.map((l) => ({ sku: l.sku, quantity: l.quantity, discount: l.discount, tax_id: l.tax_id, uom_name: l.uom_name })),
       });
+      setNotice(`[CREATED] ${created.name} (${created.state.toUpperCase()})`);
       setCreateOpen(false);
-      setTemplateId("");
-      setSelectedOrder(created);
-      setNotice(`[CREATED] Order ${created.name}`);
-      await fetchOrders(1, false);
+      await fetchOrdersPage(1, false);
     } catch (err) {
-      setError(parseApiError(err, "Failed to create sales order"));
+      setError(parseApiError(err, "Failed to create quotation"));
     } finally {
-      setBusyAction(false);
+      setBusy(false);
     }
   }
 
-  async function submitNote(e: React.FormEvent) {
-    e.preventDefault();
-    if (!selectedOrder || !noteInput.trim()) return;
-    setBusyAction(true);
-    try {
-      await api.addOrderNote(selectedOrder.name, { body: noteInput.trim(), channel: "note" });
-      setNoteInput("");
-      await inspectOrder(selectedOrder.name);
-    } catch (err) {
-      setError(parseApiError(err, "Failed to add note"));
-    } finally {
-      setBusyAction(false);
-    }
-  }
-
-  async function submitActivity(e: React.FormEvent) {
-    e.preventDefault();
-    if (!selectedOrder || !actSummary.trim()) return;
-    setBusyAction(true);
-    try {
-      await api.createActivity({
-        res_model: "sale.order",
-        res_id: selectedOrder.name,
-        activity_type: "todo",
-        summary: actSummary.trim(),
-      });
-      setActSummary("");
-      await inspectOrder(selectedOrder.name);
-    } catch (err) {
-      setError(parseApiError(err, "Failed to schedule activity"));
-    } finally {
-      setBusyAction(false);
-    }
-  }
-
-  async function handleCreateTemplate(e: React.FormEvent) {
-    e.preventDefault();
-    setBusyAction(true);
-    try {
-      await api.createQuotationTemplate({
-        name: tplName.trim(),
-        lines: [{ sku: tplSku, quantity: Math.max(1, Number(tplQty) || 1) }],
-      });
-      setTplOpen(false);
-      setTplName("");
-      await loadAux();
-      setNotice("[CREATED] Quotation template saved.");
-    } catch (err) {
-      setError(parseApiError(err, "Failed to create template"));
-    } finally {
-      setBusyAction(false);
-    }
-  }
-
-  const lowStockCount = products.filter((p) => p.is_low_stock).length;
-  const displayOrders = loading && orders.length === 0 ? TEMPLATE_ORDERS : orders;
+  const kanbanCols = [
+    { key: "draft", label: "Quotation" },
+    { key: "sent", label: "Sent" },
+    { key: "sale", label: "Sales Order" },
+    { key: "done", label: "Locked / Done" },
+    { key: "cancel", label: "Cancelled" },
+  ].map((c) => {
+    const list = orders.filter((o) => o.state === c.key);
+    return { key: c.key, label: c.label, items: list, totalAmount: list.reduce((s, o) => s + o.amount_total, 0) };
+  });
 
   return (
     <AppShell
-      title="Sales & Quotes"
-      subtitle="Quotations, sales orders, stock reservation, invoicing, templates, and customer follow-up activities"
-      lowStockCount={lowStockCount}
+      title="Sales & Quotations"
+      subtitle="Full quote-to-cash workflow: templates, teams, taxes, margins, digital sign, down payments & chatter"
     >
       <SkeletonProvider loading={loading && orders.length === 0}>
         <div className="space-y-6">
-          {notice && (
-            <div className="py-2.5 border-b border-[var(--success)]/40 text-xs font-mono text-[var(--success)]">
-              {notice}
-            </div>
-          )}
-          {error && (
-            <div className="py-2.5 border-b border-[var(--accent)]/40 text-xs font-mono text-[var(--accent)]">
-              [ERROR: {error}]
-            </div>
-          )}
+          {notice && <div className="py-2.5 border-b border-[var(--success)]/40 text-xs font-mono text-[var(--success)]">{notice}</div>}
+          {error && <div className="py-2.5 border-b border-[var(--accent)]/40 text-xs font-mono text-[var(--accent)]">[ERROR: {error}]</div>}
 
-          {/* Tab & Filter Strip directly on canvas */}
-          <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[var(--border)]">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--border)]">
             <div className="flex flex-wrap items-center gap-1.5">
-              {(
-                [
-                  { id: "orders", label: "Orders & Quotes" },
-                  { id: "invoices", label: `Invoices (${invoices.length})` },
-                  { id: "templates", label: `Templates (${templates.length})` },
-                ] as const
-              ).map((item) => (
+              {[
+                { id: "orders", label: `Orders & Quotes (${orders.length})` },
+                { id: "templates", label: `Quotation Templates (${templates.length})` },
+                { id: "teams", label: `Sales Teams (${salesTeams.length})` },
+              ].map((t) => (
                 <button
-                  key={item.id}
+                  key={t.id}
                   type="button"
-                  onClick={() => setTab(item.id)}
-                  className={`h-10 px-4 rounded-full text-xs font-mono uppercase tracking-[0.06em] transition-colors ${
-                    tab === item.id
+                  onClick={() => setTab(t.id as typeof tab)}
+                  className={`h-9 px-3.5 rounded-full text-[11px] font-mono uppercase tracking-[0.05em] ${
+                    tab === t.id
                       ? "bg-[var(--surface-invert)] text-[var(--text-on-invert)]"
-                      : "border border-[var(--border-visible)] text-[var(--text-secondary)] hover:text-[var(--text-display)]"
+                      : "border border-[var(--border-visible)] text-[var(--text-secondary)]"
                   }`}
                 >
-                  {item.label}
+                  {t.label}
                 </button>
               ))}
             </div>
 
-            {tab === "orders" && (
-              <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
-                <div className="relative flex-1 sm:w-48">
-                  <Search className="w-4 h-4 text-[var(--text-secondary)] absolute left-3 top-3.5" />
-                  <input
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Order #, customer..."
-                    className="h-11 w-full pl-9 pr-3 rounded-full border border-[var(--border-visible)] bg-transparent text-sm text-[var(--text-display)]"
-                  />
-                </div>
-                <PopoverSelect
-                  value={statusFilter}
-                  onChange={setStatusFilter}
-                  className="w-36"
-                  options={[
-                    { value: "", label: "All States" },
-                    { value: "draft", label: "Draft Quote" },
-                    { value: "sent", label: "Sent Quote" },
-                    { value: "sale", label: "Confirmed" },
-                    { value: "cancel", label: "Cancelled" },
-                  ]}
-                />
-                <PopoverSelect
-                  value={sourceFilter}
-                  onChange={setSourceFilter}
-                  className="w-32"
-                  options={[
-                    { value: "", label: "All Sources" },
-                    { value: "web", label: "Web" },
-                    { value: "telegram", label: "Telegram" },
-                  ]}
-                />
-                <button
-                  type="button"
-                  onClick={() => setCreateOpen(true)}
-                  className="nd-btn-primary h-11 px-4 shrink-0"
-                >
-                  <Plus className="w-4 h-4" /> New Order
-                </button>
-              </div>
-            )}
-
-            {tab === "templates" && (
-              <button
-                type="button"
-                onClick={() => setTplOpen(true)}
-                className="nd-btn-primary h-10 px-4"
-              >
-                <Plus className="w-4 h-4" /> New Template
-              </button>
-            )}
+            <button type="button" onClick={() => setCreateOpen(true)} className="nd-btn-primary h-10 px-4 text-xs">
+              <Plus className="w-4 h-4" /> New Quotation
+            </button>
           </div>
 
-          {/* Orders & Quotes Tab */}
           {tab === "orders" && (
-            <SkeletonBox>
-              <div className="md:hidden divide-y divide-[var(--border)]">
-                {displayOrders.map((o) => (
-                  <div
-                    key={o.name}
-                    onClick={() => inspectOrder(o.name)}
-                    className="py-4 space-y-2 cursor-pointer"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div>
-                        <div className="font-mono font-bold text-sm text-[var(--text-display)]">
-                          {o.name}
-                        </div>
-                        <div className="text-xs text-[var(--text-secondary)]">
-                          {o.partner_name} · {o.source}
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <StatusBadge value={o.state} />
-                        <ActionMenu
-                          label={`Actions for ${o.name}`}
-                          items={[
-                            { label: "Inspect Order", onSelect: () => inspectOrder(o.name) },
-                            {
-                              label: "Send Quotation",
-                              onSelect: () => runOrderAction(o.name, "send-quotation"),
-                              disabled: o.state !== "draft",
-                            },
-                            {
-                              label: "Confirm & Reserve",
-                              onSelect: () => runOrderAction(o.name, "confirm"),
-                              disabled: o.state !== "draft" && o.state !== "sent",
-                            },
-                            {
-                              label: "Create Invoice",
-                              onSelect: () => runOrderAction(o.name, "invoice"),
-                              disabled: o.state !== "sale" && o.state !== "confirmed",
-                            },
-                            {
-                              label: "Deliver Stock",
-                              onSelect: () => runOrderAction(o.name, "deliver"),
-                              disabled:
-                                o.state !== "sale" ||
-                                o.delivery_status === "delivered" ||
-                                o.delivery_status === "full",
-                            },
-                            {
-                              label: "Cancel Order",
-                              tone: "danger",
-                              onSelect: () => runOrderAction(o.name, "cancel"),
-                              disabled: o.state === "cancel",
-                            },
-                          ]}
-                        />
-                      </div>
-                    </div>
-                    <div className="flex items-center justify-between text-xs font-mono">
-                      <StatusBadge value={o.delivery_status} />
-                      <span className="font-bold text-[var(--text-display)] tabular-nums">
-                        ${o.amount_total.toFixed(2)}
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
+            <div className="space-y-4">
+              <ViewToolbar
+                search={search}
+                onSearchChange={setSearch}
+                searchPlaceholder="Search SO00001 or customer..."
+                activeFilter={statusFilter}
+                onFilterChange={setStatusFilter}
+                filters={[
+                  { value: "", label: "All States" },
+                  { value: "draft", label: "Quotation" },
+                  { value: "sent", label: "Sent" },
+                  { value: "sale", label: "Confirmed" },
+                  { value: "cancel", label: "Cancelled" },
+                ]}
+                modes={["list", "kanban", "card", "calendar", "pivot", "graph"]}
+                viewMode={viewMode}
+                onViewModeChange={setViewMode}
+                onExportCsv={() =>
+                  exportRowsToCsv(
+                    "sales-orders.csv",
+                    ["Reference", "Customer", "Team", "Subtotal", "Tax", "Total", "Margin", "State", "Delivery"],
+                    orders.map((o) => [o.name, o.partner_name, o.sales_team_name || "", o.amount_untaxed, o.amount_tax, o.amount_total, o.margin_total || 0, o.state, o.delivery_status])
+                  )
+                }
+              />
 
-              <div className="hidden md:block overflow-x-auto">
-                <table className="w-full text-left border-collapse">
-                  <thead>
-                    <tr className="border-b border-[var(--border)] label-tech">
-                      <th className="py-3 pr-3">Reference</th>
-                      <th className="py-3 px-3">Customer</th>
-                      <th className="py-3 px-3">Channel</th>
-                      <th className="py-3 px-3">Status</th>
-                      <th className="py-3 px-3">Delivery</th>
-                      <th className="py-3 px-3 text-right">Total</th>
-                      <th className="py-3 pl-3 text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--border)] text-sm">
-                    {displayOrders.map((o) => (
-                      <tr
-                        key={o.name}
-                        onClick={() => inspectOrder(o.name)}
-                        className="cursor-pointer hover:bg-[var(--surface)] transition-colors"
-                      >
-                        <td className="py-3.5 pr-3 font-mono font-bold text-[var(--text-display)]">
-                          {o.name}
-                        </td>
-                        <td className="py-3.5 px-3 text-[var(--text-primary)]">{o.partner_name}</td>
-                        <td className="py-3.5 px-3 font-mono text-xs uppercase text-[var(--text-secondary)]">
-                          {o.source}
-                        </td>
-                        <td className="py-3.5 px-3">
+              <SkeletonBox className="w-full">
+                {viewMode === "kanban" && (
+                  <KanbanBoard
+                    columns={kanbanCols}
+                    onCardClick={(o) => {
+                      setSelected(o);
+                      void refreshSelected(o.name);
+                    }}
+                    renderCard={(o) => (
+                      <>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono text-xs font-bold text-[var(--text-display)]">{o.name}</span>
                           <StatusBadge value={o.state} />
-                        </td>
-                        <td className="py-3.5 px-3">
+                        </div>
+                        <div className="text-sm font-medium text-[var(--text-display)] truncate">{o.partner_name}</div>
+                        <div className="flex items-center justify-between text-xs font-mono text-[var(--text-secondary)]">
+                          <span>{o.sales_team_name || o.source.toUpperCase()}</span>
+                          <span className="font-bold text-[var(--text-display)]">${o.amount_total.toFixed(2)}</span>
+                        </div>
+                      </>
+                    )}
+                  />
+                )}
+
+                {viewMode === "card" && (
+                  <CardGrid
+                    items={orders}
+                    keyExtractor={(o) => o.id}
+                    renderCard={(o) => (
+                      <div onClick={() => { setSelected(o); void refreshSelected(o.name); }} className="nd-card p-4 space-y-2.5 cursor-pointer">
+                        <div className="flex items-center justify-between"><span className="font-mono text-xs font-bold">{o.name}</span><StatusBadge value={o.state} /></div>
+                        <div className="font-medium text-sm text-[var(--text-display)]">{o.partner_name}</div>
+                        <div className="text-xs font-mono text-[var(--text-secondary)]">
+                          Terms: {o.payment_terms || "immediate"} · Margin: ${(o.margin_total || 0).toFixed(2)}
+                        </div>
+                        <div className="pt-2 border-t border-[var(--border)] flex items-center justify-between">
                           <StatusBadge value={o.delivery_status} />
-                        </td>
-                        <td className="py-3.5 px-3 text-right font-mono tabular-nums text-[var(--text-display)]">
-                          ${o.amount_total.toFixed(2)}
-                        </td>
-                        <td className="py-3.5 pl-3 text-right">
+                          <span className="font-doto text-xl text-[var(--text-display)]">${o.amount_total.toFixed(2)}</span>
+                        </div>
+                      </div>
+                    )}
+                  />
+                )}
+
+                {viewMode === "calendar" && (
+                  <CalendarView
+                    events={orders.map((o) => ({
+                      id: o.id,
+                      date: o.validity_date || o.date_order || o.created_at || new Date().toISOString(),
+                      label: `${o.name} · $${o.amount_total.toFixed(0)}`,
+                      tone: o.state === "sale" || o.state === "done" ? "success" : o.state === "cancel" ? "accent" : "default",
+                      raw: o,
+                    }))}
+                    onSelectEvent={(o) => { setSelected(o); void refreshSelected(o.name); }}
+                  />
+                )}
+
+                {viewMode === "pivot" && (
+                  <PivotTable
+                    items={orders}
+                    filename="orders-pivot.csv"
+                    dimensions={[
+                      { key: "customer", label: "Customer", getValue: (o) => o.partner_name },
+                      { key: "team", label: "Sales Team", getValue: (o) => o.sales_team_name || "Direct" },
+                      { key: "state", label: "Stage", getValue: (o) => o.state },
+                    ]}
+                    measures={[
+                      { key: "total", label: "Revenue ($)", getValue: (o) => o.amount_total, format: (v) => `$${v.toFixed(2)}` },
+                      { key: "margin", label: "Margin ($)", getValue: (o) => o.margin_total || 0, format: (v) => `$${v.toFixed(2)}` },
+                      { key: "count", label: "Order Count", getValue: () => 1 },
+                    ]}
+                  />
+                )}
+
+                {viewMode === "graph" && (
+                  <GraphView
+                    title="Order Revenue by Customer"
+                    items={orders}
+                    metrics={[
+                      { key: "rev", label: "Order Total ($)", groupBy: (o) => o.partner_name, valueOf: (o) => o.amount_total, format: (v) => `$${v.toFixed(2)}` },
+                      { key: "team", label: "By Sales Team ($)", groupBy: (o) => o.sales_team_name || "Unassigned", valueOf: (o) => o.amount_total, format: (v) => `$${v.toFixed(2)}` },
+                    ]}
+                  />
+                )}
+
+                {viewMode === "list" && (
+                  <div className="divide-y divide-[var(--border)]">
+                    {orders.map((o) => (
+                      <div key={o.id} className="py-4 flex flex-wrap items-center justify-between gap-3">
+                        <button type="button" onClick={() => { setSelected(o); void refreshSelected(o.name); }} className="text-left min-w-0 space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-mono text-sm font-bold text-[var(--text-display)]">{o.name}</span>
+                            <StatusBadge value={o.state} />
+                            <StatusBadge value={o.delivery_status} />
+                            {o.signed_by && <StatusBadge value="sale" label={`SIGNED: ${o.signed_by}`} />}
+                          </div>
+                          <div className="text-xs font-mono text-[var(--text-secondary)]">
+                            {o.partner_name} · {o.sales_team_name || "Direct"} · Terms: {o.payment_terms || "immediate"} · Margin: ${(o.margin_total || 0).toFixed(2)}
+                          </div>
+                        </button>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-sm font-bold text-[var(--text-display)] tabular-nums">${o.amount_total.toFixed(2)}</span>
+                          {o.state === "draft" && (
+                            <button type="button" disabled={busy} onClick={() => void runAction(() => api.sendQuotation(o.name), `[SENT] Quotation ${o.name} sent`)} className="nd-btn-secondary h-9 min-h-[36px] px-3 text-[11px]">
+                              <Send className="w-3.5 h-3.5" /> Send Quote
+                            </button>
+                          )}
+                          {(o.state === "draft" || o.state === "sent") && (
+                            <button type="button" disabled={busy} onClick={() => void runAction(() => api.confirmOrder(o.name), `[CONFIRMED] ${o.name} confirmed`)} className="nd-btn-primary h-9 min-h-[36px] px-3 text-[11px]">
+                              <Check className="w-3.5 h-3.5" /> Confirm
+                            </button>
+                          )}
+                          {(o.state === "sale" || o.state === "done") && o.delivery_status !== "full" && (
+                            <button type="button" disabled={busy} onClick={() => void runAction(() => api.deliverOrder(o.name), `[DELIVERED] ${o.name}`)} className="nd-btn-secondary h-9 min-h-[36px] px-3 text-[11px]">
+                              <Truck className="w-3.5 h-3.5" /> Deliver
+                            </button>
+                          )}
                           <ActionMenu
                             label={`Actions for ${o.name}`}
                             items={[
-                              { label: "Inspect Order", onSelect: () => inspectOrder(o.name) },
-                              {
-                                label: "Send Quotation",
-                                onSelect: () => runOrderAction(o.name, "send-quotation"),
-                                disabled: o.state !== "draft",
-                              },
-                              {
-                                label: "Confirm & Reserve",
-                                onSelect: () => runOrderAction(o.name, "confirm"),
-                                disabled: o.state !== "draft" && o.state !== "sent",
-                              },
-                              {
-                                label: "Create Invoice",
-                                onSelect: () => runOrderAction(o.name, "invoice"),
-                                disabled: o.state !== "sale" && o.state !== "confirmed",
-                              },
-                              {
-                                label: "Deliver Stock",
-                                onSelect: () => runOrderAction(o.name, "deliver"),
-                                disabled:
-                                  o.state !== "sale" ||
-                                  o.delivery_status === "delivered" ||
-                                  o.delivery_status === "full",
-                              },
-                              {
-                                label: "Cancel Order",
-                                tone: "danger",
-                                onSelect: () => runOrderAction(o.name, "cancel"),
-                                disabled: o.state === "cancel",
-                              },
+                              { label: "Inspect, Activities & Chatter", onSelect: () => { setSelected(o); void refreshSelected(o.name); } },
+                              ...(o.state === "draft" || o.state === "sent"
+                                ? [{ label: "Digital Accept / Sign", onSelect: () => { setSignerName(o.partner_name); setAcceptTarget(o); } }]
+                                : []),
+                              ...(o.state === "sale" || o.state === "done"
+                                ? [{ label: "Create Invoice / Down Payment", onSelect: () => { setInvTarget(o); setInvType("regular"); } }]
+                                : []),
+                              { label: "Duplicate Quote", onSelect: () => void runAction(() => api.duplicateOrder(o.name), `[CLONED] Duplicated ${o.name}`) },
+                              ...(!o.locked && o.state !== "cancel"
+                                ? [{ label: "Cancel Order", tone: "danger" as const, onSelect: () => void runAction(() => api.cancelOrder(o.name), `[CANCELLED] ${o.name}`) }]
+                                : []),
                             ]}
                           />
-                        </td>
-                      </tr>
+                        </div>
+                      </div>
                     ))}
-                  </tbody>
-                </table>
-              </div>
-
-              <div ref={sentinelRef} className="py-4 text-center text-xs font-mono text-[var(--text-secondary)]">
-                {loadingMore ? "[LOADING MORE ORDERS...]" : hasMore ? "Scroll for more orders" : ""}
-              </div>
-            </SkeletonBox>
-          )}
-
-          {/* Invoices Tab */}
-          {tab === "invoices" && (
-            <div className="divide-y divide-[var(--border)]">
-              {invoices.length === 0 ? (
-                <div className="py-12 text-center text-xs font-mono text-[var(--text-secondary)]">
-                  [NO INVOICES ISSUED YET — USE CREATE INVOICE ON ANY CONFIRMED ORDER]
-                </div>
-              ) : (
-                invoices.map((inv) => (
-                  <div
-                    key={inv.id}
-                    className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                  >
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-2.5">
-                        <span className="font-mono font-bold text-sm text-[var(--text-display)]">
-                          {inv.name}
-                        </span>
-                        <StatusBadge value={inv.state} />
-                      </div>
-                      <div className="text-xs font-mono text-[var(--text-secondary)]">
-                        {inv.order_name} · {inv.partner_name} · Due {inv.due_date || "N/A"}
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-3">
-                      <span className="font-mono font-bold tabular-nums text-[var(--text-display)]">
-                        ${inv.amount_total.toFixed(2)}
-                      </span>
-                      {inv.state === "draft" && (
-                        <button
-                          type="button"
-                          disabled={busyAction}
-                          onClick={() => api.postInvoice(inv.id).then(loadAux)}
-                          className="nd-btn-secondary h-9 min-h-[36px] px-3 text-[11px]"
-                        >
-                          Post
-                        </button>
-                      )}
-                      {(inv.state === "draft" || inv.state === "posted") && (
-                        <button
-                          type="button"
-                          disabled={busyAction}
-                          onClick={() => api.payInvoice(inv.id, "card").then(loadAux)}
-                          className="nd-btn-primary h-9 min-h-[36px] px-3 text-[11px]"
-                        >
-                          Register Payment
-                        </button>
-                      )}
+                    <div ref={sentinelRef} className="py-4 text-center text-xs font-mono text-[var(--text-secondary)]">
+                      {loadingMore ? "[LOADING MORE ORDERS...]" : hasMore ? "Scroll for more" : ""}
                     </div>
                   </div>
-                ))
-              )}
+                )}
+              </SkeletonBox>
             </div>
           )}
 
-          {/* Quotation Templates Tab */}
           {tab === "templates" && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="divide-y divide-[var(--border)]">
               {templates.map((tpl) => (
-                <div key={tpl.id} className="nd-card p-5 space-y-3">
-                  <div className="flex items-start justify-between">
-                    <div>
-                      <div className="text-base font-medium text-[var(--text-display)]">
-                        {tpl.name}
-                      </div>
-                      <div className="text-xs font-mono text-[var(--text-secondary)]">
-                        Valid {tpl.validity_days} days · {tpl.lines.length} line(s)
-                      </div>
+                <div key={tpl.id} className="py-3.5 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="font-medium text-sm text-[var(--text-display)]">{tpl.name} (Valid {tpl.validity_days}d)</div>
+                    <div className="text-xs font-mono text-[var(--text-secondary)]">
+                      {tpl.lines.map((l) => `${l.sku}×${l.quantity}@$${l.price_unit}`).join(", ")}
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setTemplateId(String(tpl.id));
-                        setCreateOpen(true);
-                      }}
-                      className="nd-btn-secondary h-9 min-h-[36px] px-3 text-[11px]"
-                    >
-                      Use Template
-                    </button>
                   </div>
-                  <div className="space-y-1 text-xs font-mono text-[var(--text-secondary)]">
-                    {tpl.lines.map((l) => (
-                      <div key={l.id}>
-                        {l.sku} · {l.product_name} x{l.quantity}
-                      </div>
-                    ))}
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQTemplateId(String(tpl.id));
+                      setQLines(tpl.lines.map((l) => ({ sku: l.sku, quantity: l.quantity, discount: 0, uom_name: "Units" })));
+                      setCreateOpen(true);
+                    }}
+                    className="nd-btn-secondary h-9 px-3 text-xs"
+                  >
+                    Use Template
+                  </button>
                 </div>
               ))}
+            </div>
+          )}
+
+          {tab === "teams" && (
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {salesTeams.map((t) => (
+                  <div key={t.id} className="nd-card p-5 space-y-1.5">
+                    <div className="label-tech flex items-center gap-1.5"><ShieldCheck className="w-3.5 h-3.5 text-[var(--accent)]" /> Sales Team</div>
+                    <div className="text-base font-medium text-[var(--text-display)]">{t.name}</div>
+                    <div className="font-doto text-2xl text-[var(--text-display)]">${t.invoiced_target.toLocaleString()} Target</div>
+                  </div>
+                ))}
+              </div>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void runAction(() => api.createSalesTeam({ name: teamName, invoiced_target: Number(teamTarget) || 50000 }), `[TEAM] Added ${teamName}`).then(() => { setTeamName(""); void loadDeps(); });
+                }}
+                className="flex flex-wrap gap-2 pt-2"
+              >
+                <input required value={teamName} onChange={(e) => setTeamName(e.target.value)} placeholder="New sales team name..." className="h-10 px-3 rounded-[8px] border border-[var(--border-visible)] bg-transparent text-xs" />
+                <input type="number" value={teamTarget} onChange={(e) => setTeamTarget(e.target.value)} className="w-32 h-10 px-3 rounded-[8px] border border-[var(--border-visible)] bg-transparent text-xs font-mono" />
+                <button type="submit" disabled={busy} className="nd-btn-secondary h-10 px-4 text-xs">Add Team</button>
+              </form>
             </div>
           )}
         </div>
       </SkeletonProvider>
 
-      {/* Create Order Drawer */}
-      <SlideDrawer
-        open={createOpen}
-        onClose={() => setCreateOpen(false)}
-        title="New Quotation / Sales Order"
-        subtitle="Create Draft Quote or Instant Stock Reservation"
-      >
-        <form onSubmit={handleCreateOrder} className="space-y-4">
-          {templates.length > 0 && (
-            <div>
-              <label className="label-tech block mb-1.5">Quotation Template (Optional)</label>
-              <PopoverSelect
-                value={templateId}
-                onChange={setTemplateId}
-                options={[
-                  { value: "", label: "Custom Line Item" },
-                  ...templates.map((t) => ({ value: String(t.id), label: t.name })),
-                ]}
-              />
-            </div>
-          )}
-
-          <div>
-            <label className="label-tech block mb-1.5">Customer Account</label>
-            <PopoverSelect
-              value={partnerId}
-              onChange={setPartnerId}
-              placeholder="Select customer"
-              options={partners.map((p) => ({
-                value: String(p.id),
-                label: p.name,
-                hint: `${p.country_code} · ${p.email}`,
-              }))}
-            />
+      {/* CREATE QUOTATION DRAWER */}
+      <SlideDrawer open={createOpen} onClose={() => setCreateOpen(false)} title="New Sales Quotation" subtitle="Templates, pricelists, taxes, payment terms, and live margins">
+        <form onSubmit={submitQuotation} className="space-y-3.5">
+          <div className="grid grid-cols-2 gap-2.5">
+            <label className="block space-y-1"><span className="label-tech">Customer</span><PopoverSelect value={qPartnerId} onChange={setQPartnerId} options={[{ value: "", label: "Retail Guest" }, ...partners.map((p) => ({ value: String(p.id), label: p.name }))]} /></label>
+            <label className="block space-y-1"><span className="label-tech">Template</span><PopoverSelect value={qTemplateId} onChange={setQTemplateId} options={[{ value: "", label: "Blank Quote" }, ...templates.map((t) => ({ value: String(t.id), label: t.name }))]} /></label>
+          </div>
+          <div className="grid grid-cols-2 gap-2.5">
+            <label className="block space-y-1"><span className="label-tech">Pricelist</span><PopoverSelect value={qPricelistId} onChange={setQPricelistId} options={pricelists.map((pl) => ({ value: String(pl.id), label: pl.name }))} /></label>
+            <label className="block space-y-1"><span className="label-tech">Sales Team</span><PopoverSelect value={qTeamId} onChange={setQTeamId} options={[{ value: "", label: "Default Team" }, ...salesTeams.map((st) => ({ value: String(st.id), label: st.name }))]} /></label>
+          </div>
+          <div className="grid grid-cols-2 gap-2.5">
+            <label className="block space-y-1"><span className="label-tech">Payment Terms</span><PopoverSelect value={qPaymentTermId} onChange={setQPaymentTermId} options={[{ value: "", label: "Immediate" }, ...paymentTerms.map((pt) => ({ value: String(pt.id), label: pt.name }))]} /></label>
+            <label className="block space-y-1"><span className="label-tech">Fiscal Position</span><PopoverSelect value={qFiscalId} onChange={setQFiscalId} options={[{ value: "", label: "Standard" }, ...fiscalPositions.map((fp) => ({ value: String(fp.id), label: fp.name }))]} /></label>
+          </div>
+          <div className="grid grid-cols-3 gap-2">
+            <label className="block space-y-1"><span className="label-tech">Invoicing</span><PopoverSelect value={qPolicy} onChange={(v) => setQPolicy(v as "ordered" | "delivered")} options={[{ value: "ordered", label: "Ordered Qty" }, { value: "delivered", label: "Delivered Qty" }]} /></label>
+            <label className="block space-y-1"><span className="label-tech">Expiration</span><input type="date" value={qValidity} onChange={(e) => setQValidity(e.target.value)} className="w-full h-10 px-2 rounded-[8px] border border-[var(--border-visible)] bg-transparent text-xs font-mono" /></label>
+            <label className="block space-y-1"><span className="label-tech">UTM Source</span><input value={qUtmSource} onChange={(e) => setQUtmSource(e.target.value)} placeholder="web / email" className="w-full h-10 px-2 rounded-[8px] border border-[var(--border-visible)] bg-transparent text-xs" /></label>
           </div>
 
-          {!templateId && (
-            <>
-              <div>
-                <label className="label-tech block mb-1.5">Product SKU</label>
-                <PopoverSelect
-                  value={sku}
-                  onChange={setSku}
-                  placeholder="Select SKU"
-                  options={products.map((p) => ({
-                    value: p.sku,
-                    label: `${p.sku} · ${p.name}`,
-                    hint: `$${p.price.toFixed(2)} · ${Math.round(p.free_qty)} free`,
-                  }))}
-                />
+          <div className="space-y-2 pt-2 border-t border-[var(--border)]">
+            <div className="flex items-center justify-between">
+              <span className="label-tech">Order Lines</span>
+              <button type="button" onClick={() => setQLines([...qLines, { sku: products[0]?.sku || "SKU-1", quantity: 1, discount: 0, uom_name: "Units" }])} className="text-xs font-mono text-[var(--accent)]">+ Add Line</button>
+            </div>
+            {qLines.map((ln, idx) => (
+              <div key={idx} className="grid grid-cols-12 gap-1.5 items-center">
+                <div className="col-span-5"><PopoverSelect value={ln.sku} onChange={(v) => setQLines(qLines.map((r, i) => (i === idx ? { ...r, sku: v } : r)))} options={products.map((p) => ({ value: p.sku, label: `${p.sku} · $${p.price}` }))} /></div>
+                <input type="number" min={1} value={ln.quantity} onChange={(e) => setQLines(qLines.map((r, i) => (i === idx ? { ...r, quantity: Number(e.target.value) } : r)))} className="col-span-2 h-10 px-2 rounded-[8px] border border-[var(--border-visible)] bg-transparent text-xs font-mono" />
+                <input type="number" min={0} max={100} value={ln.discount} onChange={(e) => setQLines(qLines.map((r, i) => (i === idx ? { ...r, discount: Number(e.target.value) } : r)))} placeholder="Disc%" className="col-span-2 h-10 px-2 rounded-[8px] border border-[var(--border-visible)] bg-transparent text-xs font-mono" />
+                <div className="col-span-3"><PopoverSelect value={String(ln.tax_id || "")} onChange={(v) => setQLines(qLines.map((r, i) => (i === idx ? { ...r, tax_id: v ? Number(v) : undefined } : r)))} options={[{ value: "", label: "No Tax" }, ...taxes.map((t) => ({ value: String(t.id), label: `${t.amount}%` }))]} /></div>
               </div>
-              <div>
-                <label className="label-tech block mb-1.5">Order Quantity</label>
-                <input
-                  type="number"
-                  min={1}
-                  max={999}
-                  required
-                  value={qty}
-                  onChange={(e) => setQty(e.target.value)}
-                  className="h-11 w-full px-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm font-mono text-[var(--text-display)]"
-                />
-              </div>
-            </>
-          )}
+            ))}
+          </div>
 
-          <ToggleSwitch
-            checked={autoConfirm}
-            onChange={setAutoConfirm}
-            label="Confirm order & reserve stock immediately"
-            hint="Leave off to create a Draft Quotation first"
-          />
-
-          <button type="submit" disabled={busyAction || !partnerId} className="nd-btn-primary w-full h-11">
-            {busyAction ? "Submitting..." : autoConfirm ? "Create & Reserve Order" : "Save Draft Quotation"}
-          </button>
+          <label className="flex items-center gap-2 text-xs font-mono">
+            <input type="checkbox" checked={qAutoConfirm} onChange={(e) => setQAutoConfirm(e.target.checked)} />
+            Auto-Confirm Sales Order immediately (otherwise Draft Quote)
+          </label>
+          <button type="submit" disabled={busy} className="nd-btn-primary w-full h-11 justify-center">Create Quotation</button>
         </form>
       </SlideDrawer>
 
-      {/* Order Detail Drawer with Chatter Notes & Activities */}
-      <SlideDrawer
-        open={Boolean(selectedOrder)}
-        onClose={() => setSelectedOrder(null)}
-        title={selectedOrder?.name || ""}
-        subtitle={selectedOrder ? `${selectedOrder.partner_name} · ${selectedOrder.source.toUpperCase()}` : ""}
-        footer={
-          selectedOrder && (
-            <div className="flex flex-wrap items-center gap-2">
-              {selectedOrder.state === "draft" && (
-                <button
-                  type="button"
-                  disabled={busyAction}
-                  onClick={() => runOrderAction(selectedOrder.name, "send-quotation")}
-                  className="nd-btn-secondary h-10 px-3 text-xs"
-                >
-                  <Mail className="w-3.5 h-3.5" /> Send Quote
-                </button>
-              )}
-              {(selectedOrder.state === "draft" || selectedOrder.state === "sent") && (
-                <button
-                  type="button"
-                  disabled={busyAction}
-                  onClick={() => runOrderAction(selectedOrder.name, "confirm")}
-                  className="nd-btn-primary flex-1 h-10"
-                >
-                  Confirm & Reserve
-                </button>
-              )}
-              {selectedOrder.state === "sale" && (
-                <button
-                  type="button"
-                  disabled={busyAction}
-                  onClick={() => runOrderAction(selectedOrder.name, "invoice")}
-                  className="nd-btn-secondary h-10 px-3 text-xs"
-                >
-                  <FileText className="w-3.5 h-3.5" /> Invoice
-                </button>
-              )}
-              {selectedOrder.state === "sale" &&
-                selectedOrder.delivery_status !== "delivered" &&
-                selectedOrder.delivery_status !== "full" && (
-                  <button
-                    type="button"
-                    disabled={busyAction}
-                    onClick={() => runOrderAction(selectedOrder.name, "deliver")}
-                    className="nd-btn-primary flex-1 h-10 gap-1.5"
-                  >
-                    <Truck className="w-4 h-4" /> Deliver
-                  </button>
-                )}
-              {selectedOrder.state !== "cancel" && (
-                <button
-                  type="button"
-                  disabled={busyAction}
-                  onClick={() => runOrderAction(selectedOrder.name, "cancel")}
-                  className="nd-btn-destructive h-10 px-3 text-xs"
-                >
-                  Cancel
-                </button>
-              )}
-            </div>
-          )
-        }
-      >
-        {selectedOrder && (
-          <div className="space-y-5">
-            <div className="flex items-center justify-between py-3 border-b border-[var(--border)]">
-              <div className="flex items-center gap-2">
-                <StatusBadge value={selectedOrder.state} />
-                <StatusBadge value={selectedOrder.delivery_status} />
-              </div>
-              <div className="font-doto text-2xl font-bold tabular-nums text-[var(--text-display)]">
-                ${selectedOrder.amount_total.toFixed(2)}
-              </div>
-            </div>
+      {/* DIGITAL SIGN DRAWER */}
+      <SlideDrawer open={Boolean(acceptTarget)} onClose={() => setAcceptTarget(null)} title={`Accept & Sign · ${acceptTarget?.name || ""}`}>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!acceptTarget) return;
+            void runAction(() => api.acceptOrder(acceptTarget.name, signerName), `[SIGNED] ${acceptTarget.name} accepted by ${signerName}`, acceptTarget.name).then(() => setAcceptTarget(null));
+          }}
+          className="space-y-4"
+        >
+          <label className="block space-y-1.5"><span className="label-tech">Full Legal Signature Name *</span><input required value={signerName} onChange={(e) => setSignerName(e.target.value)} className="w-full h-11 px-3 rounded-[10px] border border-[var(--border-visible)] bg-transparent text-sm" /></label>
+          <button type="submit" disabled={busy} className="nd-btn-primary w-full h-11 justify-center"><PenTool className="w-4 h-4" /> Sign & Confirm Order</button>
+        </form>
+      </SlideDrawer>
 
-            <div className="space-y-2">
-              <div className="label-tech">Line Items</div>
-              <div className="divide-y divide-[var(--border)] border-y border-[var(--border)]">
-                {(selectedOrder.lines || []).map((line) => (
-                  <div key={line.id} className="py-2.5 flex items-center justify-between gap-3 text-sm">
-                    <div>
-                      <div className="font-medium text-[var(--text-display)]">{line.product_name}</div>
-                      <div className="text-[11px] font-mono text-[var(--text-secondary)]">
-                        {line.sku} · Qty {line.product_uom_qty} @ ${line.price_unit.toFixed(2)}
-                      </div>
-                    </div>
-                    <div className="font-mono font-bold tabular-nums text-[var(--text-display)]">
-                      ${line.price_subtotal.toFixed(2)}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
+      {/* INVOICE / DOWN PAYMENT DRAWER */}
+      <SlideDrawer open={Boolean(invTarget)} onClose={() => setInvTarget(null)} title={`Create Invoice · ${invTarget?.name || ""}`}>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!invTarget) return;
+            void runAction(
+              () => api.createInvoiceFromOrder(invTarget.name, { invoice_type: invType, down_payment_value: invType === "regular" ? undefined : Number(invValue) || 30 }),
+              `[INVOICED] Created ${invType} invoice for ${invTarget.name}`,
+              invTarget.name
+            ).then(() => setInvTarget(null));
+          }}
+          className="space-y-4"
+        >
+          <label className="block space-y-1.5">
+            <span className="label-tech">Invoice Type</span>
+            <PopoverSelect
+              value={invType}
+              onChange={(v) => setInvType(v as typeof invType)}
+              options={[
+                { value: "regular", label: "Regular Invoice (100%)" },
+                { value: "down_payment_percent", label: "Down Payment (%)" },
+                { value: "down_payment_fixed", label: "Down Payment (Fixed $)" },
+              ]}
+            />
+          </label>
+          {invType !== "regular" && (
+            <label className="block space-y-1.5">
+              <span className="label-tech">{invType === "down_payment_percent" ? "Percentage (%)" : "Amount ($)"}</span>
+              <input type="number" step="0.01" required value={invValue} onChange={(e) => setInvValue(e.target.value)} className="w-full h-11 px-3 rounded-[10px] border border-[var(--border-visible)] bg-transparent text-sm font-mono" />
+            </label>
+          )}
+          <button type="submit" disabled={busy} className="nd-btn-primary w-full h-11 justify-center"><FileText className="w-4 h-4" /> Create Draft Invoice</button>
+        </form>
+      </SlideDrawer>
 
-            {/* Scheduled Activities */}
-            <div className="space-y-2">
-              <div className="label-tech">Follow-Up Activities ({activities.length})</div>
-              <form onSubmit={submitActivity} className="flex gap-2">
-                <input
-                  value={actSummary}
-                  onChange={(e) => setActSummary(e.target.value)}
-                  placeholder="Schedule follow-up task..."
-                  className="h-10 flex-1 px-3 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-xs text-[var(--text-display)]"
-                />
-                <button type="submit" disabled={busyAction} className="nd-btn-secondary h-10 min-h-[40px] px-3 text-[11px]">
-                  Add
-                </button>
-              </form>
-              <div className="space-y-1.5">
-                {activities.map((a) => (
-                  <div key={a.id} className="p-2.5 rounded-[8px] border border-[var(--border)] flex items-center justify-between gap-2 text-xs">
-                    <div>
-                      <div className="text-[var(--text-display)]">{a.summary}</div>
-                      <div className="font-mono text-[10px] text-[var(--text-secondary)]">
-                        {a.activity_type.toUpperCase()} · Due {a.due_date || "N/A"}
-                      </div>
-                    </div>
-                    {a.state === "open" ? (
-                      <button
-                        type="button"
-                        onClick={() => api.completeActivity(a.id).then(() => inspectOrder(selectedOrder.name))}
-                        className="h-7 px-2 rounded-full border border-[var(--border-visible)] text-[10px] font-mono inline-flex items-center gap-1"
-                      >
-                        <Check className="w-3 h-3" /> Done
-                      </button>
-                    ) : (
-                      <StatusBadge value="done" />
-                    )}
-                  </div>
-                ))}
-              </div>
+      {/* ORDER DETAIL + CHATTER DRAWER */}
+      <SlideDrawer open={Boolean(selected)} onClose={() => setSelected(null)} title={selected?.name || ""} subtitle={selected?.partner_name}>
+        {selected && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap gap-2">
+              <StatusBadge value={selected.state} />
+              <StatusBadge value={selected.delivery_status} />
+              {selected.invoice_status && <StatusBadge value={selected.invoice_status === "invoiced" ? "paid" : "waiting"} label={`INV:${selected.invoice_status.toUpperCase()}`} />}
             </div>
-
-            {/* Chatter Notes */}
-            <div className="space-y-2">
-              <div className="label-tech">Internal Chatter & Dispatch Log</div>
-              <form onSubmit={submitNote} className="flex gap-2">
-                <input
-                  value={noteInput}
-                  onChange={(e) => setNoteInput(e.target.value)}
-                  placeholder="Log internal note on order..."
-                  className="h-10 flex-1 px-3 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-xs text-[var(--text-display)]"
-                />
-                <button type="submit" disabled={busyAction} className="nd-btn-secondary h-10 min-h-[40px] px-3 text-[11px]">
-                  Log
-                </button>
-              </form>
-              <div className="space-y-2">
-                {(selectedOrder.messages || []).map((m) => (
-                  <div
-                    key={m.id}
-                    className="p-3 rounded-[10px] border border-[var(--border)] text-xs space-y-1"
-                  >
-                    <div className="flex items-center justify-between font-mono text-[10px] text-[var(--text-secondary)]">
-                      <span>{m.channel.toUpperCase()} · {m.subject}</span>
-                      <span>{m.created_at}</span>
-                    </div>
-                    <div className="text-[var(--text-primary)]">
-                      {m.body.replace(/<\/?(?:b|code|i|strong|em)>/gi, "")}
-                    </div>
-                  </div>
-                ))}
-              </div>
+            <div className="divide-y divide-[var(--border)] border-y border-[var(--border)]">
+              {selected.lines.map((l) => (
+                <div key={l.id} className="py-2 flex items-center justify-between text-xs font-mono">
+                  <span>{l.sku} · {l.product_name} ({l.product_uom_qty} {l.uom_name || "Units"})</span>
+                  <span>${l.price_total.toFixed(2)}</span>
+                </div>
+              ))}
             </div>
+            <div className="flex flex-wrap gap-2">
+              {(selected.state === "draft" || selected.state === "sent") && (
+                <button type="button" onClick={() => { setSignerName(selected.partner_name); setAcceptTarget(selected); }} className="nd-btn-primary h-9 px-3 text-xs"><PenTool className="w-3.5 h-3.5" /> Sign & Accept</button>
+              )}
+              {(selected.state === "sale" || selected.state === "done") && (
+                <button type="button" onClick={() => setInvTarget(selected)} className="nd-btn-primary h-9 px-3 text-xs"><FileText className="w-3.5 h-3.5" /> Invoice</button>
+              )}
+              <button type="button" onClick={() => void runAction(() => api.duplicateOrder(selected.name), `[CLONED] ${selected.name}`)} className="nd-btn-secondary h-9 px-3 text-xs"><Copy className="w-3.5 h-3.5" /> Duplicate</button>
+              {!selected.locked ? (
+                <button type="button" onClick={() => void runAction(() => api.confirmOrder(selected.name), `[CONFIRMED] ${selected.name}`, selected.name)} className="nd-btn-secondary h-9 px-3 text-xs"><Lock className="w-3.5 h-3.5" /> Confirm</button>
+              ) : (
+                <span className="text-xs font-mono text-[var(--text-secondary)] flex items-center gap-1"><Unlock className="w-3.5 h-3.5" /> Locked</span>
+              )}
+              {selected.state !== "cancel" && (
+                <button type="button" onClick={() => void runAction(() => api.cancelOrder(selected.name), `[CANCELLED] ${selected.name}`, selected.name)} className="nd-btn-destructive h-9 px-3 text-xs"><XCircle className="w-3.5 h-3.5" /> Cancel</button>
+              )}
+            </div>
+            <ChatterPanel resModel="sale.order" resId={selected.name} messages={selected.messages} onOrderNoteAdded={() => void refreshSelected(selected.name)} />
           </div>
         )}
       </SlideDrawer>
-
-      {/* New Template Drawer */}
-      <SlideDrawer
-        open={tplOpen}
-        onClose={() => setTplOpen(false)}
-        title="New Quotation Template"
-        subtitle="Reusable Order Preset"
-      >
-        <form onSubmit={handleCreateTemplate} className="space-y-4">
-          <div>
-            <label className="label-tech block mb-1.5">Template Name</label>
-            <input
-              required
-              value={tplName}
-              onChange={(e) => setTplName(e.target.value)}
-              placeholder="Wholesale Trial Kit"
-              className="h-11 w-full px-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm text-[var(--text-display)]"
-            />
-          </div>
-          <div>
-            <label className="label-tech block mb-1.5">Product SKU</label>
-            <PopoverSelect
-              value={tplSku}
-              onChange={setTplSku}
-              options={products.map((p) => ({ value: p.sku, label: `${p.sku} · ${p.name}` }))}
-            />
-          </div>
-          <div>
-            <label className="label-tech block mb-1.5">Default Qty</label>
-            <input
-              type="number"
-              min={1}
-              value={tplQty}
-              onChange={(e) => setTplQty(e.target.value)}
-              className="h-11 w-full px-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm font-mono text-[var(--text-display)]"
-            />
-          </div>
-          <button type="submit" disabled={busyAction} className="nd-btn-primary w-full h-11">
-            Save Quotation Template
-          </button>
-        </form>
-      </SlideDrawer>
     </AppShell>
-  );
-}
-
-export default function OrdersPage() {
-  return (
-    <Suspense fallback={<div className="min-h-screen bg-[var(--black)]" />}>
-      <OrdersPageInner />
-    </Suspense>
   );
 }
