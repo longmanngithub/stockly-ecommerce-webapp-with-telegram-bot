@@ -6,6 +6,7 @@ use App\Enums\UserRole;
 use App\Models\AuthToken;
 use App\Models\MailMessage;
 use App\Models\Partner;
+use App\Models\PlatformSetting;
 use App\Models\TelegramLoginCode;
 use App\Models\User;
 use App\Services\AuditLogger;
@@ -66,6 +67,11 @@ final class AuthController extends Controller
             AuditLogger::record('auth.login_failed', 'user', null, ['email' => strtolower($data['email'])], null, $request);
             return response()->json(['error' => 'invalid_credentials', 'message' => 'Invalid email or password.'], 401);
         }
+        if ($user->is_active === false) {
+            return response()->json(['error' => 'account_disabled', 'message' => 'This account is suspended.'], 403);
+        }
+        $user->last_login_at = now();
+        $user->save();
 
         $issued = $this->issueToken($user, 'web-login');
         AuditLogger::record('auth.login', 'user', (string) $user->id, ['role' => $user->role->value], $user, $request);
@@ -383,12 +389,24 @@ final class AuthController extends Controller
 
     private function serializeUser(User $user): array
     {
+        $settings = null;
+        try {
+            $settings = PlatformSetting::first();
+        } catch (\Throwable) {
+            $settings = null;
+        }
+
         return [
             'id' => $user->id,
             'name' => $user->name,
             'email' => $user->email,
             'role' => $user->role->value,
+            'custom_role_id' => $user->custom_role_id,
+            'permissions' => $user->effectivePermissions(),
             'partner_id' => $user->partner_id,
+            'avatar_url' => $user->avatar_url,
+            'is_active' => $user->is_active ?? true,
+            'onboarding_completed' => (bool) ($settings?->onboarding_completed_at),
             'partner' => $user->partner,
         ];
     }

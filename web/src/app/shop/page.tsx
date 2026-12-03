@@ -17,8 +17,10 @@ import {
 } from "lucide-react";
 import { PopoverSelect } from "@/components/ui/PopoverSelect";
 import { ProductThumb } from "@/components/ui/ProductThumb";
+import { SkeletonBox, SkeletonProvider } from "@/components/ui/Skeleton";
 import { SlideDrawer } from "@/components/ui/SlideDrawer";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { useInfiniteScroll } from "@/hooks/useInfiniteScroll";
 import {
   api,
   parseApiError,
@@ -38,6 +40,30 @@ interface BagItem {
   quantity: number;
 }
 
+const TEMPLATE_SHOP_PRODUCTS: Product[] = Array.from({ length: 6 }).map((_, idx) => ({
+  id: -(idx + 1),
+  sku: `SKU-${idx + 1}`,
+  name: "Loading seasonal catalog piece",
+  type: "consu",
+  is_storable: true,
+  category_id: 2,
+  category_name: "T-shirts",
+  price: 120,
+  list_price: 120,
+  old_price: 140,
+  standard_price: 60,
+  sale_discount_pct: 10,
+  stock: 50,
+  qty_available: 50,
+  reserved_qty: 0,
+  free_qty: 50,
+  incoming_qty: 0,
+  outgoing_qty: 0,
+  virtual_available: 50,
+  min_qty: 10,
+  is_low_stock: false,
+}));
+
 export default function ShopPage() {
   const router = useRouter();
   const [user, setUser] = useState<AuthUser | null>(null);
@@ -46,7 +72,10 @@ export default function ShopPage() {
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [orders, setOrders] = useState<SaleOrder[]>([]);
+  const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
 
   const [search, setSearch] = useState("");
   const [categoryId, setCategoryId] = useState("");
@@ -80,26 +109,45 @@ export default function ShopPage() {
     }
   }
 
-  const loadShop = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [prodRes, catRes] = await Promise.all([
-        api.listProducts({
-          per_page: 50,
+  const fetchShopPage = useCallback(
+    async (pageNum: number, append: boolean) => {
+      if (append) setLoadingMore(true);
+      else setLoading(true);
+      try {
+        const res = await api.listProducts({
+          page: pageNum,
+          per_page: 12,
           category_id: categoryId || undefined,
           search: search.trim() || undefined,
           sort: sortBy,
-        }),
-        api.listCategories(),
-      ]);
-      setProducts(prodRes.data);
-      setCategories(catRes.data);
-    } catch (err) {
-      setError(parseApiError(err, "Unable to load catalog"));
-    } finally {
-      setLoading(false);
-    }
-  }, [categoryId, search, sortBy]);
+        });
+        setProducts((prev) => (append ? [...prev, ...res.data] : res.data));
+        setHasMore(Boolean(res.meta?.has_more));
+        setPage(pageNum);
+      } catch (err) {
+        setError(parseApiError(err, "Unable to load catalog"));
+      } finally {
+        setLoading(false);
+        setLoadingMore(false);
+      }
+    },
+    [categoryId, search, sortBy]
+  );
+
+  useEffect(() => {
+    fetchShopPage(1, false);
+  }, [fetchShopPage]);
+
+  useEffect(() => {
+    api
+      .listCategories()
+      .then((catRes) =>
+        setCategories(
+          (catRes.data || []).filter((c) => c.name.trim().toLowerCase() !== "all")
+        )
+      )
+      .catch(() => {});
+  }, []);
 
   const loadAccountAndOrders = useCallback(async () => {
     try {
@@ -116,12 +164,14 @@ export default function ShopPage() {
   }, []);
 
   useEffect(() => {
-    loadShop();
-  }, [loadShop]);
-
-  useEffect(() => {
     loadAccountAndOrders();
   }, [loadAccountAndOrders]);
+
+  const sentinelRef = useInfiniteScroll({
+    hasMore,
+    loading: loading || loadingMore,
+    onLoadMore: () => fetchShopPage(page + 1, true),
+  });
 
   function addToBag(p: Product) {
     setNotice("");
@@ -181,8 +231,8 @@ export default function ShopPage() {
       });
       setBag([]);
       setBagOpen(false);
-      setNotice(`Order ${created.name} placed and stock reserved.`);
-      await Promise.all([loadShop(), loadAccountAndOrders()]);
+      setNotice(`[CONFIRMED] Order ${created.name} placed and stock reserved.`);
+      await Promise.all([fetchShopPage(1, false), loadAccountAndOrders()]);
     } catch (err) {
       setError(parseApiError(err, "Checkout failed"));
     } finally {
@@ -197,9 +247,9 @@ export default function ShopPage() {
     setNotice("");
     try {
       await api.cancelOrder(cancelTarget.name);
-      setNotice(`Order ${cancelTarget.name} cancelled and stock released.`);
+      setNotice(`[CANCELLED] Order ${cancelTarget.name} cancelled and stock released.`);
       setCancelTarget(null);
-      await Promise.all([loadShop(), loadAccountAndOrders()]);
+      await Promise.all([fetchShopPage(1, false), loadAccountAndOrders()]);
     } catch (err) {
       setError(parseApiError(err, "Unable to cancel order"));
     } finally {
@@ -215,25 +265,23 @@ export default function ShopPage() {
 
   const totalBagCount = bag.reduce((s, i) => s + i.quantity, 0);
   const bagSubtotal = bag.reduce((s, i) => s + i.price * i.quantity, 0);
-  const isStaff =
-    user?.role === "admin" ||
-    user?.role === "salesman" ||
-    user?.role === "inventory_user";
+  const isStaff = Boolean(user && user.role !== "customer");
+  const visibleProducts = loading && products.length === 0 ? TEMPLATE_SHOP_PRODUCTS : products;
 
   return (
     <div className="min-h-screen bg-[var(--black)] text-[var(--text-primary)]">
-      {/* Dedicated Storefront Header */}
-      <header className="sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--surface)]/95 backdrop-blur">
+      {/* Storefront Header */}
+      <header className="sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--black)]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
           <Link href="/shop" className="flex items-center gap-2.5 min-w-0">
-            <span className="w-9 h-9 rounded-full bg-[var(--accent)] text-white flex items-center justify-center font-mono-tech font-bold text-sm shrink-0">
+            <span className="w-9 h-9 rounded-full bg-[var(--accent)] text-white flex items-center justify-center font-doto font-bold text-lg shrink-0">
               R
             </span>
             <div>
-              <div className="text-base font-medium text-[var(--text-display)] tracking-[-0.02em]">
-                Stockly Store
-              </div>
-              <div className="hidden sm:block text-[10px] font-mono uppercase tracking-[0.08em] text-[var(--text-secondary)]">
+              <h1 className="font-doto text-lg text-[var(--text-display)] tracking-[0.04em] leading-none">
+                STOCKLY STORE
+              </h1>
+              <div className="hidden sm:block text-[10px] font-mono uppercase tracking-[0.08em] text-[var(--text-secondary)] mt-0.5">
                 Direct Customer Ordering
               </div>
             </div>
@@ -244,7 +292,7 @@ export default function ShopPage() {
               type="button"
               onClick={toggleTheme}
               aria-label="Toggle theme"
-              className="h-10 w-10 rounded-full border border-[var(--border-visible)] bg-[var(--surface-raised)] flex items-center justify-center text-[var(--text-primary)]"
+              className="h-10 w-10 rounded-full border border-[var(--border-visible)] flex items-center justify-center text-[var(--text-primary)]"
             >
               {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </button>
@@ -252,7 +300,7 @@ export default function ShopPage() {
             <button
               type="button"
               onClick={() => setBagOpen(true)}
-              className="h-10 px-3.5 rounded-full border border-[var(--border-visible)] bg-[var(--surface-raised)] text-xs font-mono text-[var(--text-display)] inline-flex items-center gap-2"
+              className="h-10 px-3.5 rounded-full border border-[var(--border-visible)] text-xs font-mono text-[var(--text-display)] inline-flex items-center gap-2"
             >
               <ShoppingBag className="w-4 h-4 text-[var(--accent)]" />
               <span>Bag</span>
@@ -264,7 +312,7 @@ export default function ShopPage() {
             {isStaff && (
               <Link
                 href="/"
-                className="hidden sm:inline-flex h-10 px-3.5 rounded-full border border-[var(--border-visible)] bg-[var(--surface-raised)] text-xs font-mono text-[var(--text-primary)] items-center gap-1.5"
+                className="hidden sm:inline-flex h-10 px-3.5 rounded-full border border-[var(--border-visible)] text-xs font-mono text-[var(--text-primary)] items-center gap-1.5"
               >
                 <LayoutDashboard className="w-3.5 h-3.5" />
                 <span>Console</span>
@@ -273,10 +321,13 @@ export default function ShopPage() {
 
             {user ? (
               <div className="flex items-center gap-1.5">
-                <span className="hidden md:inline-flex h-10 px-3 rounded-full border border-[var(--border)] text-xs font-mono items-center gap-1.5 text-[var(--text-display)]">
+                <Link
+                  href="/settings"
+                  className="hidden md:inline-flex h-10 px-3 rounded-full border border-[var(--border)] text-xs font-mono items-center gap-1.5 text-[var(--text-display)]"
+                >
                   <User className="w-3.5 h-3.5" />
                   {user.name}
-                </span>
+                </Link>
                 <button
                   type="button"
                   onClick={handleLogout}
@@ -295,27 +346,27 @@ export default function ShopPage() {
         </div>
       </header>
 
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-8">
         {notice && (
-          <div className="nd-card p-3.5 border-[var(--success)] text-xs font-mono text-[var(--success)]">
+          <div className="py-2.5 border-b border-[var(--success)]/40 text-xs font-mono text-[var(--success)]">
             {notice}
           </div>
         )}
         {error && (
-          <div className="nd-card p-3.5 border-[var(--accent)] text-xs font-mono text-[var(--accent)]">
-            {error}
+          <div className="py-2.5 border-b border-[var(--accent)]/40 text-xs font-mono text-[var(--accent)]">
+            [ERROR: {error}]
           </div>
         )}
 
-        {/* Filter Bar */}
-        <div className="nd-card p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        {/* Flat Search & Sort Controls directly on canvas */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[var(--border)]">
           <div className="relative flex-1">
             <Search className="w-4 h-4 text-[var(--text-secondary)] absolute left-3.5 top-3.5" />
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search products or SKUs..."
-              className="h-11 w-full pl-10 pr-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm text-[var(--text-display)]"
+              className="h-11 w-full pl-10 pr-3.5 rounded-full border border-[var(--border-visible)] bg-transparent text-sm text-[var(--text-display)]"
             />
           </div>
 
@@ -344,19 +395,9 @@ export default function ShopPage() {
           </div>
         </div>
 
-        {/* Product Grid */}
-        {loading && products.length === 0 ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {[1, 2, 3].map((n) => (
-              <div
-                key={n}
-                className="nd-card p-5 h-48 animate-pulse bg-[var(--surface-raised)]"
-              />
-            ))}
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {products.map((p) => {
+        <SkeletonProvider loading={loading && products.length === 0}>
+          <SkeletonBox className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {visibleProducts.map((p) => {
               const outOfStock = Math.round(p.free_qty) <= 0;
               return (
                 <div key={p.sku} className="nd-card p-5 flex flex-col justify-between gap-4">
@@ -368,7 +409,7 @@ export default function ShopPage() {
                       size="lg"
                     />
                     <div className="min-w-0 flex-1 space-y-1">
-                      <div className="text-[11px] font-mono uppercase tracking-[0.06em] text-[var(--text-secondary)]">
+                      <div className="label-tech">
                         {p.sku} · {p.category_name}
                       </div>
                       <h2 className="text-base font-medium text-[var(--text-display)] leading-snug">
@@ -377,11 +418,10 @@ export default function ShopPage() {
                     </div>
                   </div>
 
-                  {/* Clean 2-Row Price & Stock Footer (Zero Collision) */}
                   <div className="pt-3 border-t border-[var(--border)] space-y-3">
                     <div className="flex items-baseline justify-between gap-2">
                       <div className="flex items-baseline gap-2">
-                        <span className="text-xl font-bold font-mono tabular-nums text-[var(--text-display)]">
+                        <span className="font-doto text-2xl font-bold tabular-nums text-[var(--text-display)]">
                           ${p.price.toFixed(2)}
                         </span>
                         {p.old_price > p.price && (
@@ -392,9 +432,7 @@ export default function ShopPage() {
                       </div>
                       <span
                         className={`text-[11px] font-mono uppercase tracking-[0.06em] whitespace-nowrap ${
-                          outOfStock
-                            ? "text-[var(--accent)]"
-                            : "text-[var(--text-secondary)]"
+                          outOfStock ? "text-[var(--accent)]" : "text-[var(--text-secondary)]"
                         }`}
                       >
                         {outOfStock ? "Out of stock" : `${Math.round(p.free_qty)} in stock`}
@@ -414,14 +452,18 @@ export default function ShopPage() {
                 </div>
               );
             })}
-          </div>
-        )}
+          </SkeletonBox>
+        </SkeletonProvider>
+
+        <div ref={sentinelRef} className="py-2 text-center text-xs font-mono text-[var(--text-secondary)]">
+          {loadingMore ? "[LOADING MORE PRODUCTS...]" : hasMore ? "Scroll for more pieces" : ""}
+        </div>
 
         {/* Strictly Customer-Scoped My Orders Section */}
-        <section className="nd-card p-5 space-y-4">
+        <section className="nd-section space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="text-lg font-medium text-[var(--text-display)]">My Orders</h2>
+              <h2 className="font-doto text-2xl text-[var(--text-display)]">My Orders</h2>
               <p className="text-xs font-mono text-[var(--text-secondary)]">
                 Real-time fulfillment status and self-service cancellation
               </p>
@@ -431,10 +473,10 @@ export default function ShopPage() {
 
           {!authLoaded ? (
             <div className="py-6 text-xs font-mono text-[var(--text-secondary)]">
-              Checking account session...
+              [CHECKING SESSION...]
             </div>
           ) : !user ? (
-            <div className="p-5 rounded-[12px] border border-[var(--border-visible)] bg-[var(--surface-raised)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="p-5 rounded-[12px] border border-[var(--border-visible)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="space-y-1">
                 <div className="text-sm font-medium text-[var(--text-display)]">
                   Sign in with Email or Telegram to view your orders
@@ -443,23 +485,20 @@ export default function ShopPage() {
                   Orders are strictly scoped to your authenticated customer account.
                 </div>
               </div>
-              <Link
-                href="/login?next=/shop"
-                className="nd-btn-primary h-11 px-5 shrink-0 justify-center"
-              >
+              <Link href="/login?next=/shop" className="nd-btn-primary h-11 px-5 shrink-0 justify-center">
                 Sign In / Telegram
               </Link>
             </div>
           ) : orders.length === 0 ? (
             <div className="py-8 text-center text-xs font-mono text-[var(--text-secondary)]">
-              You have not placed any orders yet. Add items to your bag above to start.
+              [NO ORDERS YET]
             </div>
           ) : (
-            <div className="space-y-2.5">
+            <div className="divide-y divide-[var(--border)] border-t border-[var(--border)]">
               {orders.map((o) => (
                 <div
                   key={o.name}
-                  className="p-4 rounded-[12px] border border-[var(--border)] bg-[var(--surface-raised)] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                 >
                   <div className="space-y-1">
                     <div className="flex items-center gap-2">
@@ -485,7 +524,7 @@ export default function ShopPage() {
                         <button
                           type="button"
                           onClick={() => setCancelTarget(o)}
-                          className="nd-btn-destructive h-9 px-3 text-xs"
+                          className="nd-btn-destructive h-9 min-h-[36px] px-3 text-xs"
                         >
                           Cancel
                         </button>
@@ -498,7 +537,6 @@ export default function ShopPage() {
         </section>
       </main>
 
-      {/* Shopping Bag Drawer */}
       <SlideDrawer
         open={bagOpen}
         onClose={() => setBagOpen(false)}
@@ -508,7 +546,7 @@ export default function ShopPage() {
           <div className="space-y-3">
             <div className="flex items-center justify-between text-sm font-mono">
               <span className="text-[var(--text-secondary)]">Estimated Total</span>
-              <span className="text-lg font-bold tabular-nums text-[var(--text-display)]">
+              <span className="font-doto text-2xl font-bold tabular-nums text-[var(--text-display)]">
                 ${bagSubtotal.toFixed(2)}
               </span>
             </div>
@@ -529,15 +567,12 @@ export default function ShopPage() {
       >
         {bag.length === 0 ? (
           <div className="py-12 text-center text-xs font-mono text-[var(--text-secondary)]">
-            Your shopping bag is currently empty.
+            [BAG IS EMPTY]
           </div>
         ) : (
-          <div className="space-y-3">
+          <div className="divide-y divide-[var(--border)]">
             {bag.map((item) => (
-              <div
-                key={item.sku}
-                className="p-3.5 rounded-[12px] border border-[var(--border)] bg-[var(--surface-raised)] flex items-center justify-between gap-3"
-              >
+              <div key={item.sku} className="py-3.5 flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
                   <ProductThumb
                     sku={item.sku}
@@ -590,7 +625,6 @@ export default function ShopPage() {
         )}
       </SlideDrawer>
 
-      {/* Confirm Cancel Order Drawer */}
       <SlideDrawer
         open={Boolean(cancelTarget)}
         onClose={() => setCancelTarget(null)}
@@ -616,9 +650,9 @@ export default function ShopPage() {
           </div>
         }
       >
-        <div className="p-4 rounded-[12px] border border-[var(--border)] bg-[var(--surface-raised)] text-sm text-[var(--text-secondary)] leading-relaxed">
+        <div className="text-sm text-[var(--text-secondary)] leading-relaxed">
           Cancelling order <span className="font-mono text-[var(--text-display)]">{cancelTarget?.name}</span>{" "}
-          will immediately void the reservation and release all stock back to warehouse availability.
+          will void the reservation and release stock back to warehouse availability.
         </div>
       </SlideDrawer>
     </div>

@@ -4,6 +4,7 @@ use App\Exceptions\InventoryServiceException;
 use App\Exceptions\OrderLockedException;
 use App\Exceptions\OutOfStockException;
 use App\Http\Middleware\RequestIdMiddleware;
+use App\Http\Middleware\RequirePermission;
 use App\Http\Middleware\RequireRoles;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -23,6 +24,7 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
         $middleware->alias([
             'role' => RequireRoles::class,
+            'permission' => RequirePermission::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

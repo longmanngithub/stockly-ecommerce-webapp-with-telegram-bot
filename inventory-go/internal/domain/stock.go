@@ -113,32 +113,40 @@ type ReservationLine struct {
 }
 
 type CreateProductInput struct {
-	SKU           string      `json:"sku"`
-	Barcode       string      `json:"barcode"`
-	Name          string      `json:"name"`
-	Description   string      `json:"description"`
-	Type          ProductType `json:"type"`
-	IsStorable    *bool       `json:"is_storable"`
-	CategoryID    int64       `json:"category_id"`
-	ListPrice     float64     `json:"list_price"`
-	OldPrice      float64     `json:"old_price"`
-	StandardPrice float64     `json:"standard_price"`
-	InitialStock  float64     `json:"initial_stock"`
-	MinQty        float64     `json:"min_qty"`
-	MaxQty        float64     `json:"max_qty"`
-	ImageURL      string      `json:"image_url"`
+	SKU           string            `json:"sku"`
+	Barcode       string            `json:"barcode"`
+	Name          string            `json:"name"`
+	Description   string            `json:"description"`
+	Type          ProductType       `json:"type"`
+	IsStorable    *bool             `json:"is_storable"`
+	CategoryID    int64             `json:"category_id"`
+	ListPrice     float64           `json:"list_price"`
+	OldPrice      float64           `json:"old_price"`
+	StandardPrice float64           `json:"standard_price"`
+	InitialStock  float64           `json:"initial_stock"`
+	MinQty        float64           `json:"min_qty"`
+	MaxQty        float64           `json:"max_qty"`
+	ImageURL      string            `json:"image_url"`
+	Tags          []string          `json:"tags"`
+	Attributes    map[string]string `json:"attributes"`
+	Weight        float64           `json:"weight"`
+	Tracking      string            `json:"tracking"`
 }
 
 type UpdateProductInput struct {
-	Name          *string  `json:"name"`
-	Description   *string  `json:"description"`
-	CategoryID    *int64   `json:"category_id"`
-	ListPrice     *float64 `json:"list_price"`
-	OldPrice      *float64 `json:"old_price"`
-	StandardPrice *float64 `json:"standard_price"`
-	Active        *bool    `json:"active"`
-	SaleOK        *bool    `json:"sale_ok"`
-	ImageURL      *string  `json:"image_url"`
+	Name          *string            `json:"name"`
+	Description   *string            `json:"description"`
+	CategoryID    *int64             `json:"category_id"`
+	ListPrice     *float64           `json:"list_price"`
+	OldPrice      *float64           `json:"old_price"`
+	StandardPrice *float64           `json:"standard_price"`
+	Active        *bool              `json:"active"`
+	SaleOK        *bool              `json:"sale_ok"`
+	ImageURL      *string            `json:"image_url"`
+	Tags          *[]string          `json:"tags"`
+	Attributes    *map[string]string `json:"attributes"`
+	Weight        *float64           `json:"weight"`
+	Tracking      *string            `json:"tracking"`
 }
 
 type ProductQuery struct {
@@ -151,10 +159,11 @@ type ProductQuery struct {
 }
 
 type PaginationMeta struct {
-	Page       int `json:"page"`
-	PerPage    int `json:"per_page"`
-	Total      int `json:"total"`
-	TotalPages int `json:"total_pages"`
+	Page       int  `json:"page"`
+	PerPage    int  `json:"per_page"`
+	Total      int  `json:"total"`
+	TotalPages int  `json:"total_pages"`
+	HasMore    bool `json:"has_more"`
 }
 
 type AdjustmentInput struct {

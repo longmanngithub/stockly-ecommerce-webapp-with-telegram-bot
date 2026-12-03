@@ -20,12 +20,14 @@ export function ProductThumb({
       ? "w-14 h-14 rounded-[12px]"
       : "w-11 h-11 rounded-[10px]";
 
-  if (imageUrl && /^https?:\/\//i.test(imageUrl)) {
+  if (imageUrl && (/^https?:\/\//i.test(imageUrl) || imageUrl.startsWith("/api/uploads/"))) {
     return (
       // eslint-disable-next-line @next/next/no-img-element
       <img
         src={imageUrl}
         alt={sku}
+        loading="lazy"
+        decoding="async"
         className={`${dim} object-cover border border-[var(--border)] bg-[var(--surface-raised)] shrink-0`}
       />
     );

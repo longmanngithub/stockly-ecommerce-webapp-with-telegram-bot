@@ -8,6 +8,7 @@ import {
   Bot,
   Box,
   ChevronRight,
+  Compass,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -18,11 +19,14 @@ import {
   PanelLeftOpen,
   RefreshCw,
   Search,
+  Settings,
   ShieldCheck,
   ShoppingBag,
   Store,
   Sun,
+  Truck,
   User,
+  Users,
 } from "lucide-react";
 import { api, type AuthUser, type SystemStatusResponse } from "@/lib/api";
 import { CommandPalette } from "@/components/ui/CommandPalette";
@@ -31,14 +35,26 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 
 type ThemePref = "system" | "light" | "dark";
 
-const NAV_ITEMS = [
-  { href: "/", label: "Overview", short: "Home", icon: LayoutDashboard, key: "1" },
-  { href: "/catalog", label: "Catalog", short: "Catalog", icon: Package, key: "2" },
-  { href: "/inventory", label: "Inventory", short: "Stock", icon: Box, key: "3" },
-  { href: "/orders", label: "Orders", short: "Orders", icon: ShoppingBag, key: "4" },
-  { href: "/reports", label: "Reports", short: "Reports", icon: Activity, key: "5" },
-  { href: "/bot", label: "Bot & Alerts", short: "Bot", icon: Bot, key: "6" },
-  { href: "/audit", label: "Audit Log", short: "Audit", icon: ShieldCheck, key: "7" },
+interface NavItem {
+  href: string;
+  label: string;
+  short: string;
+  group: "CORE" | "PROCUREMENT" | "REVENUE" | "SYSTEM";
+  icon: React.ComponentType<{ className?: string }>;
+  permission?: string;
+}
+
+const NAV_ITEMS: NavItem[] = [
+  { href: "/", label: "Overview", short: "Home", group: "CORE", icon: LayoutDashboard },
+  { href: "/catalog", label: "Catalog", short: "Catalog", group: "CORE", icon: Package, permission: "catalog.read" },
+  { href: "/inventory", label: "Inventory", short: "Stock", group: "CORE", icon: Box, permission: "inventory.read" },
+  { href: "/purchasing", label: "Purchasing", short: "Supply", group: "PROCUREMENT", icon: Truck, permission: "suppliers.read" },
+  { href: "/orders", label: "Sales & Quotes", short: "Orders", group: "REVENUE", icon: ShoppingBag, permission: "orders.read" },
+  { href: "/reports", label: "Analytics", short: "Reports", group: "REVENUE", icon: Activity, permission: "reports.read" },
+  { href: "/bot", label: "Bot & Alerts", short: "Bot", group: "SYSTEM", icon: Bot, permission: "bot.manage" },
+  { href: "/users", label: "Users & RBAC", short: "Users", group: "SYSTEM", icon: Users, permission: "users.read" },
+  { href: "/audit", label: "Audit Log", short: "Audit", group: "SYSTEM", icon: ShieldCheck, permission: "audit.read" },
+  { href: "/settings", label: "Settings", short: "Config", group: "SYSTEM", icon: Settings },
 ];
 
 export function AppShell({
@@ -87,17 +103,13 @@ export function AppShell({
       .then((res) => {
         if (active) setUser(res.user);
       })
-      .catch(() => {
-        // handled by middleware / proxy
-      });
+      .catch(() => {});
     api
       .systemStatus()
       .then((res) => {
         if (active) setSysStatus(res);
       })
-      .catch(() => {
-        // ignore if degraded/unauthenticated
-      });
+      .catch(() => {});
     return () => {
       active = false;
     };
@@ -108,20 +120,11 @@ export function AppShell({
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setPaletteOpen((prev) => !prev);
-        return;
-      }
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
-      const matched = NAV_ITEMS.find((item) => item.key === e.key);
-      if (matched) {
-        e.preventDefault();
-        router.push(matched.href);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [router]);
+  }, []);
 
   useEffect(() => {
     if (!statusOpen && !accountOpen) return;
@@ -180,35 +183,59 @@ export function AppShell({
     router.refresh();
   }
 
+  const canSee = (perm?: string) => {
+    if (!perm || !user?.permissions) return true;
+    if (user.role === "super_admin") return true;
+    return user.permissions.includes(perm);
+  };
+
+  const visibleNav = NAV_ITEMS.filter((item) => canSee(item.permission));
+  const groups: Array<"CORE" | "PROCUREMENT" | "REVENUE" | "SYSTEM"> = [
+    "CORE",
+    "PROCUREMENT",
+    "REVENUE",
+    "SYSTEM",
+  ];
+
   const initials = (user?.name || "ST")
     .split(/\s+/)
     .slice(0, 2)
     .map((p) => p[0]?.toUpperCase() || "")
     .join("");
 
-  const mobilePrimary = NAV_ITEMS.slice(0, 4);
+  const mobilePrimary = visibleNav.slice(0, 4);
+  const showOnboardingPrompt =
+    user?.role === "super_admin" &&
+    user.onboarding_completed === false &&
+    pathname !== "/onboarding";
 
   return (
     <div className="min-h-screen flex bg-[var(--black)] text-[var(--text-primary)]">
-      {/* Desktop Sticky Sidebar */}
+      {/* Desktop Sticky Sidebar — clean non-overlapping header in both expanded and collapsed modes */}
       <aside
-        className={`hidden md:flex sticky top-0 h-screen shrink-0 flex-col justify-between border-r border-[var(--border)] bg-[var(--surface)] transition-[width] duration-200 ${
-          collapsed ? "w-[74px]" : "w-[228px]"
+        className={`hidden md:flex sticky top-0 h-screen shrink-0 flex-col justify-between border-r border-[var(--border)] bg-[var(--black)] transition-[width] duration-150 ${
+          collapsed ? "w-[74px]" : "w-[232px]"
         }`}
       >
         <div className="p-3.5 space-y-5 overflow-y-auto">
-          <div className="flex items-center justify-between gap-2">
-            <Link href="/" className="flex items-center gap-2.5 min-w-0">
-              <span className="w-9 h-9 rounded-full bg-[var(--accent)] text-white flex items-center justify-center font-mono-tech font-bold text-sm shrink-0">
+          <div
+            className={
+              collapsed
+                ? "flex flex-col items-center gap-2.5 pb-3 border-b border-[var(--border)]"
+                : "flex flex-row items-center justify-between gap-2 pb-3 border-b border-[var(--border)]"
+            }
+          >
+            <Link href="/" className="flex items-center gap-2.5 min-w-0 shrink-0">
+              <span className="w-9 h-9 rounded-full bg-[var(--accent)] text-white flex items-center justify-center font-doto font-bold text-lg shrink-0">
                 R
               </span>
               {!collapsed && (
                 <div className="min-w-0">
-                  <div className="text-sm font-medium text-[var(--text-display)] tracking-[-0.02em] truncate">
-                    Stockly
+                  <div className="font-doto text-lg leading-none text-[var(--text-display)] tracking-[0.04em]">
+                    STOCKLY
                   </div>
-                  <div className="text-[10px] font-mono uppercase tracking-[0.08em] text-[var(--text-secondary)]">
-                    Enterprise v2
+                  <div className="text-[10px] font-mono uppercase tracking-[0.08em] text-[var(--text-secondary)] mt-1">
+                    ERP // V3.0
                   </div>
                 </div>
               )}
@@ -217,7 +244,7 @@ export function AppShell({
               type="button"
               onClick={() => setCollapsed((c) => !c)}
               aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-              className="w-8 h-8 rounded-full border border-[var(--border)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-display)] hover:border-[var(--border-visible)] shrink-0"
+              className="w-8 h-8 rounded-full border border-[var(--border-visible)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-display)] hover:border-[var(--text-display)] shrink-0"
             >
               {collapsed ? (
                 <PanelLeftOpen className="w-4 h-4" />
@@ -227,43 +254,75 @@ export function AppShell({
             </button>
           </div>
 
-          <nav aria-label="Primary navigation" className="space-y-1">
-            {NAV_ITEMS.map((item) => {
-              const Icon = item.icon;
-              const active =
-                item.href === "/"
-                  ? pathname === "/"
-                  : pathname.startsWith(item.href);
+          <nav aria-label="Primary navigation" className="space-y-4">
+            {groups.map((grp) => {
+              const items = visibleNav.filter((i) => i.group === grp);
+              if (items.length === 0) return null;
               return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  title={collapsed ? item.label : undefined}
-                  className={`flex items-center gap-3 px-3 h-10 rounded-[10px] text-sm transition-colors ${
-                    active
-                      ? "bg-[var(--surface-invert)] text-[var(--text-on-invert)] font-medium"
-                      : "text-[var(--text-secondary)] hover:text-[var(--text-display)] hover:bg-[var(--surface-raised)]"
-                  }`}
-                >
-                  <Icon className="w-4 h-4 shrink-0" />
+                <div key={grp} className="space-y-1">
                   {!collapsed && (
-                    <span className="flex-1 truncate">{item.label}</span>
+                    <div className="px-3 pb-1 text-[10px] font-mono uppercase tracking-[0.1em] text-[var(--text-disabled)]">
+                      {grp}
+                    </div>
                   )}
-                  {!collapsed && item.href === "/inventory" && lowStockCount > 0 && (
-                    <span className="px-1.5 py-0.5 rounded-full bg-[var(--accent)] text-white text-[10px] font-mono tabular-nums">
-                      {lowStockCount}
-                    </span>
-                  )}
-                </Link>
+                  {items.map((item) => {
+                    const Icon = item.icon;
+                    const active =
+                      item.href === "/"
+                        ? pathname === "/"
+                        : pathname.startsWith(item.href);
+                    return (
+                      <Link
+                        key={item.href}
+                        href={item.href}
+                        title={collapsed ? item.label : undefined}
+                        className={`flex items-center ${
+                          collapsed ? "justify-center px-0" : "gap-3 px-3"
+                        } h-10 rounded-full text-sm transition-colors ${
+                          active
+                            ? "bg-[var(--surface-invert)] text-[var(--text-on-invert)] font-medium"
+                            : "text-[var(--text-secondary)] hover:text-[var(--text-display)] hover:bg-[var(--surface)]"
+                        }`}
+                      >
+                        <Icon className="w-4 h-4 shrink-0" />
+                        {!collapsed && (
+                          <span className="flex-1 truncate">{item.label}</span>
+                        )}
+                        {!collapsed && item.href === "/inventory" && lowStockCount > 0 && (
+                          <span className="px-1.5 py-0.5 rounded-full bg-[var(--accent)] text-white text-[10px] font-mono tabular-nums">
+                            {lowStockCount}
+                          </span>
+                        )}
+                      </Link>
+                    );
+                  })}
+                </div>
               );
             })}
           </nav>
         </div>
 
-        <div className="p-3.5 border-t border-[var(--border)] space-y-2 shrink-0">
+        <div className="p-3.5 border-t border-[var(--border)] space-y-1.5 shrink-0">
+          {user?.role === "super_admin" && !collapsed && (
+            <Link
+              href="/onboarding"
+              className={`flex items-center gap-2.5 px-3 h-9 rounded-full border text-[11px] font-mono uppercase tracking-[0.06em] ${
+                pathname === "/onboarding"
+                  ? "border-[var(--accent)] text-[var(--accent)] bg-[var(--accent-subtle)]"
+                  : "border-[var(--border-visible)] text-[var(--text-secondary)] hover:text-[var(--text-display)]"
+              }`}
+            >
+              <Compass className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">Setup Wizard</span>
+            </Link>
+          )}
+
           <Link
             href="/shop"
-            className="flex items-center gap-3 px-3 h-10 rounded-[10px] border border-[var(--border-visible)] text-xs font-mono uppercase tracking-[0.06em] text-[var(--text-primary)] hover:border-[var(--text-display)] hover:bg-[var(--surface-raised)]"
+            title={collapsed ? "Customer Shop" : undefined}
+            className={`flex items-center ${
+              collapsed ? "justify-center px-0" : "gap-3 px-3"
+            } h-10 rounded-full border border-[var(--border-visible)] text-xs font-mono uppercase tracking-[0.06em] text-[var(--text-primary)] hover:border-[var(--text-display)]`}
           >
             <Store className="w-4 h-4 shrink-0 text-[var(--accent)]" />
             {!collapsed && <span className="truncate">Customer Shop</span>}
@@ -273,7 +332,7 @@ export function AppShell({
             <button
               type="button"
               onClick={handleLogout}
-              className="w-full flex items-center gap-3 px-3 h-9 rounded-[10px] text-xs font-mono uppercase tracking-[0.06em] text-[var(--text-secondary)] hover:text-[var(--accent)] hover:bg-[var(--accent-subtle)] transition-colors"
+              className="w-full flex items-center gap-3 px-3 h-9 rounded-full text-xs font-mono uppercase tracking-[0.06em] text-[var(--text-secondary)] hover:text-[var(--accent)] transition-colors"
             >
               <LogOut className="w-3.5 h-3.5 shrink-0" />
               <span>Sign Out</span>
@@ -284,54 +343,62 @@ export function AppShell({
 
       {/* Main Column */}
       <div className="flex-1 min-w-0 flex flex-col">
-        <header className="sticky top-0 z-30 min-h-[64px] border-b border-[var(--border)] bg-[var(--surface)]/95 backdrop-blur px-4 md:px-6 py-2.5 flex items-center justify-between gap-3">
+        {showOnboardingPrompt && (
+          <div className="border-b border-[var(--border)] bg-[var(--surface)] px-4 md:px-6 py-2 flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
+            <span className="text-[var(--text-primary)]">
+              [PLATFORM SETUP] Complete company profile, warehouse, and replenishment defaults.
+            </span>
+            <Link href="/onboarding" className="text-[var(--accent)] uppercase tracking-[0.08em] hover:underline">
+              Launch Setup Wizard →
+            </Link>
+          </div>
+        )}
+
+        <header className="sticky top-0 z-30 min-h-[72px] border-b border-[var(--border)] bg-[var(--black)] px-4 md:px-8 py-3 flex items-center justify-between gap-4">
           <div className="flex-1 min-w-0">
-            <h1 className="text-lg sm:text-xl md:text-2xl font-medium text-[var(--text-display)] tracking-[-0.02em] leading-tight">
+            <h1 className="font-doto text-2xl sm:text-3xl font-bold text-[var(--text-display)] tracking-[-0.02em] leading-none">
               {title}
             </h1>
             {subtitle && (
-              <p className="hidden lg:block text-[11px] font-mono text-[var(--text-secondary)] leading-snug">
+              <p className="hidden lg:block text-[11px] font-mono uppercase tracking-[0.06em] text-[var(--text-secondary)] mt-1.5">
                 {subtitle}
               </p>
             )}
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            {/* Global Search Trigger */}
             <button
               type="button"
               onClick={() => setPaletteOpen(true)}
               aria-label="Search catalog and orders"
-              className="h-10 px-2.5 sm:px-3.5 rounded-full border border-[var(--border-visible)] bg-[var(--surface-raised)] text-[var(--text-secondary)] hover:text-[var(--text-display)] hover:border-[var(--text-primary)] flex items-center gap-2 transition-colors"
+              className="h-10 px-3 sm:px-3.5 rounded-full border border-[var(--border-visible)] text-[var(--text-secondary)] hover:text-[var(--text-display)] hover:border-[var(--text-display)] flex items-center gap-2 transition-colors"
             >
               <Search className="w-4 h-4 shrink-0" />
-              <span className="hidden lg:inline text-xs font-mono whitespace-nowrap">
-                Search SKU, order, page...
+              <span className="hidden xl:inline text-xs font-mono whitespace-nowrap">
+                Search...
               </span>
               <kbd className="hidden lg:inline px-1.5 py-0.5 rounded bg-[var(--surface)] border border-[var(--border)] text-[10px] font-mono text-[var(--text-secondary)]">
                 ⌘K
               </kbd>
             </button>
 
-            {/* Low-Stock Alert Pill */}
             {lowStockCount > 0 && (
               <Link
-                href="/inventory"
-                className="h-10 px-3 rounded-full border border-[var(--accent)]/40 bg-[var(--accent-subtle)] text-[var(--accent)] text-xs font-mono uppercase tracking-[0.06em] whitespace-nowrap inline-flex items-center gap-1.5 shrink-0"
+                href="/purchasing"
+                className="h-10 px-3 rounded-full border border-[var(--accent)] bg-[var(--accent-subtle)] text-[var(--accent)] text-xs font-mono uppercase tracking-[0.06em] whitespace-nowrap inline-flex items-center gap-1.5 shrink-0"
               >
                 <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent)]" />
                 <span>{lowStockCount} Low</span>
               </Link>
             )}
 
-            {/* Live Service Health Popover */}
             <div ref={statusRef} className="relative hidden sm:block">
               <button
                 type="button"
                 onClick={() => setStatusOpen((s) => !s)}
                 aria-expanded={statusOpen}
                 aria-label="System health status"
-                className="h-10 px-3 rounded-full border border-[var(--border-visible)] bg-[var(--surface-raised)] text-xs font-mono text-[var(--text-primary)] flex items-center gap-2 hover:border-[var(--text-display)]"
+                className="h-10 px-3 rounded-full border border-[var(--border-visible)] text-xs font-mono text-[var(--text-primary)] flex items-center gap-2 hover:border-[var(--text-display)]"
               >
                 <span
                   className={`w-2 h-2 rounded-full ${
@@ -340,17 +407,15 @@ export function AppShell({
                       : "bg-[var(--success)]"
                   }`}
                 />
-                <span className="hidden xl:inline">
-                  {sysStatus?.overall === "degraded" ? "Degraded" : "Healthy"}
+                <span className="hidden xl:inline uppercase tracking-[0.06em]">
+                  {sysStatus?.overall === "degraded" ? "Degraded" : "Nominal"}
                 </span>
               </button>
 
               {statusOpen && (
-                <div className="absolute right-0 mt-2 w-72 rounded-[14px] border border-[var(--border-visible)] bg-[var(--surface)] shadow-2xl p-4 space-y-3 z-50">
+                <div className="absolute right-0 mt-2 w-72 rounded-[14px] border border-[var(--border-visible)] bg-[var(--surface)] p-4 space-y-3 z-50">
                   <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-mono uppercase tracking-[0.08em] text-[var(--text-secondary)]">
-                      Microservice Readiness
-                    </span>
+                    <span className="label-tech">Service Readiness</span>
                     <button
                       type="button"
                       onClick={refreshStatus}
@@ -360,11 +425,11 @@ export function AppShell({
                       <RefreshCw className={`w-3.5 h-3.5 ${sysLoading ? "animate-spin" : ""}`} />
                     </button>
                   </div>
-                  <div className="space-y-2">
+                  <div className="space-y-1.5">
                     {(sysStatus?.services || []).map((svc) => (
                       <div
                         key={svc.key}
-                        className="px-3 py-2 rounded-[8px] border border-[var(--border)] bg-[var(--surface-raised)] flex items-center justify-between gap-2 text-xs"
+                        className="px-3 py-2 rounded-[8px] border border-[var(--border)] flex items-center justify-between gap-2 text-xs"
                       >
                         <div className="flex items-center gap-2">
                           <span
@@ -384,25 +449,33 @@ export function AppShell({
               )}
             </div>
 
-            {/* Account & Theme Popup Menu */}
             <div ref={accountRef} className="relative">
               <button
                 type="button"
                 onClick={() => setAccountOpen((s) => !s)}
                 aria-expanded={accountOpen}
                 aria-label="Account menu"
-                className="h-10 px-2.5 sm:px-3 rounded-full border border-[var(--border-visible)] bg-[var(--surface-raised)] text-[var(--text-display)] flex items-center gap-2 hover:border-[var(--text-display)]"
+                className="h-10 px-2.5 sm:px-3 rounded-full border border-[var(--border-visible)] text-[var(--text-display)] flex items-center gap-2 hover:border-[var(--text-display)]"
               >
-                <span className="w-6 h-6 rounded-full bg-[var(--surface-invert)] text-[var(--text-on-invert)] text-[10px] font-mono font-bold flex items-center justify-center">
-                  {initials || <User className="w-3.5 h-3.5" />}
-                </span>
+                {user?.avatar_url ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={user.avatar_url}
+                    alt={user.name}
+                    className="w-6 h-6 rounded-full object-cover border border-[var(--border-visible)]"
+                  />
+                ) : (
+                  <span className="w-6 h-6 rounded-full bg-[var(--surface-invert)] text-[var(--text-on-invert)] text-[10px] font-mono font-bold flex items-center justify-center">
+                    {initials || <User className="w-3.5 h-3.5" />}
+                  </span>
+                )}
                 <span className="hidden md:inline text-xs font-medium max-w-[110px] truncate">
                   {user?.name || "Account"}
                 </span>
               </button>
 
               {accountOpen && (
-                <div className="absolute right-0 mt-2 w-64 rounded-[14px] border border-[var(--border-visible)] bg-[var(--surface)] shadow-2xl p-4 space-y-3 z-50">
+                <div className="absolute right-0 mt-2 w-64 rounded-[14px] border border-[var(--border-visible)] bg-[var(--surface)] p-4 space-y-3 z-50">
                   <div className="pb-3 border-b border-[var(--border)] space-y-1">
                     <div className="text-sm font-medium text-[var(--text-display)] truncate">
                       {user?.name || "Operator"}
@@ -418,9 +491,7 @@ export function AppShell({
                   </div>
 
                   <div className="space-y-1.5">
-                    <div className="text-[10px] font-mono uppercase tracking-[0.08em] text-[var(--text-secondary)]">
-                      Appearance
-                    </div>
+                    <div className="label-tech">Appearance</div>
                     <div className="grid grid-cols-3 gap-1.5">
                       {(
                         [
@@ -452,13 +523,23 @@ export function AppShell({
 
                   <div className="pt-2 border-t border-[var(--border)] space-y-1">
                     <Link
-                      href="/audit"
+                      href="/settings"
                       onClick={() => setAccountOpen(false)}
                       className="flex items-center justify-between px-2.5 h-9 rounded-[8px] text-xs font-mono text-[var(--text-primary)] hover:bg-[var(--surface-raised)]"
                     >
-                      <span>Audit Log</span>
+                      <span>Account & Settings</span>
                       <ChevronRight className="w-3.5 h-3.5" />
                     </Link>
+                    {user?.role === "super_admin" && (
+                      <Link
+                        href="/onboarding"
+                        onClick={() => setAccountOpen(false)}
+                        className="flex items-center justify-between px-2.5 h-9 rounded-[8px] text-xs font-mono text-[var(--text-primary)] hover:bg-[var(--surface-raised)]"
+                      >
+                        <span>Setup Wizard</span>
+                        <ChevronRight className="w-3.5 h-3.5" />
+                      </Link>
+                    )}
                     <Link
                       href="/shop"
                       onClick={() => setAccountOpen(false)}
@@ -482,7 +563,7 @@ export function AppShell({
           </div>
         </header>
 
-        <main className="flex-1 min-w-0 p-4 md:p-6 pb-24 md:pb-8 overflow-x-clip">
+        <main className="flex-1 min-w-0 px-4 py-5 md:px-8 md:py-6 pb-24 md:pb-10 overflow-x-clip">
           {children}
         </main>
       </div>
@@ -490,7 +571,7 @@ export function AppShell({
       {/* Mobile Bottom Navigation */}
       <nav
         aria-label="Mobile navigation"
-        className="md:hidden fixed bottom-0 inset-x-0 z-40 h-16 border-t border-[var(--border)] bg-[var(--surface)]/95 backdrop-blur px-2 grid grid-cols-5 items-center"
+        className="md:hidden fixed bottom-0 inset-x-0 z-40 h-16 border-t border-[var(--border)] bg-[var(--black)] px-2 grid grid-cols-5 items-center"
       >
         {mobilePrimary.map((item) => {
           const Icon = item.icon;
@@ -506,9 +587,7 @@ export function AppShell({
                   : "text-[var(--text-secondary)]"
               }`}
             >
-              <Icon
-                className={`w-4 h-4 ${active ? "text-[var(--accent)]" : ""}`}
-              />
+              <Icon className={`w-4 h-4 ${active ? "text-[var(--accent)]" : ""}`} />
               <span>{item.short}</span>
             </Link>
           );
@@ -527,18 +606,18 @@ export function AppShell({
       <SlideDrawer
         open={moreOpen}
         onClose={() => setMoreOpen(false)}
-        title="More Workspaces"
+        title="Workspaces"
         subtitle="Stockly Navigation & Preferences"
       >
         <div className="space-y-2">
-          {NAV_ITEMS.slice(4).map((item) => {
+          {visibleNav.slice(4).map((item) => {
             const Icon = item.icon;
             return (
               <Link
                 key={item.href}
                 href={item.href}
                 onClick={() => setMoreOpen(false)}
-                className="flex items-center justify-between px-4 h-12 rounded-[12px] border border-[var(--border)] bg-[var(--surface-raised)] text-sm text-[var(--text-display)]"
+                className="flex items-center justify-between px-4 h-12 rounded-[10px] border border-[var(--border-visible)] text-sm text-[var(--text-display)]"
               >
                 <span className="flex items-center gap-3">
                   <Icon className="w-4 h-4 text-[var(--accent)]" />
@@ -548,10 +627,23 @@ export function AppShell({
               </Link>
             );
           })}
+          {user?.role === "super_admin" && (
+            <Link
+              href="/onboarding"
+              onClick={() => setMoreOpen(false)}
+              className="flex items-center justify-between px-4 h-12 rounded-[10px] border border-[var(--border-visible)] text-sm text-[var(--text-display)]"
+            >
+              <span className="flex items-center gap-3">
+                <Compass className="w-4 h-4 text-[var(--accent)]" />
+                Platform Setup Wizard
+              </span>
+              <ChevronRight className="w-4 h-4 text-[var(--text-secondary)]" />
+            </Link>
+          )}
           <Link
             href="/shop"
             onClick={() => setMoreOpen(false)}
-            className="flex items-center justify-between px-4 h-12 rounded-[12px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm text-[var(--text-display)]"
+            className="flex items-center justify-between px-4 h-12 rounded-[10px] border border-[var(--border-visible)] text-sm text-[var(--text-display)]"
           >
             <span className="flex items-center gap-3">
               <Store className="w-4 h-4 text-[var(--accent)]" />
@@ -562,9 +654,7 @@ export function AppShell({
         </div>
 
         <div className="pt-4 border-t border-[var(--border)] space-y-2">
-          <div className="text-[11px] font-mono uppercase tracking-[0.08em] text-[var(--text-secondary)]">
-            Theme Preference
-          </div>
+          <div className="label-tech">Theme Preference</div>
           <div className="grid grid-cols-3 gap-2">
             {(["system", "light", "dark"] as const).map((mode) => (
               <button
@@ -574,7 +664,7 @@ export function AppShell({
                 className={`h-11 rounded-[10px] border text-xs font-mono uppercase ${
                   themePref === mode
                     ? "bg-[var(--surface-invert)] text-[var(--text-on-invert)] border-[var(--surface-invert)]"
-                    : "border-[var(--border)] text-[var(--text-primary)]"
+                    : "border-[var(--border-visible)] text-[var(--text-primary)]"
                 }`}
               >
                 {mode}

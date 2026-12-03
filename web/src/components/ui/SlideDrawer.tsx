@@ -44,12 +44,12 @@ export function SlideDrawer({
       aria-label={title}
     >
       <div
-        className="fixed inset-0 bg-black/50 backdrop-blur-[2px] transition-opacity"
+        className="fixed inset-0 bg-black/55 transition-opacity"
         onClick={onClose}
       />
 
       <div
-        className={`relative z-10 w-full ${widthClass} max-h-[90vh] md:max-h-full md:h-full bg-[var(--surface)] border-t md:border-t-0 md:border-l border-[var(--border-visible)] rounded-t-[20px] md:rounded-none flex flex-col shadow-2xl`}
+        className={`relative z-10 w-full ${widthClass} max-h-[90vh] md:max-h-full md:h-full bg-[var(--surface)] border-t md:border-t-0 md:border-l border-[var(--border-visible)] rounded-t-[16px] md:rounded-none flex flex-col`}
       >
         <div className="px-5 py-4 border-b border-[var(--border)] flex items-start justify-between gap-3 shrink-0">
           <div className="min-w-0">

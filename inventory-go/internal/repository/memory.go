@@ -22,39 +22,65 @@ type MemoryRepository struct {
 	quants      map[int64]domain.Quant // keyed by ProductID (for internal stock location 1)
 	pricelists  map[int64]domain.Pricelist
 	pickings    map[int64]domain.Picking
-	orderpoints map[int64]domain.Orderpoint // keyed by ProductID
-	idempotency map[string]domain.IdempotencyRecord
+	orderpoints      map[int64]domain.Orderpoint // keyed by ProductID
+	idempotency      map[string]domain.IdempotencyRecord
+	suppliers        map[int64]domain.Supplier
+	productSuppliers map[int64]domain.ProductSupplierInfo
+	purchaseOrders   map[int64]domain.PurchaseOrder
+	lots             map[int64]domain.StockLot
+	scraps           map[int64]domain.StockScrap
 
-	nextCatID      int64
-	nextProdID     int64
-	nextPickingID  int64
-	nextMoveID     int64
-	nextQuantID    int64
+	nextCatID       int64
+	nextProdID      int64
+	nextPickingID   int64
+	nextMoveID      int64
+	nextQuantID     int64
 	nextPricelistID int64
-	nextRuleID     int64
-	nextOrderpoint int64
+	nextRuleID      int64
+	nextOrderpoint  int64
+	nextSupplierID  int64
+	nextProdSupID   int64
+	nextPOID        int64
+	nextPOLineID    int64
+	nextLotID       int64
+	nextScrapID     int64
+	nextWarehouseID int64
+	nextLocationID  int64
 }
 
 func NewMemoryRepository() *MemoryRepository {
 	m := &MemoryRepository{
-		categories:      make(map[int64]domain.Category),
-		products:        make(map[string]domain.Product),
-		productsByID:    make(map[int64]string),
-		warehouses:      make(map[int64]domain.Warehouse),
-		locations:       make(map[int64]domain.Location),
-		quants:          make(map[int64]domain.Quant),
-		pricelists:      make(map[int64]domain.Pricelist),
-		pickings:        make(map[int64]domain.Picking),
-		orderpoints:     make(map[int64]domain.Orderpoint),
-		idempotency:     make(map[string]domain.IdempotencyRecord),
-		nextCatID:       10,
-		nextProdID:      10,
-		nextPickingID:   1,
-		nextMoveID:      1,
-		nextQuantID:     1,
-		nextPricelistID: 3,
-		nextRuleID:      10,
-		nextOrderpoint:  1,
+		categories:       make(map[int64]domain.Category),
+		products:         make(map[string]domain.Product),
+		productsByID:     make(map[int64]string),
+		warehouses:       make(map[int64]domain.Warehouse),
+		locations:        make(map[int64]domain.Location),
+		quants:           make(map[int64]domain.Quant),
+		pricelists:       make(map[int64]domain.Pricelist),
+		pickings:         make(map[int64]domain.Picking),
+		orderpoints:      make(map[int64]domain.Orderpoint),
+		idempotency:      make(map[string]domain.IdempotencyRecord),
+		suppliers:        make(map[int64]domain.Supplier),
+		productSuppliers: make(map[int64]domain.ProductSupplierInfo),
+		purchaseOrders:   make(map[int64]domain.PurchaseOrder),
+		lots:             make(map[int64]domain.StockLot),
+		scraps:           make(map[int64]domain.StockScrap),
+		nextCatID:        10,
+		nextProdID:       10,
+		nextPickingID:    1,
+		nextMoveID:       1,
+		nextQuantID:      1,
+		nextPricelistID:  3,
+		nextRuleID:       10,
+		nextOrderpoint:   1,
+		nextSupplierID:   10,
+		nextProdSupID:    20,
+		nextPOID:         1,
+		nextPOLineID:     1,
+		nextLotID:        1,
+		nextScrapID:      1,
+		nextWarehouseID:  3,
+		nextLocationID:   10,
 	}
 	m.seed()
 	return m
@@ -133,6 +159,7 @@ func (m *MemoryRepository) seed() {
 			{ID: 4, PricelistID: 2, AppliedOn: domain.AppliedOnGlobal, MinQuantity: 1, ComputePrice: domain.ComputeDiscount, PriceDiscount: 12},
 		},
 	}
+	m.seedERP()
 }
 
 func (m *MemoryRepository) hydrateProductLocked(p domain.Product) domain.Product {

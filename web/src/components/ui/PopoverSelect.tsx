@@ -75,7 +75,7 @@ export function PopoverSelect({
         <div
           id={listId}
           role="listbox"
-          className="absolute z-50 mt-1.5 min-w-full w-max max-w-[320px] max-h-64 overflow-y-auto rounded-[12px] border border-[var(--border-visible)] bg-[var(--surface)] shadow-xl py-1"
+          className="absolute z-50 mt-1.5 min-w-full w-max max-w-[320px] max-h-64 overflow-y-auto rounded-[12px] border border-[var(--border-visible)] bg-[var(--surface)] py-1"
         >
           {options.length === 0 ? (
             <div className="px-3.5 py-2.5 text-xs font-mono text-[var(--text-secondary)]">

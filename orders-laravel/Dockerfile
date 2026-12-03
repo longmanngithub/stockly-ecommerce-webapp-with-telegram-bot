@@ -17,4 +17,5 @@ COPY . .
 RUN composer dump-autoload --optimize
 
 EXPOSE 8000
-CMD ["sh", "-c", "php artisan migrate --force && php artisan db:seed --force && php artisan serve --host=0.0.0.0 --port=8000"]
+ENV PHP_CLI_SERVER_WORKERS=4
+CMD ["sh", "-c", "php artisan migrate --force && php artisan db:seed --force && cd /var/www/html/public && exec php -S 0.0.0.0:8000 ../vendor/laravel/framework/src/Illuminate/Foundation/resources/server.php"]

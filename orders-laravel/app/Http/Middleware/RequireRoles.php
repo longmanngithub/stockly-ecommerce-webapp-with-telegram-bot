@@ -24,6 +24,10 @@ class RequireRoles
             ], 401);
         }
 
+        if ($user->role === \App\Enums\UserRole::SuperAdmin) {
+            return $next($request);
+        }
+
         if (!empty($roles) && !in_array($user->role->value, $roles, true)) {
             return response()->json([
                 'error' => 'forbidden',

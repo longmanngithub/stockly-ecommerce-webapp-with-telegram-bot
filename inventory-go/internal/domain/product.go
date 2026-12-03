@@ -41,8 +41,12 @@ type Product struct {
 	UoMName         string      `json:"uom_name"`
 	Active          bool        `json:"active"`
 	SaleOK          bool        `json:"sale_ok"`
-	ImageTag        string      `json:"image_tag,omitempty"`
-	ImageURL        string      `json:"image_url,omitempty"`
+	ImageTag        string            `json:"image_tag,omitempty"`
+	ImageURL        string            `json:"image_url,omitempty"`
+	Tags            []string          `json:"tags,omitempty"`
+	Attributes      map[string]string `json:"attributes,omitempty"`
+	Weight          float64           `json:"weight"`
+	Tracking        string            `json:"tracking"`
 
 	// Stock quantities computed from quants and active stock moves
 	Stock            int     `json:"stock"`             // Free-to-use integer alias

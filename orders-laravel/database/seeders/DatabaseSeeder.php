@@ -7,9 +7,15 @@ use App\Enums\OrderStatus;
 use App\Enums\UserRole;
 use App\Models\MailMessage;
 use App\Models\Partner;
+use App\Models\Permission;
+use App\Models\PlatformSetting;
+use App\Models\QuotationTemplate;
+use App\Models\Role;
 use App\Models\SaleOrder;
+use App\Models\ScheduledJob;
 use App\Models\Sequence;
 use App\Models\User;
+use App\Services\RbacCatalog;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Carbon;
 
@@ -17,7 +23,53 @@ class DatabaseSeeder extends Seeder
 {
     public function run(): void
     {
+        // Idempotent RBAC permissions & system roles seeding
+        $permMap = [];
+        foreach (RbacCatalog::PERMISSIONS as $p) {
+            $permModel = Permission::firstOrCreate(['key' => $p['key']], $p);
+            $permMap[$p['key']] = $permModel->id;
+        }
+        foreach (RbacCatalog::roleDefaults() as $slug => $cfg) {
+            $role = Role::firstOrCreate(
+                ['slug' => $slug],
+                ['name' => $cfg['name'], 'description' => $cfg['description'], 'is_system' => true]
+            );
+            $role->permissions()->syncWithoutDetaching(array_values(array_intersect_key($permMap, array_flip($cfg['permissions']))));
+        }
+
+        // Default Platform Settings & Scheduled Jobs
+        PlatformSetting::current();
+        foreach ([
+            ['code' => 'auto_replenish', 'name' => 'Auto-Replenishment Orderpoints Scanner', 'interval_minutes' => 60],
+            ['code' => 'expire_quotations', 'name' => 'Expire Overdue Draft Quotations', 'interval_minutes' => 1440],
+            ['code' => 'sync_analytics', 'name' => 'Sync Orders to Reporting Warehouse', 'interval_minutes' => 15],
+            ['code' => 'cleanup_tokens', 'name' => 'Purge Expired Auth Tokens & Login Codes', 'interval_minutes' => 720],
+        ] as $job) {
+            ScheduledJob::firstOrCreate(['code' => $job['code']], $job);
+        }
+
+        // Sample Quotation Template
+        if (QuotationTemplate::count() === 0) {
+            $tpl = QuotationTemplate::create([
+                'name' => 'Retail Seasonal Capsule Starter',
+                'note' => 'Net 14 days seasonal assortment bundle',
+                'validity_days' => 14,
+                'active' => true,
+            ]);
+            $tpl->lines()->create(['sku' => 'SKU-1', 'product_name' => 'Jacquemus Largo', 'quantity' => 5, 'price_unit' => 108.30]);
+            $tpl->lines()->create(['sku' => 'SKU-5', 'product_name' => 'Nothing Tech Shell', 'quantity' => 3, 'price_unit' => 210.00]);
+        }
+
         $elenaPartner = Partner::where('email', 'elena@atelier.us')->first();
+        User::firstOrCreate(
+            ['email' => 'superadmin@stockly.io'],
+            [
+                'name' => 'Platform Super Admin',
+                'password' => 'stockly-superadmin-2026',
+                'role' => UserRole::SuperAdmin,
+                'is_active' => true,
+            ]
+        );
         User::firstOrCreate(
             ['email' => 'admin@stockly.io'],
             [
@@ -25,6 +77,7 @@ class DatabaseSeeder extends Seeder
                 'password' => 'stockly-admin-2026',
                 'role' => UserRole::Admin,
                 'partner_id' => $elenaPartner?->id,
+                'is_active' => true,
             ]
         );
         if ($elenaPartner) {
@@ -35,6 +88,7 @@ class DatabaseSeeder extends Seeder
                     'password' => 'stockly-customer-2026',
                     'role' => UserRole::Customer,
                     'partner_id' => $elenaPartner->id,
+                    'is_active' => true,
                 ]
             );
         }

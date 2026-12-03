@@ -81,6 +81,8 @@ export interface StocklyClient {
   cancelOrder(ref: string, reason?: string): Promise<OrderDTO>;
   getDailySales(): Promise<DailySaleDTO[]>;
   getSummary(): Promise<SummaryDTO>;
+  listSuppliers(): Promise<Array<{ id: number; name: string; code: string; lead_time_days: number; sku_count?: number }>>;
+  runReplenishment(): Promise<{ items_ordered: number; purchase_orders: Array<{ name: string; supplier_name: string; amount_total: number }> }>;
 }
 
 async function fetchJson<T>(url: string, init?: RequestInit, internalSecret?: string): Promise<T> {
@@ -194,6 +196,18 @@ export function createHttpStocklyClient(urls?: {
     },
     getSummary() {
       return call<SummaryDTO>(`${reportsUrl}/api/reports/summary?period=monthly`);
+    },
+    async listSuppliers() {
+      const res = await call<{ data: Array<{ id: number; name: string; code: string; lead_time_days: number; sku_count?: number }> }>(
+        `${inventoryUrl}/api/v1/suppliers`
+      );
+      return res.data ?? [];
+    },
+    runReplenishment() {
+      return call<{ items_ordered: number; purchase_orders: Array<{ name: string; supplier_name: string; amount_total: number }> }>(
+        `${inventoryUrl}/api/v1/replenishment/run`,
+        { method: "POST" }
+      );
     },
   };
 }

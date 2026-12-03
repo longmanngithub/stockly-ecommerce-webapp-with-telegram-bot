@@ -87,13 +87,13 @@ func (s *InventoryService) ListProductsQuery(ctx context.Context, q domain.Produ
 	}
 	start := (page - 1) * q.PerPage
 	if start >= total {
-		return []domain.Product{}, domain.PaginationMeta{Page: page, PerPage: q.PerPage, Total: total, TotalPages: totalPages}, nil
+		return []domain.Product{}, domain.PaginationMeta{Page: page, PerPage: q.PerPage, Total: total, TotalPages: totalPages, HasMore: false}, nil
 	}
 	end := start + q.PerPage
 	if end > total {
 		end = total
 	}
-	return filtered[start:end], domain.PaginationMeta{Page: page, PerPage: q.PerPage, Total: total, TotalPages: totalPages}, nil
+	return filtered[start:end], domain.PaginationMeta{Page: page, PerPage: q.PerPage, Total: total, TotalPages: totalPages, HasMore: page < totalPages}, nil
 }
 
 func (s *InventoryService) GetBySKU(ctx context.Context, sku string) (domain.Product, error) {

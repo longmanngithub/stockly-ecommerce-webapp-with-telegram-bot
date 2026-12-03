@@ -97,9 +97,12 @@ function LoginFormInner() {
     }
   }
 
-  function fillDemo(kind: "admin" | "customer") {
+  function fillDemo(kind: "superadmin" | "admin" | "customer") {
     setTab("email");
-    if (kind === "admin") {
+    if (kind === "superadmin") {
+      setEmail("superadmin@stockly.io");
+      setPassword("stockly-superadmin-2026");
+    } else if (kind === "admin") {
       setEmail("admin@stockly.io");
       setPassword("stockly-admin-2026");
     } else {
@@ -110,18 +113,18 @@ function LoginFormInner() {
 
   return (
     <div className="min-h-screen bg-[var(--black)] flex items-center justify-center p-4 sm:p-6">
-      <div className="w-full max-w-md space-y-5">
+      <div className="w-full max-w-md space-y-6">
         <div className="flex items-center justify-between">
           <Link href="/shop" className="flex items-center gap-3">
-            <span className="w-10 h-10 rounded-full bg-[var(--accent)] text-white flex items-center justify-center font-mono-tech font-bold">
+            <span className="w-10 h-10 rounded-full bg-[var(--accent)] text-white flex items-center justify-center font-doto font-bold text-lg">
               R
             </span>
             <div>
-              <div className="text-lg font-medium text-[var(--text-display)] tracking-[-0.02em]">
-                Stockly
+              <div className="font-doto text-xl text-[var(--text-display)] tracking-[0.04em]">
+                STOCKLY
               </div>
               <div className="text-[10px] font-mono uppercase tracking-[0.08em] text-[var(--text-secondary)]">
-                Enterprise Retail Operations
+                Enterprise Retail OS
               </div>
             </div>
           </Link>
@@ -135,10 +138,8 @@ function LoginFormInner() {
 
         <div className="nd-card p-6 space-y-5">
           <div>
-            <div className="text-[11px] font-mono uppercase tracking-[0.08em] text-[var(--text-secondary)]">
-              Access Portal
-            </div>
-            <h1 className="text-2xl font-medium text-[var(--text-display)] tracking-[-0.02em] mt-1">
+            <div className="label-tech">Access Portal</div>
+            <h1 className="font-doto text-2xl font-bold text-[var(--text-display)] tracking-[-0.02em] mt-1">
               Sign in to Stockly
             </h1>
           </div>
@@ -295,23 +296,28 @@ function LoginFormInner() {
 
           {ENABLE_DEMO && (
             <div className="pt-4 border-t border-[var(--border)] space-y-2.5">
-              <div className="text-[10px] font-mono uppercase tracking-[0.08em] text-[var(--text-secondary)]">
-                Development Quick Fill
-              </div>
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className="label-tech">Development Quick Fill</div>
+              <div className="grid grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  onClick={() => fillDemo("superadmin")}
+                  className="nd-btn-secondary h-10 px-2 justify-center text-[10px] whitespace-nowrap"
+                >
+                  Super Admin
+                </button>
                 <button
                   type="button"
                   onClick={() => fillDemo("admin")}
-                  className="nd-btn-secondary h-10 justify-center text-[11px]"
+                  className="nd-btn-secondary h-10 px-2 justify-center text-[10px] whitespace-nowrap"
                 >
                   Demo Admin
                 </button>
                 <button
                   type="button"
                   onClick={() => fillDemo("customer")}
-                  className="nd-btn-secondary h-10 justify-center text-[11px]"
+                  className="nd-btn-secondary h-10 px-2 justify-center text-[10px] whitespace-nowrap"
                 >
-                  Demo Customer
+                  Customer
                 </button>
               </div>
             </div>

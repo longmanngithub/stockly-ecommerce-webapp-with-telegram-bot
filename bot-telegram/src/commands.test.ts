@@ -113,6 +113,13 @@ function makeMockClient(): StocklyClient {
       orders_delta_pct: 15.2,
       revenue_delta_pct: 21.0,
     }),
+    listSuppliers: vi.fn().mockResolvedValue([
+      { id: 1, name: "Atelier Textile Mill", code: "SUP-ATM", lead_time_days: 4, sku_count: 4 },
+    ]),
+    runReplenishment: vi.fn().mockResolvedValue({
+      items_ordered: 1,
+      purchase_orders: [{ name: "PO00001", supplier_name: "Atelier Textile Mill", amount_total: 420 }],
+    }),
   };
 }
 
@@ -162,5 +169,11 @@ describe("Telegram Bot Customer & Admin Commands", () => {
 
     const stats = await handleBotCommand("/admin_stats", adminCtx, client);
     expect(stats.text).toContain("3450.00");
+
+    const sups = await handleBotCommand("/suppliers", adminCtx, client);
+    expect(sups.text).toContain("Atelier Textile Mill");
+
+    const rep = await handleBotCommand("/replenish", adminCtx, client);
+    expect(rep.text).toContain("PO00001");
   });
 });

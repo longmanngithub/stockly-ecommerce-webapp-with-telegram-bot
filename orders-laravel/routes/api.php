@@ -1,10 +1,18 @@
 <?php
 
+use App\Http\Controllers\ActivityController;
 use App\Http\Controllers\AuditLogController;
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\InvoiceController;
 use App\Http\Controllers\NotificationController;
+use App\Http\Controllers\OnboardingController;
 use App\Http\Controllers\OrderController;
 use App\Http\Controllers\PartnerController;
+use App\Http\Controllers\QuotationTemplateController;
+use App\Http\Controllers\RoleManagementController;
+use App\Http\Controllers\ScheduledJobController;
+use App\Http\Controllers\SettingsController;
+use App\Http\Controllers\UserManagementController;
 use App\Http\Middleware\AuthenticateEnterpriseRequest;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Redis;
@@ -55,24 +63,68 @@ Route::middleware([AuthenticateEnterpriseRequest::class, 'throttle:120,1'])->gro
         Route::post('/refresh', [AuthController::class, 'refresh']);
     });
 
+    // Self-service account management (all authenticated users)
+    Route::get('/account/profile', [SettingsController::class, 'profile']);
+    Route::patch('/account/profile', [SettingsController::class, 'updateProfile']);
+    Route::post('/account/password', [SettingsController::class, 'changePassword']);
+    Route::get('/account/sessions', [SettingsController::class, 'sessions']);
+    Route::delete('/account/sessions/{id}', [SettingsController::class, 'revokeSession']);
+
     // Customer-accessible (scoped strictly to own partner_id) + Staff/Internal
     Route::get('/orders', [OrderController::class, 'index']);
     Route::post('/orders', [OrderController::class, 'store']);
     Route::get('/orders/{idOrRef}', [OrderController::class, 'show']);
     Route::post('/orders/{idOrRef}/cancel', [OrderController::class, 'cancel']);
+    Route::get('/invoices', [InvoiceController::class, 'index']);
 
-    // Staff & Internal-only endpoints
-    Route::middleware('role:admin,salesman,inventory_user')->group(function (): void {
-        Route::post('/orders/{idOrRef}/confirm', [OrderController::class, 'confirm']);
-        Route::post('/orders/{idOrRef}/deliver', [OrderController::class, 'deliver']);
-        Route::post('/orders/{idOrRef}/lock', [OrderController::class, 'lock']);
-        Route::post('/orders/{idOrRef}/unlock', [OrderController::class, 'unlock']);
+    // Fine-grained permission-protected operational & administrative routes
+    Route::post('/orders/{idOrRef}/confirm', [OrderController::class, 'confirm'])->middleware('permission:orders.write');
+    Route::post('/orders/{idOrRef}/send-quotation', [OrderController::class, 'sendQuotation'])->middleware('permission:orders.write');
+    Route::post('/orders/{idOrRef}/notes', [OrderController::class, 'addNote'])->middleware('permission:orders.read');
+    Route::post('/orders/{idOrRef}/deliver', [OrderController::class, 'deliver'])->middleware('permission:orders.deliver');
+    Route::post('/orders/{idOrRef}/lock', [OrderController::class, 'lock'])->middleware('permission:orders.lock');
+    Route::post('/orders/{idOrRef}/unlock', [OrderController::class, 'unlock'])->middleware('permission:orders.lock');
 
+    Route::post('/orders/{idOrRef}/invoice', [InvoiceController::class, 'createFromOrder'])->middleware('permission:invoices.write');
+    Route::post('/invoices/{id}/post', [InvoiceController::class, 'post'])->middleware('permission:invoices.write');
+    Route::post('/invoices/{id}/pay', [InvoiceController::class, 'pay'])->middleware('permission:invoices.write');
+
+    Route::get('/quotation-templates', [QuotationTemplateController::class, 'index'])->middleware('permission:orders.read');
+    Route::post('/quotation-templates', [QuotationTemplateController::class, 'store'])->middleware('permission:orders.write');
+    Route::delete('/quotation-templates/{id}', [QuotationTemplateController::class, 'destroy'])->middleware('permission:orders.write');
+
+    Route::get('/activities', [ActivityController::class, 'index'])->middleware('permission:orders.read');
+    Route::post('/activities', [ActivityController::class, 'store'])->middleware('permission:orders.write');
+    Route::patch('/activities/{id}/complete', [ActivityController::class, 'complete'])->middleware('permission:orders.write');
+
+    Route::middleware('permission:orders.read')->group(function (): void {
         Route::get('/partners', [PartnerController::class, 'index']);
-        Route::post('/partners', [PartnerController::class, 'store']);
+        Route::post('/partners', [PartnerController::class, 'store'])->middleware('permission:orders.write');
         Route::post('/partners/link-telegram', [PartnerController::class, 'linkTelegram']);
-
-        Route::get('/notifications', [NotificationController::class, 'index']);
-        Route::get('/audit-logs', [AuditLogController::class, 'index']);
     });
+
+    Route::get('/notifications', [NotificationController::class, 'index'])->middleware('permission:orders.read');
+    Route::get('/audit-logs', [AuditLogController::class, 'index'])->middleware('permission:audit.read');
+
+    // User & RBAC Management
+    Route::get('/users', [UserManagementController::class, 'index'])->middleware('permission:users.read');
+    Route::post('/users', [UserManagementController::class, 'store'])->middleware('permission:users.manage');
+    Route::patch('/users/{id}', [UserManagementController::class, 'update'])->middleware('permission:users.manage');
+    Route::delete('/users/{id}', [UserManagementController::class, 'destroy'])->middleware('permission:users.manage');
+
+    Route::get('/permissions', [RoleManagementController::class, 'permissions'])->middleware('permission:users.read');
+    Route::get('/roles', [RoleManagementController::class, 'index'])->middleware('permission:users.read');
+    Route::post('/roles', [RoleManagementController::class, 'store'])->middleware('permission:roles.manage');
+    Route::patch('/roles/{id}', [RoleManagementController::class, 'update'])->middleware('permission:roles.manage');
+    Route::delete('/roles/{id}', [RoleManagementController::class, 'destroy'])->middleware('permission:roles.manage');
+
+    // Super Admin Onboarding, Platform Settings & Scheduled Automation
+    Route::get('/onboarding/status', [OnboardingController::class, 'status'])->middleware('permission:catalog.read');
+    Route::post('/onboarding/complete', [OnboardingController::class, 'complete'])->middleware('permission:onboarding.manage');
+
+    Route::get('/settings', [SettingsController::class, 'show'])->middleware('permission:settings.manage');
+    Route::patch('/settings', [SettingsController::class, 'update'])->middleware('permission:settings.manage');
+
+    Route::get('/scheduled-jobs', [ScheduledJobController::class, 'index'])->middleware('permission:settings.manage');
+    Route::post('/scheduled-jobs/{code}/run', [ScheduledJobController::class, 'run'])->middleware('permission:settings.manage');
 });

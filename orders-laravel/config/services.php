@@ -39,6 +39,10 @@ return [
         'url' => env('INVENTORY_URL', 'http://inventory:8080'),
     ],
 
+    'reports' => [
+        'url' => env('REPORTS_URL', 'http://reports:8001'),
+    ],
+
     'telegram' => [
         'token' => env('TELEGRAM_BOT_TOKEN', ''),
         'admin_chat_ids' => array_values(array_filter(array_map('trim', explode(',', (string) env('TELEGRAM_ADMIN_CHAT_IDS', ''))))),

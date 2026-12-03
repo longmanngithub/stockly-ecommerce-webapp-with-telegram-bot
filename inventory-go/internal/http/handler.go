@@ -64,6 +64,35 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/stock/orderpoints", h.ListOrderpoints)
 	mux.HandleFunc("GET /api/v1/stock/orderpoints/low-stock", h.ListLowStockOrderpoints)
 	mux.HandleFunc("PUT /api/v1/stock/orderpoints/{sku}", RequireInternalSecret(h.internalSecret, h.UpsertOrderpoint))
+
+	// Suppliers, Purchase Orders, Replenishment, Multi-Warehouse, Lots & Scrap
+	mux.HandleFunc("GET /api/v1/suppliers", h.ListSuppliers)
+	mux.HandleFunc("POST /api/v1/suppliers", RequireInternalSecret(h.internalSecret, h.CreateSupplier))
+	mux.HandleFunc("PATCH /api/v1/suppliers/{id}", RequireInternalSecret(h.internalSecret, h.UpdateSupplier))
+	mux.HandleFunc("GET /api/v1/products/{sku}/suppliers", h.ListProductSuppliers)
+	mux.HandleFunc("POST /api/v1/products/{sku}/suppliers", RequireInternalSecret(h.internalSecret, h.UpsertProductSupplier))
+	mux.HandleFunc("DELETE /api/v1/products/{sku}/suppliers/{id}", RequireInternalSecret(h.internalSecret, h.DeleteProductSupplier))
+	mux.HandleFunc("POST /api/v1/products/{sku}/replenish", RequireInternalSecret(h.internalSecret, h.ReplenishProduct))
+
+	mux.HandleFunc("GET /api/v1/purchase-orders", h.ListPurchaseOrders)
+	mux.HandleFunc("POST /api/v1/purchase-orders", RequireInternalSecret(h.internalSecret, h.CreatePurchaseOrder))
+	mux.HandleFunc("POST /api/v1/purchase-orders/{id}/confirm", RequireInternalSecret(h.internalSecret, h.ConfirmPurchaseOrder))
+	mux.HandleFunc("POST /api/v1/purchase-orders/{id}/receive", RequireInternalSecret(h.internalSecret, h.ReceivePurchaseOrder))
+	mux.HandleFunc("POST /api/v1/purchase-orders/{id}/cancel", RequireInternalSecret(h.internalSecret, h.CancelPurchaseOrder))
+
+	mux.HandleFunc("POST /api/v1/replenishment/run", RequireInternalSecret(h.internalSecret, h.RunAutoReplenishment))
+	mux.HandleFunc("POST /api/v1/stock/orderpoints/{sku}/replenish", RequireInternalSecret(h.internalSecret, h.ReplenishProduct))
+
+	mux.HandleFunc("GET /api/v1/warehouses", h.ListWarehouses)
+	mux.HandleFunc("POST /api/v1/warehouses", RequireInternalSecret(h.internalSecret, h.CreateWarehouse))
+	mux.HandleFunc("GET /api/v1/locations", h.ListLocations)
+	mux.HandleFunc("POST /api/v1/locations", RequireInternalSecret(h.internalSecret, h.CreateLocation))
+
+	mux.HandleFunc("POST /api/v1/stock/pickings/{id}/return", RequireInternalSecret(h.internalSecret, h.ReturnPicking))
+	mux.HandleFunc("GET /api/v1/stock/lots", h.ListLots)
+	mux.HandleFunc("POST /api/v1/stock/lots", RequireInternalSecret(h.internalSecret, h.CreateLot))
+	mux.HandleFunc("GET /api/v1/stock/scraps", h.ListScraps)
+	mux.HandleFunc("POST /api/v1/stock/scraps", RequireInternalSecret(h.internalSecret, h.CreateScrap))
 }
 
 func (h *Handler) Health(w http.ResponseWriter, _ *http.Request) {

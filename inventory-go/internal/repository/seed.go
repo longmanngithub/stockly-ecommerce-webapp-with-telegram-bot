@@ -107,3 +107,24 @@ func DefaultSeed() SeedData {
 		},
 	}
 }
+
+func DefaultSuppliers() []domain.Supplier {
+	return []domain.Supplier{
+		{ID: 1, Name: "Atelier Textile Mill", Code: "SUP-ATM", Email: "orders@ateliermill.eu", Phone: "+33 1 42 68 55 00", CountryCode: "FR", City: "Paris", LeadTimeDay: 4, Active: true, Notes: "Primary European knitwear & jersey supplier"},
+		{ID: 2, Name: "Kyoto Loom Co.", Code: "SUP-KLC", Email: "supply@kyotoloom.jp", Phone: "+81 75 555 0192", CountryCode: "JP", City: "Kyoto", LeadTimeDay: 7, Active: true, Notes: "Japanese selvedge denim and canvas weave"},
+		{ID: 3, Name: "Nordic Technical Fabrics", Code: "SUP-NTF", Email: "dispatch@nordictech.se", Phone: "+46 8 501 24 00", CountryCode: "SE", City: "Stockholm", LeadTimeDay: 5, Active: true, Notes: "Outerwear shells & recycled down fill"},
+	}
+}
+
+func DefaultProductSuppliers() []domain.ProductSupplierInfo {
+	return []domain.ProductSupplierInfo{
+		{ID: 1, ProductID: 1, SKU: "SKU-1", SupplierID: 1, SupplierName: "Atelier Textile Mill", VendorCode: "ATM-LARGO", MinQty: 10, Price: 50.00, Currency: "USD", DelayDays: 4, Sequence: 1},
+		{ID: 2, ProductID: 2, SKU: "SKU-2", SupplierID: 1, SupplierName: "Atelier Textile Mill", VendorCode: "ATM-ARIES", MinQty: 10, Price: 62.00, Currency: "USD", DelayDays: 4, Sequence: 1},
+		{ID: 3, ProductID: 3, SKU: "SKU-3", SupplierID: 2, SupplierName: "Kyoto Loom Co.", VendorCode: "KLC-SELV03", MinQty: 5, Price: 120.00, Currency: "USD", DelayDays: 7, Sequence: 1},
+		{ID: 4, ProductID: 4, SKU: "SKU-4", SupplierID: 1, SupplierName: "Atelier Textile Mill", VendorCode: "ATM-CARD04", MinQty: 10, Price: 23.00, Currency: "USD", DelayDays: 4, Sequence: 1},
+		{ID: 5, ProductID: 5, SKU: "SKU-5", SupplierID: 3, SupplierName: "Nordic Technical Fabrics", VendorCode: "NTF-SHL05", MinQty: 5, Price: 94.00, Currency: "USD", DelayDays: 5, Sequence: 1},
+		{ID: 6, ProductID: 6, SKU: "SKU-6", SupplierID: 1, SupplierName: "Atelier Textile Mill", VendorCode: "ATM-HOOD06", MinQty: 10, Price: 64.00, Currency: "USD", DelayDays: 4, Sequence: 1},
+		{ID: 7, ProductID: 7, SKU: "SKU-7", SupplierID: 2, SupplierName: "Kyoto Loom Co.", VendorCode: "KLC-CARGO07", MinQty: 5, Price: 86.00, Currency: "USD", DelayDays: 7, Sequence: 1},
+		{ID: 8, ProductID: 8, SKU: "SKU-8", SupplierID: 3, SupplierName: "Nordic Technical Fabrics", VendorCode: "NTF-VEST08", MinQty: 5, Price: 78.00, Currency: "USD", DelayDays: 5, Sequence: 1},
+	}
+}

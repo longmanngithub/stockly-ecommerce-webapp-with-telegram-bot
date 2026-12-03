@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -187,9 +188,93 @@ CREATE TABLE IF NOT EXISTS inventory.idempotency_keys (
 );
 
 ALTER TABLE inventory.products ADD COLUMN IF NOT EXISTS image_url TEXT NOT NULL DEFAULT '';
+ALTER TABLE inventory.products ADD COLUMN IF NOT EXISTS tags JSONB NOT NULL DEFAULT '[]';
+ALTER TABLE inventory.products ADD COLUMN IF NOT EXISTS attributes JSONB NOT NULL DEFAULT '{}';
+ALTER TABLE inventory.products ADD COLUMN IF NOT EXISTS weight NUMERIC(10, 3) NOT NULL DEFAULT 0;
+ALTER TABLE inventory.products ADD COLUMN IF NOT EXISTS tracking VARCHAR(16) NOT NULL DEFAULT 'none';
+
+CREATE TABLE IF NOT EXISTS inventory.suppliers (
+  id BIGSERIAL PRIMARY KEY,
+  name TEXT NOT NULL,
+  code VARCHAR(32) NOT NULL UNIQUE,
+  email TEXT NOT NULL DEFAULT '',
+  phone TEXT NOT NULL DEFAULT '',
+  country_code VARCHAR(8) NOT NULL DEFAULT 'US',
+  city TEXT NOT NULL DEFAULT '',
+  lead_time_days INT NOT NULL DEFAULT 5,
+  active BOOLEAN NOT NULL DEFAULT TRUE,
+  notes TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS inventory.product_supplierinfo (
+  id BIGSERIAL PRIMARY KEY,
+  product_id BIGINT NOT NULL REFERENCES inventory.products(id) ON DELETE CASCADE,
+  supplier_id BIGINT NOT NULL REFERENCES inventory.suppliers(id) ON DELETE CASCADE,
+  vendor_code VARCHAR(64) NOT NULL DEFAULT '',
+  min_qty NUMERIC(14, 4) NOT NULL DEFAULT 1,
+  price NUMERIC(12, 2) NOT NULL DEFAULT 0,
+  currency VARCHAR(8) NOT NULL DEFAULT 'USD',
+  delay_days INT NOT NULL DEFAULT 5,
+  sequence INT NOT NULL DEFAULT 1,
+  UNIQUE (product_id, supplier_id)
+);
+
+CREATE TABLE IF NOT EXISTS inventory.purchase_orders (
+  id BIGSERIAL PRIMARY KEY,
+  name VARCHAR(40) NOT NULL UNIQUE,
+  supplier_id BIGINT NOT NULL REFERENCES inventory.suppliers(id),
+  warehouse_id BIGINT NOT NULL REFERENCES inventory.warehouses(id),
+  origin VARCHAR(64) NOT NULL DEFAULT '',
+  state VARCHAR(24) NOT NULL DEFAULT 'draft',
+  amount_total NUMERIC(14, 2) NOT NULL DEFAULT 0,
+  currency VARCHAR(8) NOT NULL DEFAULT 'USD',
+  expected_date TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  receipt_picking_id BIGINT REFERENCES inventory.stock_pickings(id) ON DELETE SET NULL,
+  notes TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS inventory.purchase_order_lines (
+  id BIGSERIAL PRIMARY KEY,
+  order_id BIGINT NOT NULL REFERENCES inventory.purchase_orders(id) ON DELETE CASCADE,
+  product_id BIGINT NOT NULL REFERENCES inventory.products(id),
+  sku VARCHAR(40) NOT NULL,
+  product_name TEXT NOT NULL,
+  quantity NUMERIC(14, 4) NOT NULL,
+  received_qty NUMERIC(14, 4) NOT NULL DEFAULT 0,
+  price_unit NUMERIC(12, 2) NOT NULL DEFAULT 0,
+  subtotal NUMERIC(14, 2) NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS inventory.stock_lots (
+  id BIGSERIAL PRIMARY KEY,
+  name VARCHAR(64) NOT NULL UNIQUE,
+  product_id BIGINT NOT NULL REFERENCES inventory.products(id) ON DELETE CASCADE,
+  sku VARCHAR(40) NOT NULL,
+  quantity NUMERIC(14, 4) NOT NULL DEFAULT 0,
+  expiration_date TIMESTAMPTZ,
+  note TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS inventory.stock_scraps (
+  id BIGSERIAL PRIMARY KEY,
+  name VARCHAR(40) NOT NULL UNIQUE,
+  product_id BIGINT NOT NULL REFERENCES inventory.products(id),
+  sku VARCHAR(40) NOT NULL,
+  quantity NUMERIC(14, 4) NOT NULL,
+  location_id BIGINT NOT NULL REFERENCES inventory.locations(id),
+  reason TEXT NOT NULL DEFAULT '',
+  state VARCHAR(24) NOT NULL DEFAULT 'done',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 CREATE INDEX IF NOT EXISTS idx_stock_moves_prod_state ON inventory.stock_moves (product_id, state);
 CREATE INDEX IF NOT EXISTS idx_stock_pickings_origin_state ON inventory.stock_pickings (origin, state);
 CREATE INDEX IF NOT EXISTS idx_idempotency_created_at ON inventory.idempotency_keys (created_at);
+CREATE INDEX IF NOT EXISTS idx_po_state_supplier ON inventory.purchase_orders (state, supplier_id);
+CREATE INDEX IF NOT EXISTS idx_lots_sku ON inventory.stock_lots (sku);
 DELETE FROM inventory.idempotency_keys WHERE created_at < NOW() - INTERVAL '24 hours';
 `
 	if _, err := r.pool.Exec(ctx, ddl); err != nil {
@@ -201,7 +286,7 @@ DELETE FROM inventory.idempotency_keys WHERE created_at < NOW() - INTERVAL '24 h
 		return err
 	}
 	if count > 0 {
-		return nil
+		return r.ensureERPSeed(ctx)
 	}
 
 	tx, err := r.pool.Begin(ctx)
@@ -288,7 +373,10 @@ DELETE FROM inventory.idempotency_keys WHERE created_at < NOW() - INTERVAL '24 h
 		return err
 	}
 
-	return tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	return r.ensureERPSeed(ctx)
 }
 
 const productSelectSQL = `
@@ -297,6 +385,8 @@ SELECT
   COALESCE(p.category_id, 0), COALESCE(c.name, ''), COALESCE(c.parent_path, ''),
   p.list_price::float8, p.old_price::float8, p.standard_price::float8,
   p.uom_name, p.active, p.sale_ok, p.image_tag, COALESCE(p.image_url, ''),
+  COALESCE(p.tags, '[]'::jsonb), COALESCE(p.attributes, '{}'::jsonb),
+  COALESCE(p.weight, 0)::float8, COALESCE(p.tracking, 'none'),
   COALESCE(q.quantity, 0)::float8 AS qty_available,
   COALESCE(q.reserved_quantity, 0)::float8 AS reserved_qty,
   COALESCE((
@@ -319,13 +409,21 @@ LEFT JOIN inventory.stock_orderpoints op ON op.product_id = p.id AND op.location
 func scanProductRow(row pgx.Row) (domain.Product, error) {
 	var p domain.Product
 	var typ string
+	var tagsRaw, attrsRaw []byte
 	err := row.Scan(
 		&p.ID, &p.SKU, &p.Barcode, &p.Name, &p.Description, &typ, &p.IsStorable,
 		&p.CategoryID, &p.CategoryName, &p.CategoryPath,
 		&p.ListPrice, &p.OldPrice, &p.StandardPrice,
 		&p.UoMName, &p.Active, &p.SaleOK, &p.ImageTag, &p.ImageURL,
+		&tagsRaw, &attrsRaw, &p.Weight, &p.Tracking,
 		&p.QtyAvailable, &p.ReservedQty, &p.IncomingQty, &p.OutgoingQty, &p.MinQty,
 	)
+	if len(tagsRaw) > 0 {
+		_ = json.Unmarshal(tagsRaw, &p.Tags)
+	}
+	if len(attrsRaw) > 0 {
+		_ = json.Unmarshal(attrsRaw, &p.Attributes)
+	}
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return domain.Product{}, domain.ErrNotFound
@@ -411,11 +509,24 @@ func (r *PostgresRepository) CreateProduct(ctx context.Context, in domain.Create
 		oldPrice = in.ListPrice
 	}
 
+	tracking := strings.TrimSpace(in.Tracking)
+	if tracking == "" {
+		tracking = "none"
+	}
+	tagsBytes, _ := json.Marshal(in.Tags)
+	if len(in.Tags) == 0 {
+		tagsBytes = []byte("[]")
+	}
+	attrsBytes, _ := json.Marshal(in.Attributes)
+	if len(in.Attributes) == 0 {
+		attrsBytes = []byte("{}")
+	}
+
 	var id int64
 	err = tx.QueryRow(ctx, `
-		INSERT INTO inventory.products (sku, barcode, name, description, type, is_storable, category_id, list_price, old_price, standard_price, image_url)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id
-	`, strings.TrimSpace(in.SKU), in.Barcode, in.Name, in.Description, string(in.Type), isStorable, catID, in.ListPrice, oldPrice, in.StandardPrice, strings.TrimSpace(in.ImageURL)).Scan(&id)
+		INSERT INTO inventory.products (sku, barcode, name, description, type, is_storable, category_id, list_price, old_price, standard_price, image_url, tags, attributes, weight, tracking)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13::jsonb, $14, $15) RETURNING id
+	`, strings.TrimSpace(in.SKU), in.Barcode, in.Name, in.Description, string(in.Type), isStorable, catID, in.ListPrice, oldPrice, in.StandardPrice, strings.TrimSpace(in.ImageURL), string(tagsBytes), string(attrsBytes), in.Weight, tracking).Scan(&id)
 	if err != nil {
 		return domain.Product{}, err
 	}
@@ -485,12 +596,36 @@ func (r *PostgresRepository) UpdateProduct(ctx context.Context, sku string, in d
 	if in.ImageURL != nil {
 		imageURL = strings.TrimSpace(*in.ImageURL)
 	}
+	tags := current.Tags
+	if in.Tags != nil {
+		tags = *in.Tags
+	}
+	attrs := current.Attributes
+	if in.Attributes != nil {
+		attrs = *in.Attributes
+	}
+	weight := current.Weight
+	if in.Weight != nil {
+		weight = *in.Weight
+	}
+	tracking := current.Tracking
+	if in.Tracking != nil && strings.TrimSpace(*in.Tracking) != "" {
+		tracking = strings.TrimSpace(*in.Tracking)
+	}
+	tagsBytes, _ := json.Marshal(tags)
+	if len(tags) == 0 {
+		tagsBytes = []byte("[]")
+	}
+	attrsBytes, _ := json.Marshal(attrs)
+	if len(attrs) == 0 {
+		attrsBytes = []byte("{}")
+	}
 
 	_, err = r.pool.Exec(ctx, `
 		UPDATE inventory.products
-		SET name=$1, description=$2, category_id=$3, list_price=$4, old_price=$5, standard_price=$6, active=$7, sale_ok=$8, image_url=$9, updated_at=NOW()
-		WHERE id=$10
-	`, name, desc, catID, listPrice, oldPrice, stdPrice, active, saleOK, imageURL, current.ID)
+		SET name=$1, description=$2, category_id=$3, list_price=$4, old_price=$5, standard_price=$6, active=$7, sale_ok=$8, image_url=$9, tags=$10::jsonb, attributes=$11::jsonb, weight=$12, tracking=$13, updated_at=NOW()
+		WHERE id=$14
+	`, name, desc, catID, listPrice, oldPrice, stdPrice, active, saleOK, imageURL, string(tagsBytes), string(attrsBytes), weight, tracking, current.ID)
 	if err != nil {
 		return domain.Product{}, err
 	}

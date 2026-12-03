@@ -90,7 +90,7 @@ async function handleProxy(
   }
 
   const internalSecret = (process.env.INTERNAL_SERVICE_SECRET || "").trim();
-  if (internalSecret && isStaff) {
+  if (internalSecret && isStaff && service !== "orders") {
     headers.set("x-internal-secret", internalSecret);
   }
 

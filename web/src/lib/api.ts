@@ -1,9 +1,24 @@
+export type UserRoleName =
+  | "super_admin"
+  | "admin"
+  | "sales_manager"
+  | "salesman"
+  | "inventory_manager"
+  | "inventory_user"
+  | "purchasing_manager"
+  | "viewer"
+  | "customer";
+
 export interface AuthUser {
   id: number;
   name: string;
   email: string;
-  role: "admin" | "salesman" | "inventory_user" | "customer";
+  role: UserRoleName;
+  permissions?: string[];
   partner_id?: number | null;
+  avatar_url?: string | null;
+  is_active?: boolean;
+  onboarding_completed?: boolean;
 }
 
 export interface PaginationMeta {
@@ -11,6 +26,7 @@ export interface PaginationMeta {
   per_page: number;
   total: number;
   total_pages: number;
+  has_more?: boolean;
 }
 
 export interface Product {
@@ -39,6 +55,10 @@ export interface Product {
   is_low_stock: boolean;
   image_tag?: string;
   image_url?: string;
+  tags?: string[];
+  attributes?: Record<string, string>;
+  weight?: number;
+  tracking?: "none" | "lot" | "serial";
 }
 
 export interface Category {
@@ -257,6 +277,203 @@ export interface AuditLogEntry {
   created_at: string;
 }
 
+export interface Supplier {
+  id: number;
+  name: string;
+  code: string;
+  email: string;
+  phone: string;
+  country_code: string;
+  city: string;
+  lead_time_days: number;
+  active: boolean;
+  notes?: string;
+  sku_count?: number;
+}
+
+export interface ProductSupplierInfo {
+  id: number;
+  sku: string;
+  product_name?: string;
+  supplier_id: number;
+  supplier_name: string;
+  vendor_code: string;
+  min_qty: number;
+  price: number;
+  currency: string;
+  delay_days: number;
+  sequence: number;
+}
+
+export interface PurchaseOrder {
+  id: number;
+  name: string;
+  supplier_id: number;
+  supplier_name: string;
+  warehouse_id: number;
+  warehouse_code: string;
+  origin?: string;
+  state: string;
+  amount_total: number;
+  currency: string;
+  expected_date: string;
+  receipt_ref?: string;
+  notes?: string;
+  lines: Array<{
+    id: number;
+    sku: string;
+    product_name: string;
+    quantity: number;
+    received_qty: number;
+    price_unit: number;
+    subtotal: number;
+  }>;
+  created_at: string;
+}
+
+export interface Warehouse {
+  id: number;
+  code: string;
+  name: string;
+}
+
+export interface StockLocation {
+  id: number;
+  name: string;
+  complete_name: string;
+  usage: string;
+  warehouse_id?: number | null;
+}
+
+export interface StockLot {
+  id: number;
+  name: string;
+  sku: string;
+  product_name: string;
+  quantity: number;
+  expiration_date?: string | null;
+  note?: string;
+  created_at: string;
+}
+
+export interface StockScrap {
+  id: number;
+  name: string;
+  sku: string;
+  product_name: string;
+  quantity: number;
+  reason: string;
+  state: string;
+  created_at: string;
+}
+
+export interface ManagedUser {
+  id: number;
+  name: string;
+  email: string;
+  role: UserRoleName;
+  custom_role_id?: number | null;
+  custom_role_name?: string | null;
+  avatar_url?: string | null;
+  is_active: boolean;
+  last_login_at?: string | null;
+  permissions: string[];
+  overrides: Array<{ key: string; effect: "grant" | "revoke" }>;
+  created_at: string;
+}
+
+export interface PermissionDef {
+  id: number;
+  key: string;
+  group: string;
+  label: string;
+  description?: string;
+}
+
+export interface RoleDef {
+  id: number;
+  slug: string;
+  name: string;
+  description?: string;
+  is_system: boolean;
+  permissions: string[];
+}
+
+export interface PlatformSettings {
+  id: number;
+  company_name: string;
+  company_logo_url?: string | null;
+  currency: string;
+  default_tax_rate: number;
+  country_code: string;
+  timezone: string;
+  default_warehouse_code: string;
+  auto_replenish_enabled: boolean;
+  s3_enabled: boolean;
+  telegram_bot_username?: string | null;
+  onboarding_completed_at?: string | null;
+}
+
+export interface Invoice {
+  id: number;
+  name: string;
+  sale_order_id: number;
+  order_name?: string;
+  partner_name: string;
+  state: "draft" | "posted" | "paid" | "cancel";
+  amount_total: number;
+  amount_paid: number;
+  payment_method?: string | null;
+  due_date?: string | null;
+  paid_at?: string | null;
+}
+
+export interface QuotationTemplate {
+  id: number;
+  name: string;
+  note?: string | null;
+  validity_days: number;
+  lines: Array<{
+    id: number;
+    sku: string;
+    product_name: string;
+    quantity: number;
+    price_unit: number;
+  }>;
+}
+
+export interface ActivityItem {
+  id: number;
+  res_model: string;
+  res_id: string;
+  activity_type: "call" | "email" | "meeting" | "todo";
+  summary: string;
+  note?: string | null;
+  due_date?: string | null;
+  assigned_to_name?: string | null;
+  state: "open" | "done";
+}
+
+export interface ScheduledJobItem {
+  id: number;
+  code: string;
+  name: string;
+  interval_minutes: number;
+  active: boolean;
+  last_run_at?: string | null;
+  last_status: string;
+  last_output?: string | null;
+}
+
+export interface SessionInfo {
+  id: number;
+  name: string;
+  current: boolean;
+  last_used_at?: string | null;
+  expires_at?: string | null;
+  created_at?: string | null;
+}
+
 export type ReportSummary = SummaryReport;
 
 export interface SystemStatusResponse {
@@ -373,6 +590,9 @@ export const api = {
     old_price?: number;
     initial_stock?: number;
     image_url?: string;
+    tags?: string[];
+    weight?: number;
+    tracking?: string;
   }) =>
     apiFetch<Product>("/api/proxy/inventory/api/v1/products", {
       method: "POST",
@@ -380,7 +600,15 @@ export const api = {
     }),
   updateProduct: (
     sku: string,
-    body: { name?: string; list_price?: number; old_price?: number; image_url?: string }
+    body: {
+      name?: string;
+      list_price?: number;
+      old_price?: number;
+      image_url?: string;
+      tags?: string[];
+      weight?: number;
+      tracking?: string;
+    }
   ) =>
     apiFetch<Product>(`/api/proxy/inventory/api/v1/products/${encodeURIComponent(sku)}`, {
       method: "PATCH",
@@ -492,4 +720,279 @@ export const api = {
         body: JSON.stringify(body),
       }
     ),
+
+  // Multi-Warehouse, Returns, Lots & Scrap
+  listWarehouses: () => apiFetch<{ data: Warehouse[] }>("/api/proxy/inventory/api/v1/warehouses"),
+  createWarehouse: (body: { code: string; name: string }) =>
+    apiFetch<Warehouse>("/api/proxy/inventory/api/v1/warehouses", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  listLocations: () => apiFetch<{ data: StockLocation[] }>("/api/proxy/inventory/api/v1/locations"),
+  createPicking: (body: {
+    origin: string;
+    picking_type: "incoming" | "outgoing" | "internal";
+    lines: Array<{ sku: string; qty: number }>;
+  }) =>
+    apiFetch<Picking>("/api/proxy/inventory/api/v1/stock/pickings", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  returnPicking: (id: number) =>
+    apiFetch<Picking>(`/api/proxy/inventory/api/v1/stock/pickings/${id}/return`, { method: "POST" }),
+  listLots: (sku?: string) =>
+    apiFetch<{ data: StockLot[] }>(`/api/proxy/inventory/api/v1/stock/lots${buildQuery({ sku })}`),
+  createLot: (body: { sku: string; name?: string; quantity: number; expiration_date?: string; note?: string }) =>
+    apiFetch<StockLot>("/api/proxy/inventory/api/v1/stock/lots", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  listScraps: () => apiFetch<{ data: StockScrap[] }>("/api/proxy/inventory/api/v1/stock/scraps"),
+  createScrap: (body: { sku: string; quantity: number; reason: string }) =>
+    apiFetch<StockScrap>("/api/proxy/inventory/api/v1/stock/scraps", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  // Suppliers, Vendor Pricelists, Purchase Orders & Replenishment
+  listSuppliers: (search?: string) =>
+    apiFetch<{ data: Supplier[] }>(`/api/proxy/inventory/api/v1/suppliers${buildQuery({ search })}`),
+  createSupplier: (body: {
+    name: string;
+    code?: string;
+    email?: string;
+    phone?: string;
+    country_code?: string;
+    city?: string;
+    lead_time_days?: number;
+    notes?: string;
+  }) =>
+    apiFetch<Supplier>("/api/proxy/inventory/api/v1/suppliers", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  updateSupplier: (id: number, body: Partial<Supplier>) =>
+    apiFetch<Supplier>(`/api/proxy/inventory/api/v1/suppliers/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+  listProductSuppliers: (sku: string) =>
+    apiFetch<{ data: ProductSupplierInfo[] }>(
+      `/api/proxy/inventory/api/v1/products/${encodeURIComponent(sku)}/suppliers`
+    ),
+  upsertProductSupplier: (
+    sku: string,
+    body: { supplier_id: number; vendor_code?: string; min_qty: number; price: number; delay_days?: number }
+  ) =>
+    apiFetch<ProductSupplierInfo>(
+      `/api/proxy/inventory/api/v1/products/${encodeURIComponent(sku)}/suppliers`,
+      { method: "POST", body: JSON.stringify(body) }
+    ),
+  deleteProductSupplier: (sku: string, id: number) =>
+    apiFetch<{ deleted: boolean }>(
+      `/api/proxy/inventory/api/v1/products/${encodeURIComponent(sku)}/suppliers/${id}`,
+      { method: "DELETE" }
+    ),
+  listPurchaseOrders: (status?: string) =>
+    apiFetch<{ data: PurchaseOrder[] }>(
+      `/api/proxy/inventory/api/v1/purchase-orders${buildQuery({ status })}`
+    ),
+  createPurchaseOrder: (body: {
+    supplier_id: number;
+    warehouse_id?: number;
+    origin?: string;
+    notes?: string;
+    auto_confirm?: boolean;
+    lines: Array<{ sku: string; quantity: number; price_unit?: number }>;
+  }) =>
+    apiFetch<PurchaseOrder>("/api/proxy/inventory/api/v1/purchase-orders", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  confirmPurchaseOrder: (id: number) =>
+    apiFetch<PurchaseOrder>(`/api/proxy/inventory/api/v1/purchase-orders/${id}/confirm`, {
+      method: "POST",
+    }),
+  receivePurchaseOrder: (id: number) =>
+    apiFetch<PurchaseOrder>(`/api/proxy/inventory/api/v1/purchase-orders/${id}/receive`, {
+      method: "POST",
+    }),
+  cancelPurchaseOrder: (id: number) =>
+    apiFetch<PurchaseOrder>(`/api/proxy/inventory/api/v1/purchase-orders/${id}/cancel`, {
+      method: "POST",
+    }),
+  runAutoReplenishment: () =>
+    apiFetch<{ purchase_orders: PurchaseOrder[]; items_ordered: number }>(
+      "/api/proxy/inventory/api/v1/replenishment/run",
+      { method: "POST" }
+    ),
+  replenishProduct: (sku: string, body?: { quantity?: number; supplier_id?: number; auto_confirm?: boolean }) =>
+    apiFetch<PurchaseOrder>(
+      `/api/proxy/inventory/api/v1/stock/orderpoints/${encodeURIComponent(sku)}/replenish`,
+      { method: "POST", body: JSON.stringify(body || {}) }
+    ),
+
+  // Quotations, Templates, Invoices & Activities
+  sendQuotation: (name: string) =>
+    apiFetch<SaleOrder>(`/api/proxy/orders/api/orders/${encodeURIComponent(name)}/send-quotation`, {
+      method: "POST",
+    }),
+  addOrderNote: (name: string, body: { body: string; channel?: "note" | "email" }) =>
+    apiFetch<NotificationItem>(`/api/proxy/orders/api/orders/${encodeURIComponent(name)}/notes`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  listInvoices: (params?: { page?: number; per_page?: number; state?: string }) =>
+    apiFetch<{ data: Invoice[]; meta?: PaginationMeta }>(
+      `/api/proxy/orders/api/invoices${buildQuery(params)}`
+    ),
+  createInvoiceFromOrder: (name: string) =>
+    apiFetch<Invoice>(`/api/proxy/orders/api/orders/${encodeURIComponent(name)}/invoice`, {
+      method: "POST",
+    }),
+  postInvoice: (id: number) =>
+    apiFetch<Invoice>(`/api/proxy/orders/api/invoices/${id}/post`, { method: "POST" }),
+  payInvoice: (id: number, paymentMethod = "card") =>
+    apiFetch<Invoice>(`/api/proxy/orders/api/invoices/${id}/pay`, {
+      method: "POST",
+      body: JSON.stringify({ payment_method: paymentMethod }),
+    }),
+  listQuotationTemplates: () =>
+    apiFetch<{ data: QuotationTemplate[] }>("/api/proxy/orders/api/quotation-templates"),
+  createQuotationTemplate: (body: {
+    name: string;
+    note?: string;
+    validity_days?: number;
+    lines: Array<{ sku: string; product_name?: string; quantity: number; price_unit?: number }>;
+  }) =>
+    apiFetch<QuotationTemplate>("/api/proxy/orders/api/quotation-templates", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  deleteQuotationTemplate: (id: number) =>
+    apiFetch<{ deleted: boolean }>(`/api/proxy/orders/api/quotation-templates/${id}`, {
+      method: "DELETE",
+    }),
+  listActivities: (resModel?: string, resId?: string) =>
+    apiFetch<{ data: ActivityItem[] }>(
+      `/api/proxy/orders/api/activities${buildQuery({ res_model: resModel, res_id: resId })}`
+    ),
+  createActivity: (body: {
+    res_model: string;
+    res_id: string;
+    activity_type: "call" | "email" | "meeting" | "todo";
+    summary: string;
+    due_date?: string;
+  }) =>
+    apiFetch<ActivityItem>("/api/proxy/orders/api/activities", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  completeActivity: (id: number) =>
+    apiFetch<ActivityItem>(`/api/proxy/orders/api/activities/${id}/complete`, { method: "PATCH" }),
+
+  // RBAC Users & Roles
+  listUsers: (params?: { page?: number; per_page?: number; search?: string; role?: string }) =>
+    apiFetch<{ data: ManagedUser[]; meta?: PaginationMeta }>(
+      `/api/proxy/orders/api/users${buildQuery(params)}`
+    ),
+  createUser: (body: {
+    name: string;
+    email: string;
+    password: string;
+    role: UserRoleName;
+    custom_role_id?: number | null;
+    avatar_url?: string | null;
+    permission_overrides?: Array<{ key: string; effect: "grant" | "revoke" }>;
+  }) =>
+    apiFetch<ManagedUser>("/api/proxy/orders/api/users", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  updateUser: (
+    id: number,
+    body: Partial<{
+      name: string;
+      role: UserRoleName;
+      custom_role_id: number | null;
+      clear_custom_role: boolean;
+      avatar_url: string | null;
+      is_active: boolean;
+      password: string;
+      permission_overrides: Array<{ key: string; effect: "grant" | "revoke" }>;
+    }>
+  ) =>
+    apiFetch<ManagedUser>(`/api/proxy/orders/api/users/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+  deactivateUser: (id: number) =>
+    apiFetch<{ deactivated: boolean }>(`/api/proxy/orders/api/users/${id}`, { method: "DELETE" }),
+  listPermissions: () =>
+    apiFetch<{ data: PermissionDef[] }>("/api/proxy/orders/api/permissions"),
+  listRoles: () => apiFetch<{ data: RoleDef[] }>("/api/proxy/orders/api/roles"),
+  createRole: (body: { name: string; description?: string; permissions: string[] }) =>
+    apiFetch<RoleDef>("/api/proxy/orders/api/roles", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  updateRole: (id: number, body: { name?: string; description?: string; permissions?: string[] }) =>
+    apiFetch<RoleDef>(`/api/proxy/orders/api/roles/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+  deleteRole: (id: number) =>
+    apiFetch<{ deleted: boolean }>(`/api/proxy/orders/api/roles/${id}`, { method: "DELETE" }),
+
+  // Onboarding, Settings, Account & Scheduled Jobs
+  onboardingStatus: () =>
+    apiFetch<{ completed: boolean; settings: PlatformSettings }>(
+      "/api/proxy/orders/api/onboarding/status"
+    ),
+  completeOnboarding: (body: {
+    company_name: string;
+    company_logo_url?: string;
+    currency: string;
+    default_tax_rate?: number;
+    country_code: string;
+    timezone?: string;
+    default_warehouse_code?: string;
+    default_warehouse_name?: string;
+    default_supplier_name?: string;
+    default_supplier_email?: string;
+    auto_replenish_enabled?: boolean;
+    s3_enabled?: boolean;
+    telegram_bot_username?: string;
+  }) =>
+    apiFetch<{ completed: boolean; settings: PlatformSettings }>(
+      "/api/proxy/orders/api/onboarding/complete",
+      { method: "POST", body: JSON.stringify(body) }
+    ),
+  getSettings: () => apiFetch<{ settings: PlatformSettings }>("/api/proxy/orders/api/settings"),
+  updateSettings: (body: Partial<PlatformSettings>) =>
+    apiFetch<{ settings: PlatformSettings }>("/api/proxy/orders/api/settings", {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+  updateProfile: (body: { name?: string; avatar_url?: string | null }) =>
+    apiFetch<AuthUser>("/api/proxy/orders/api/account/profile", {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+  changePassword: (body: { current_password: string; new_password: string }) =>
+    apiFetch<{ updated: boolean }>("/api/proxy/orders/api/account/password", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  listSessions: () => apiFetch<{ data: SessionInfo[] }>("/api/proxy/orders/api/account/sessions"),
+  revokeSession: (id: number) =>
+    apiFetch<{ revoked: boolean }>(`/api/proxy/orders/api/account/sessions/${id}`, {
+      method: "DELETE",
+    }),
+  listScheduledJobs: () =>
+    apiFetch<{ data: ScheduledJobItem[] }>("/api/proxy/orders/api/scheduled-jobs"),
+  runScheduledJob: (code: string) =>
+    apiFetch<ScheduledJobItem>(`/api/proxy/orders/api/scheduled-jobs/${encodeURIComponent(code)}/run`, {
+      method: "POST",
+    }),
 };

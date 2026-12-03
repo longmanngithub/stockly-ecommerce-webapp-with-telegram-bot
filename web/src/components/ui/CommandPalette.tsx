@@ -84,9 +84,9 @@ export function CommandPalette({
       aria-modal="true"
       aria-label="Global Search"
     >
-      <div className="fixed inset-0 bg-black/55 backdrop-blur-[2px]" onClick={onClose} />
+      <div className="fixed inset-0 bg-black/55" onClick={onClose} />
 
-      <div className="relative z-10 w-full max-w-xl rounded-[16px] border border-[var(--border-visible)] bg-[var(--surface)] shadow-2xl overflow-hidden">
+      <div className="relative z-10 w-full max-w-xl rounded-[16px] border border-[var(--border-visible)] bg-[var(--surface)] overflow-hidden">
         <div className="px-4 py-3 border-b border-[var(--border)] flex items-center gap-3">
           <Search className="w-4 h-4 text-[var(--text-secondary)] shrink-0" />
           <input

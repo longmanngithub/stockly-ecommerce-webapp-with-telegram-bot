@@ -27,6 +27,10 @@ class SaleOrder extends Model
         'idempotency_key',
         'note',
         'date_order',
+        'validity_date',
+        'payment_terms',
+        'client_order_ref',
+        'salesperson_id',
     ];
 
     protected $casts = [
@@ -37,7 +41,13 @@ class SaleOrder extends Model
         'amount_tax' => 'float',
         'amount_total' => 'float',
         'date_order' => 'datetime',
+        'validity_date' => 'date',
     ];
+
+    public function invoices(): HasMany
+    {
+        return $this->hasMany(Invoice::class, 'sale_order_id');
+    }
 
     public function partner(): BelongsTo
     {

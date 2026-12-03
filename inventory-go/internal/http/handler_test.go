@@ -111,13 +111,21 @@ func TestProbesMetricsPaginationAndInternalSecret(t *testing.T) {
 	}
 	var pageBody struct {
 		Data []map[string]any `json:"data"`
-		Meta map[string]int   `json:"meta"`
+		Meta map[string]any   `json:"meta"`
 	}
 	if err := json.Unmarshal(pageRec.Body.Bytes(), &pageBody); err != nil {
 		t.Fatalf("decode pageBody: %v", err)
 	}
-	if len(pageBody.Data) != 3 || pageBody.Meta["total"] != 8 || pageBody.Meta["total_pages"] != 3 {
+	if len(pageBody.Data) != 3 || pageBody.Meta["total"] != float64(8) || pageBody.Meta["total_pages"] != float64(3) || pageBody.Meta["has_more"] != true {
 		t.Fatalf("unexpected pagination result: len=%d meta=%v", len(pageBody.Data), pageBody.Meta)
+	}
+
+	// Suppliers listing
+	supReq := httptest.NewRequest(http.MethodGet, "/api/v1/suppliers", nil)
+	supRec := httptest.NewRecorder()
+	handler.ServeHTTP(supRec, supReq)
+	if supRec.Code != http.StatusOK || !strings.Contains(supRec.Body.String(), "Atelier Textile Mill") {
+		t.Fatalf("unexpected suppliers response: %d %s", supRec.Code, supRec.Body.String())
 	}
 
 	// Mutating endpoint without secret -> 401

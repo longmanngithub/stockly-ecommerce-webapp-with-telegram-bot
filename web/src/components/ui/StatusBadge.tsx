@@ -4,25 +4,40 @@ import React from "react";
 
 const TONE_CLASSES: Record<string, string> = {
   done: "border-[var(--success)]/35 bg-[var(--success)]/10 text-[var(--success)]",
+  paid: "border-[var(--success)]/35 bg-[var(--success)]/10 text-[var(--success)]",
   full: "border-[var(--success)]/35 bg-[var(--success)]/10 text-[var(--success)]",
   sale: "border-[var(--success)]/35 bg-[var(--success)]/10 text-[var(--success)]",
   delivered: "border-[var(--success)]/35 bg-[var(--success)]/10 text-[var(--success)]",
   assigned: "border-[var(--border-visible)] bg-[var(--surface-raised)] text-[var(--text-display)]",
   confirmed: "border-[var(--border-visible)] bg-[var(--surface-raised)] text-[var(--text-display)]",
+  purchase: "border-[var(--border-visible)] bg-[var(--surface-raised)] text-[var(--text-display)]",
+  posted: "border-[var(--border-visible)] bg-[var(--surface-raised)] text-[var(--text-display)]",
+  sent: "border-[var(--border-visible)] bg-[var(--surface-raised)] text-[var(--text-display)]",
   partial: "border-[var(--warning)]/40 bg-[var(--warning)]/10 text-[var(--warning)]",
   waiting: "border-[var(--warning)]/40 bg-[var(--warning)]/10 text-[var(--warning)]",
+  open: "border-[var(--warning)]/40 bg-[var(--warning)]/10 text-[var(--warning)]",
   draft: "border-[var(--border-visible)] bg-transparent text-[var(--text-secondary)]",
   pending: "border-[var(--border-visible)] bg-transparent text-[var(--text-secondary)]",
   cancel: "border-[var(--accent)]/35 bg-[var(--accent-subtle)] text-[var(--accent)]",
   low: "border-[var(--accent)]/35 bg-[var(--accent-subtle)] text-[var(--accent)]",
+  inactive: "border-[var(--accent)]/35 bg-[var(--accent-subtle)] text-[var(--accent)]",
+  super_admin: "border-[var(--accent)] bg-[var(--accent)] text-white",
   admin: "border-[var(--border-visible)] bg-[var(--surface-invert)] text-[var(--text-on-invert)]",
+  sales_manager: "border-[var(--border-visible)] bg-[var(--surface-raised)] text-[var(--text-display)]",
+  inventory_manager: "border-[var(--border-visible)] bg-[var(--surface-raised)] text-[var(--text-display)]",
+  purchasing_manager: "border-[var(--border-visible)] bg-[var(--surface-raised)] text-[var(--text-display)]",
   salesman: "border-[var(--border-visible)] bg-[var(--surface-raised)] text-[var(--text-display)]",
   inventory_user: "border-[var(--border-visible)] bg-[var(--surface-raised)] text-[var(--text-display)]",
+  viewer: "border-[var(--border)] bg-transparent text-[var(--text-secondary)]",
   customer: "border-[var(--border)] bg-transparent text-[var(--text-secondary)]",
 };
 
 const LABELS: Record<string, string> = {
   sale: "Confirmed",
+  sent: "Quotation Sent",
+  purchase: "Incoming Ready",
+  posted: "Posted",
+  paid: "Paid",
   draft: "Draft",
   cancel: "Cancelled",
   done: "Done",
@@ -33,6 +48,7 @@ const LABELS: Record<string, string> = {
   waiting: "Waiting",
   delivered: "Delivered",
   pending: "Pending",
+  super_admin: "Super Admin",
 };
 
 export function StatusBadge({

@@ -81,6 +81,7 @@ final class OrderController extends Controller
                 'per_page' => $paginator->perPage(),
                 'total' => $paginator->total(),
                 'total_pages' => $paginator->lastPage(),
+                'has_more' => $paginator->hasMorePages(),
             ],
         ]);
     }
@@ -223,5 +224,52 @@ final class OrderController extends Controller
         }
 
         return $payload;
+    }
+
+    public function sendQuotation(string $idOrRef, Request $request): JsonResponse
+    {
+        $order = $this->findOrder($idOrRef);
+        if ($order->state !== \App\Enums\OrderStatus::Draft && $order->state !== \App\Enums\OrderStatus::Sent) {
+            return response()->json(['error' => 'invalid_state', 'message' => 'Only draft quotations can be sent.'], 422);
+        }
+        $order->state = \App\Enums\OrderStatus::Sent;
+        if (!$order->validity_date) {
+            $order->validity_date = now()->addDays(14)->toDateString();
+        }
+        $order->save();
+
+        \App\Models\MailMessage::create([
+            'model' => 'sale.order',
+            'res_id' => $order->id,
+            'channel' => 'email',
+            'recipient' => $order->partner?->email ?? 'customer',
+            'subject' => "Quotation {$order->name} Sent",
+            'body' => "Quotation {$order->name} totaling \${$order->amount_total} was emailed to {$order->partner?->name}. Valid until {$order->validity_date?->toDateString()}.",
+            'status' => 'sent',
+        ]);
+        \App\Services\AuditLogger::record('order.quotation_sent', 'sale_order', $order->name, [], $request->attributes->get('auth_user'), $request);
+
+        return response()->json($this->serializeOrder($order->fresh(['partner', 'lines', 'messages']), includeMessages: true));
+    }
+
+    public function addNote(string $idOrRef, Request $request): JsonResponse
+    {
+        $order = $this->findOrder($idOrRef);
+        $data = $request->validate([
+            'body' => ['required', 'string', 'max:2000'],
+            'channel' => ['nullable', 'string', 'in:note,email'],
+        ]);
+        /** @var User|null $actor */
+        $actor = $request->attributes->get('auth_user');
+        $msg = \App\Models\MailMessage::create([
+            'model' => 'sale.order',
+            'res_id' => $order->id,
+            'channel' => $data['channel'] ?? 'note',
+            'recipient' => $actor?->email ?? 'staff',
+            'subject' => ($data['channel'] ?? 'note') === 'note' ? 'Internal Note' : 'Customer Message',
+            'body' => $data['body'],
+            'status' => 'logged',
+        ]);
+        return response()->json($msg, 201);
     }
 }

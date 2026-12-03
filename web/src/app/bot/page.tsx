@@ -16,7 +16,15 @@ const CUSTOMER_COMMANDS = [
   "/login",
 ];
 
-const ADMIN_COMMANDS = ["/neworders", "/inventory", "/lowstock", "/daily", "/stats"];
+const ADMIN_COMMANDS = [
+  "/neworders",
+  "/inventory",
+  "/lowstock",
+  "/suppliers",
+  "/replenish",
+  "/daily",
+  "/stats",
+];
 
 export default function BotPage() {
   const [role, setRole] = useState<"customer" | "admin">("customer");
@@ -38,7 +46,7 @@ export default function BotPage() {
       setNotifications(notifRes.data);
       setProducts(prodRes.data);
     } catch {
-      // ignore initial feed load errors
+      // silent
     }
   }, []);
 
@@ -75,16 +83,16 @@ export default function BotPage() {
   return (
     <AppShell
       title="Bot & Alerts"
-      subtitle="Interactive Telegram command simulator, /login one-time code generator, and notification feed"
+      subtitle="Interactive Telegram command runner, /login sign-in code generator, and notification dispatch feed"
       lowStockCount={lowStockCount}
     >
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        <div className="lg:col-span-7 nd-card p-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+        <div className="lg:col-span-7 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[var(--border)]">
             <div className="flex items-center gap-2">
               <Terminal className="w-4 h-4 text-[var(--accent)]" />
               <h2 className="text-base font-medium text-[var(--text-display)]">
-                Telegram Bot Command Runner
+                Telegram Command Runner
               </h2>
             </div>
 
@@ -101,15 +109,13 @@ export default function BotPage() {
           </div>
 
           {error && (
-            <div className="p-3 rounded-[10px] border border-[var(--accent)] text-xs font-mono text-[var(--accent)]">
-              {error}
+            <div className="py-2 border-b border-[var(--accent)] text-xs font-mono text-[var(--accent)]">
+              [ERROR: {error}]
             </div>
           )}
 
           <div className="space-y-2">
-            <div className="text-[10px] font-mono uppercase tracking-[0.08em] text-[var(--text-secondary)]">
-              Quick Commands
-            </div>
+            <div className="label-tech">Quick Commands</div>
             <div className="flex flex-wrap gap-1.5">
               {(role === "admin" ? [...ADMIN_COMMANDS, ...CUSTOMER_COMMANDS] : CUSTOMER_COMMANDS).map(
                 (cmd) => (
@@ -120,7 +126,7 @@ export default function BotPage() {
                       setCommand(cmd);
                       runCommand(cmd);
                     }}
-                    className="h-9 px-3 rounded-full border border-[var(--border-visible)] bg-[var(--surface-raised)] text-xs font-mono text-[var(--text-primary)] hover:border-[var(--text-display)]"
+                    className="h-9 px-3 rounded-full border border-[var(--border-visible)] text-xs font-mono text-[var(--text-primary)] hover:border-[var(--text-display)]"
                   >
                     {cmd}
                   </button>
@@ -139,8 +145,8 @@ export default function BotPage() {
             <input
               value={command}
               onChange={(e) => setCommand(e.target.value)}
-              placeholder="/products or /login or /order SKU-1 2"
-              className="h-11 flex-1 px-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm font-mono text-[var(--text-display)]"
+              placeholder="/products or /login or /replenish"
+              className="h-11 flex-1 px-4 rounded-full border border-[var(--border-visible)] bg-transparent text-sm font-mono text-[var(--text-display)]"
             />
             <button
               type="submit"
@@ -152,17 +158,14 @@ export default function BotPage() {
             </button>
           </form>
 
-          <div className="space-y-3 pt-2">
+          <div className="divide-y divide-[var(--border)] border-t border-[var(--border)]">
             {transcript.length === 0 ? (
-              <div className="p-6 rounded-[12px] border border-dashed border-[var(--border-visible)] text-center text-xs font-mono text-[var(--text-secondary)]">
-                Run any command above (including <span className="text-[var(--text-display)]">/login</span> to generate a 6-digit Web Sign-In code).
+              <div className="py-10 text-center text-xs font-mono text-[var(--text-secondary)]">
+                [RUN ANY COMMAND ABOVE — TRY /login OR /replenish]
               </div>
             ) : (
               transcript.map((item) => (
-                <div
-                  key={item.id}
-                  className="p-4 rounded-[12px] border border-[var(--border)] bg-[var(--surface-raised)] space-y-2"
-                >
+                <div key={item.id} className="py-4 space-y-2">
                   <div className="flex items-center justify-between text-[11px] font-mono text-[var(--text-secondary)]">
                     <span>&gt; {item.command}</span>
                     <StatusBadge value={item.role} />
@@ -176,29 +179,24 @@ export default function BotPage() {
           </div>
         </div>
 
-        <div className="lg:col-span-5 nd-card p-5 space-y-4">
-          <div className="flex items-center justify-between">
+        <section className="lg:col-span-5 nd-section lg:border-t-0 lg:pt-0 space-y-4">
+          <div className="flex items-center justify-between pb-3 border-b border-[var(--border)]">
             <h2 className="text-base font-medium text-[var(--text-display)]">
               Notification Dispatch Feed
             </h2>
-            <span className="text-[11px] font-mono text-[var(--text-secondary)]">
-              {notifications.length} recent
-            </span>
+            <span className="label-tech">{notifications.length} recent</span>
           </div>
 
-          <div className="space-y-2.5 max-h-[600px] overflow-y-auto pr-1">
+          <div className="divide-y divide-[var(--border)] max-h-[600px] overflow-y-auto pr-1">
             {notifications.length === 0 ? (
               <div className="py-8 text-center text-xs font-mono text-[var(--text-secondary)]">
-                No notifications logged yet.
+                [NO NOTIFICATIONS LOGGED]
               </div>
             ) : (
               notifications.map((n) => (
-                <div
-                  key={n.id}
-                  className="p-3.5 rounded-[12px] border border-[var(--border)] bg-[var(--surface-raised)] space-y-1.5"
-                >
+                <div key={n.id} className="py-3.5 space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[10px] font-mono uppercase tracking-[0.08em] text-[var(--text-secondary)]">
+                    <span className="label-tech">
                       {n.channel} · {n.recipient || "broadcast"}
                     </span>
                     <StatusBadge value={n.status} />
@@ -213,7 +211,7 @@ export default function BotPage() {
               ))
             )}
           </div>
-        </div>
+        </section>
       </div>
     </AppShell>
   );

@@ -183,7 +183,8 @@ export async function handleBotCommand(
         };
       }
 
-      case "/orders": {
+      case "/orders":
+      case "/myorders": {
         const orders = await client.listOrders({ chatId: ctx.chatId });
         if (orders.length === 0) {
           return { text: "No orders found for this Telegram chat yet. Try /order SKU-1 1." };
@@ -221,13 +222,40 @@ export async function handleBotCommand(
       // ======================== ADMIN COMMANDS ========================
       case "/admin":
       case "/admin_orders":
+      case "/neworders":
       case "/admin_inventory":
+      case "/inventory":
       case "/admin_lowstock":
+      case "/lowstock":
       case "/admin_sales":
-      case "/admin_stats": {
+      case "/daily":
+      case "/admin_stats":
+      case "/stats":
+      case "/suppliers":
+      case "/replenish": {
         if (!isAdminChat(ctx.chatId, ctx.adminChatIds)) {
           return {
             text: `[FORBIDDEN] Chat ${ctx.chatId} is not authorized for admin commands. Add it to TELEGRAM_ADMIN_CHAT_IDS.`,
+          };
+        }
+
+        if (cmd === "/suppliers") {
+          const sups = await client.listSuppliers();
+          const lines = sups.map(
+            (s) => `${s.code} | ${s.name} · Lead ${s.lead_time_days}d · ${s.sku_count ?? 0} SKUs`
+          );
+          return { text: `SUPPLIERS (${sups.length})\n\n${lines.join("\n") || "None"}` };
+        }
+
+        if (cmd === "/replenish") {
+          const res = await client.runReplenishment();
+          const pos = (res.purchase_orders || []).map(
+            (p) => `${p.name} -> ${p.supplier_name} ($${p.amount_total.toFixed(2)})`
+          );
+          return {
+            text: res.items_ordered > 0
+              ? `AUTO-REPLENISHMENT COMPLETE (${res.items_ordered} SKUs)\n\n${pos.join("\n")}`
+              : "[OK] No low-stock orderpoints require replenishment.",
           };
         }
 
@@ -243,12 +271,16 @@ export async function handleBotCommand(
                 { label: "Low Stock", callbackData: "/admin_lowstock" },
                 { label: "Daily Sales", callbackData: "/admin_sales" },
               ],
+              [
+                { label: "Suppliers", callbackData: "/suppliers" },
+                { label: "Replenish", callbackData: "/replenish" },
+              ],
               [{ label: "Order Stats", callbackData: "/admin_stats" }],
             ],
           };
         }
 
-        if (cmd === "/admin_orders") {
+        if (cmd === "/admin_orders" || cmd === "/neworders") {
           const orders = await client.listOrders();
           const lines = orders.slice(0, 10).map(
             (o) => `${o.name} | ${o.partner_name} (${o.country_code}) | ${o.state.toUpperCase()} | $${o.amount_total.toFixed(2)}`
@@ -256,7 +288,7 @@ export async function handleBotCommand(
           return { text: `LATEST ORDERS (${orders.length})\n\n${lines.join("\n") || "None"}` };
         }
 
-        if (cmd === "/admin_inventory") {
+        if (cmd === "/admin_inventory" || cmd === "/inventory") {
           const quants = await client.listQuants();
           const lines = quants.map(
             (q) => `${q.sku} · OnHand: ${q.quantity} | Res: ${q.reserved_quantity} | Free: ${q.available_quantity}`
@@ -264,7 +296,7 @@ export async function handleBotCommand(
           return { text: `WAREHOUSE STOCK LEDGER\n\n${lines.join("\n")}` };
         }
 
-        if (cmd === "/admin_lowstock") {
+        if (cmd === "/admin_lowstock" || cmd === "/lowstock") {
           const alerts = await client.listLowStock();
           if (alerts.length === 0) {
             return { text: "[OK] All SKUs are above minimum orderpoint thresholds." };
@@ -275,7 +307,7 @@ export async function handleBotCommand(
           return { text: `LOW-STOCK ALERTS (${alerts.length})\n\n${lines.join("\n")}` };
         }
 
-        if (cmd === "/admin_sales") {
+        if (cmd === "/admin_sales" || cmd === "/daily") {
           const rows = await client.getDailySales();
           if (rows.length === 0) {
             return { text: "No synced daily sales yet. Run sync_orders in Reports." };

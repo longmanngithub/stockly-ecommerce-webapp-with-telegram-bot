@@ -3,14 +3,28 @@ import { NextResponse } from "next/server";
 
 export const SESSION_COOKIE_NAME = "stockly_session";
 
+export type UserRoleName =
+  | "super_admin"
+  | "admin"
+  | "sales_manager"
+  | "salesman"
+  | "inventory_manager"
+  | "inventory_user"
+  | "purchasing_manager"
+  | "viewer"
+  | "customer";
+
 export interface SessionPayload {
   token: string;
   user: {
     id: number;
     name: string;
     email: string;
-    role: "admin" | "salesman" | "inventory_user" | "customer";
+    role: UserRoleName;
+    permissions?: string[];
     partner_id?: number | null;
+    avatar_url?: string | null;
+    onboarding_completed?: boolean;
   };
   expires_at?: string;
 }
@@ -76,25 +90,27 @@ export async function getServerSession(): Promise<SessionPayload | null> {
 
 export async function setSessionCookie(res: NextResponse, session: SessionPayload): Promise<void> {
   const value = await encodeSession(session);
+  const isHttps = process.env.SESSION_COOKIE_SECURE === "true";
   res.cookies.set(SESSION_COOKIE_NAME, value, {
     httpOnly: true,
     sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
+    secure: isHttps,
     path: "/",
     maxAge: 60 * 60 * 24,
   });
 }
 
 export function clearSessionCookie(res: NextResponse): void {
+  const isHttps = process.env.SESSION_COOKIE_SECURE === "true";
   res.cookies.set(SESSION_COOKIE_NAME, "", {
     httpOnly: true,
     sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
+    secure: isHttps,
     path: "/",
     maxAge: 0,
   });
 }
 
 export function isStaffRole(role: string | undefined): boolean {
-  return role === "admin" || role === "salesman" || role === "inventory_user";
+  return Boolean(role && role !== "customer");
 }

@@ -39,6 +39,32 @@ type Repository interface {
 	ListOrderpoints(ctx context.Context, onlyLowStock bool) ([]domain.Orderpoint, error)
 	UpsertOrderpoint(ctx context.Context, sku string, minQty, maxQty float64) (domain.Orderpoint, error)
 
+	// Multi-Warehouse, Locations, Lots, Scrap & Returns
+	ListWarehouses(ctx context.Context) ([]domain.Warehouse, error)
+	CreateWarehouse(ctx context.Context, in domain.CreateWarehouseInput) (domain.Warehouse, error)
+	ListLocations(ctx context.Context) ([]domain.Location, error)
+	CreateLocation(ctx context.Context, in domain.CreateLocationInput) (domain.Location, error)
+	ReturnPicking(ctx context.Context, pickingID int64) (domain.Picking, error)
+	ListLots(ctx context.Context, sku string) ([]domain.StockLot, error)
+	CreateLot(ctx context.Context, in domain.CreateLotInput) (domain.StockLot, error)
+	ListScraps(ctx context.Context) ([]domain.StockScrap, error)
+	CreateScrap(ctx context.Context, in domain.CreateScrapInput) (domain.StockScrap, error)
+
+	// Suppliers & Procurement / Replenishment
+	ListSuppliers(ctx context.Context, search string) ([]domain.Supplier, error)
+	CreateSupplier(ctx context.Context, in domain.CreateSupplierInput) (domain.Supplier, error)
+	UpdateSupplier(ctx context.Context, id int64, in domain.CreateSupplierInput) (domain.Supplier, error)
+	ListProductSuppliers(ctx context.Context, sku string) ([]domain.ProductSupplierInfo, error)
+	UpsertProductSupplier(ctx context.Context, sku string, in domain.UpsertProductSupplierInput) (domain.ProductSupplierInfo, error)
+	DeleteProductSupplier(ctx context.Context, sku string, id int64) error
+	ListPurchaseOrders(ctx context.Context, status string) ([]domain.PurchaseOrder, error)
+	CreatePurchaseOrder(ctx context.Context, in domain.CreatePurchaseOrderInput) (domain.PurchaseOrder, error)
+	ConfirmPurchaseOrder(ctx context.Context, id int64) (domain.PurchaseOrder, error)
+	ReceivePurchaseOrder(ctx context.Context, id int64) (domain.PurchaseOrder, error)
+	CancelPurchaseOrder(ctx context.Context, id int64) (domain.PurchaseOrder, error)
+	RunAutoReplenishment(ctx context.Context) (domain.ReplenishResult, error)
+	ReplenishProduct(ctx context.Context, sku string, in domain.ReplenishInput) (domain.PurchaseOrder, error)
+
 	// Idempotency
 	GetIdempotency(ctx context.Context, key string) (*domain.IdempotencyRecord, error)
 	SaveIdempotency(ctx context.Context, rec domain.IdempotencyRecord) error

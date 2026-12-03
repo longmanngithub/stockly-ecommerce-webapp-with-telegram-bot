@@ -58,7 +58,7 @@ export function ActionMenu({
       {open && (
         <div
           role="menu"
-          className="absolute right-0 top-full mt-1.5 z-40 min-w-[180px] rounded-[12px] border border-[var(--border-visible)] bg-[var(--surface)] shadow-xl py-1"
+          className="absolute right-0 top-full mt-1.5 z-40 min-w-[180px] rounded-[12px] border border-[var(--border-visible)] bg-[var(--surface)] py-1"
         >
           {items.map((item) => (
             <button
