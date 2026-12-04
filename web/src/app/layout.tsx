@@ -28,7 +28,7 @@ export default function RootLayout({
       <head>
         <link
           rel="stylesheet"
-          href="https://fonts.googleapis.com/css2?family=Doto:wght@500;700&family=Space+Grotesk:wght@400;500;700&family=Space+Mono:wght@400;700&display=swap"
+          href="https://fonts.googleapis.com/css2?family=Doto:wght@500;700&family=Newsreader:opsz,wght@6..72,400;6..72,500&family=Space+Grotesk:wght@400;500;700&family=Space+Mono:wght@400;700&display=swap"
         />
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
       </head>
@@ -36,6 +36,7 @@ export default function RootLayout({
         style={
           {
             "--font-doto": "'Doto', 'Space Mono', monospace",
+            "--font-serif": "'Newsreader', Georgia, serif",
             "--font-grotesk": "'Space Grotesk', system-ui, -apple-system, sans-serif",
             "--font-mono": "'Space Mono', ui-monospace, SFMono-Regular, monospace",
           } as React.CSSProperties

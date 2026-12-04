@@ -4,29 +4,25 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  ArrowRight,
   Check,
+  ChevronRight,
+  CreditCard,
   LayoutDashboard,
   LogOut,
   Menu,
   Minus,
-  Moon,
   Package,
   Plus,
   RotateCcw,
-  Search,
   ShieldCheck,
   ShoppingBag,
   SlidersHorizontal,
-  Sun,
+  Tag,
   Trash2,
   Truck,
   User,
   X,
 } from "lucide-react";
-import { PopoverSelect } from "@/components/ui/PopoverSelect";
-import { ProductThumb } from "@/components/ui/ProductThumb";
-import { SkeletonBox, SkeletonProvider } from "@/components/ui/Skeleton";
 import { SlideDrawer } from "@/components/ui/SlideDrawer";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { useInfiniteScroll } from "@/hooks/useInfiniteScroll";
@@ -34,7 +30,6 @@ import {
   api,
   parseApiError,
   type AuthUser,
-  type Category,
   type PriceEval,
   type Product,
   type SaleOrder,
@@ -50,106 +45,117 @@ interface BagItem {
   quantity: number;
 }
 
-interface HeroSlide {
-  id: string;
-  num: string;
-  sku: string;
-  kicker: string;
-  title: string;
-  subtitle: string;
-  ctaLabel: string;
-  image: string;
-  fallbackPrice: number;
-}
+type CollectionKey =
+  | "ALL"
+  | "AUDIO"
+  | "HEADPHONES"
+  | "EARBUDS"
+  | "PHONES"
+  | "SPEAKERS"
+  | "WATCHES"
+  | "CMF"
+  | "ACCESSORIES";
 
-const HERO_SLIDES: HeroSlide[] = [
-  {
-    id: "phone-3a-pro",
-    num: "01",
-    sku: "SKU-1",
-    kicker: "LONDON DESIGN // PERISCOPE FLAGSHIP",
-    title: "Phone (3a) Pro",
-    subtitle: "50MP periscope telephoto optics framed in transparent architectural glass with curved Glyph LED light instrumentation.",
-    ctaLabel: "Buy Phone (3a) Pro",
-    image: "/products/hero-phone-3a-pro.png",
-    fallbackPrice: 459.0,
-  },
-  {
-    id: "nothing-ear",
-    num: "02",
-    sku: "SKU-5",
-    kicker: "PURE ACOUSTICS // 11MM CERAMIC DRIVER",
-    title: "Nothing Ear",
-    subtitle: "High-resolution lossless LDAC audio, 45 dB Smart Active Noise Cancellation, and crystal polycarbonate case design.",
-    ctaLabel: "Buy Nothing Ear",
-    image: "/products/hero-ear.svg",
-    fallbackPrice: 149.0,
-  },
-  {
-    id: "cmf-phone-1",
-    num: "03",
-    sku: "SKU-9",
-    kicker: "CMF BY NOTHING // MODULAR HARDWARE",
-    title: "CMF Phone 1",
-    subtitle: "Interchangeable matte orange housing with stainless thumb-screws, Accessory Point dial, and 120Hz Super AMOLED display.",
-    ctaLabel: "Buy CMF Phone 1",
-    image: "/products/hero-cmf.svg",
-    fallbackPrice: 199.0,
-  },
+const OFFICIAL_MEDIA = {
+  heroHeadphone1Pro:
+    "https://cdn.sanity.io/images/gtd4w1cq/production/5aa0cea03d493da0ac84c160d0f52edda5a99075-4096x2305.webp?auto=format&fit=max&w=1080",
+  categoryEarbuds:
+    "https://cdn.sanity.io/images/gtd4w1cq/production/5d9c0c7b4fb57a0b36ea19fea809acdc7d4e7c0b-1000x1000.webp?auto=format&fit=min&w=1000&h=1000",
+  categoryHeadphones:
+    "https://cdn.sanity.io/images/gtd4w1cq/production/0039bedb58eeb1eb8ca5b3b3c9f108431de8be20-1000x1000.webp?auto=format&fit=min&w=1000&h=1000",
+  categoryPhones:
+    "https://cdn.sanity.io/images/gtd4w1cq/production/e9f0bd866dafffb3fb3fc5b3e0134240c4e3f47f-1000x1000.webp?auto=format&fit=min&w=1000&h=1000",
+  categoryCmf:
+    "https://cdn.sanity.io/images/gtd4w1cq/production/b6e221c969dc6513dca20e642b844b2ac523ef2c-1000x1000.webp?auto=format&fit=min&w=1000&h=1000",
+  makeItYoursHeadphoneA:
+    "https://cdn.sanity.io/images/gtd4w1cq/production/95bf58a4be5f9c85d2c5b94526a6bc6bc3c8b486-2000x1500.jpg?auto=format&fit=min&w=1080&h=1080",
+  makeItYoursPhone4aPro:
+    "https://cdn.sanity.io/images/gtd4w1cq/production/94c7db124f13bb521cfc7e715508d30cc93b1c27-2000x1500.jpg?auto=format&fit=min&w=1080&h=1080",
+  makeItYoursEar3a:
+    "https://cdn.sanity.io/images/gtd4w1cq/production/6db7dc4d07e0f68fa6acdff0fe3b6c02ea735738-2000x1500.jpg?auto=format&fit=min&w=1080&h=1080",
+  cmfSpeakerMBanner:
+    "https://cdn.sanity.io/images/gtd4w1cq/production/7ccf8309039b2f6ba683a75b1dca1e825bb85774-2000x1500.webp?auto=format&fit=min&w=1080&h=810",
+  cmfSpeakerSBanner:
+    "https://cdn.sanity.io/images/gtd4w1cq/production/f63ac0ee6f5c91f0509c081b251edb9e04702773-2000x1500.webp?auto=format&fit=min&w=1080&h=810",
+};
+
+const HEADER_LINKS: Array<{ key: CollectionKey; label: string }> = [
+  { key: "AUDIO", label: "AUDIO" },
+  { key: "PHONES", label: "PHONES" },
+  { key: "WATCHES", label: "WATCHES" },
+  { key: "CMF", label: "CMF" },
+  { key: "ACCESSORIES", label: "ACCESSORIES" },
+  { key: "ALL", label: "SHOP ALL" },
 ];
 
-const CATEGORY_TILES = [
-  { name: "Phones", tag: "PHONES", image: "/products/phone-3a.png", desc: "Glyph & transparent glass" },
-  { name: "Audio", tag: "AUDIO", image: "/products/ear.svg", desc: "In-ear & over-ear ANC" },
-  { name: "Watches", tag: "WATCHES", image: "/products/cmf-watch-pro-2.svg", desc: "AMOLED & GPS tracking" },
-  { name: "CMF", tag: "CMF", image: "/products/cmf-phone-1.svg", desc: "Modular everyday tech" },
-  { name: "Accessories", tag: "ACCESSORIES", image: "/products/power-65w.svg", desc: "GaN power & cables" },
+const COLLECTION_TABS: Array<{ key: CollectionKey; label: string }> = [
+  { key: "ALL", label: "ALL" },
+  { key: "AUDIO", label: "AUDIO" },
+  { key: "HEADPHONES", label: "HEADPHONES" },
+  { key: "EARBUDS", label: "EARBUDS" },
+  { key: "PHONES", label: "PHONES" },
+  { key: "SPEAKERS", label: "SPEAKERS" },
+  { key: "WATCHES", label: "WATCHES" },
+  { key: "CMF", label: "CMF" },
+  { key: "ACCESSORIES", label: "ACCESSORIES" },
 ];
 
-const TEMPLATE_SHOP_PRODUCTS: Product[] = Array.from({ length: 6 }).map((_, idx) => ({
-  id: -(idx + 1),
-  sku: `SKU-${idx + 1}`,
-  name: "Loading Nothing hardware unit",
-  type: "consu",
-  is_storable: true,
-  category_id: 2,
-  category_name: "Phones",
-  price: 399,
-  list_price: 399,
-  old_price: 429,
-  standard_price: 220,
-  sale_discount_pct: 7,
-  stock: 50,
-  qty_available: 50,
-  reserved_qty: 0,
-  free_qty: 50,
-  incoming_qty: 0,
-  outgoing_qty: 0,
-  virtual_available: 50,
-  min_qty: 10,
-  is_low_stock: false,
-}));
+const COLLECTION_TITLES: Record<CollectionKey, string> = {
+  ALL: "ALL PRODUCTS",
+  AUDIO: "AUDIO",
+  HEADPHONES: "HEADPHONES",
+  EARBUDS: "EARBUDS",
+  PHONES: "PHONES",
+  SPEAKERS: "SPEAKERS",
+  WATCHES: "WATCHES",
+  CMF: "CMF BY NOTHING",
+  ACCESSORIES: "ACCESSORIES",
+};
 
-function isCmfProduct(p: Product): boolean {
-  const nameLower = p.name.toLowerCase();
-  const catLower = (p.category_name || "").toLowerCase();
-  return catLower === "cmf" || nameLower.startsWith("cmf") || Boolean(p.tags?.includes("cmf"));
+const SHOP_CATEGORIES = [
+  { key: "EARBUDS" as CollectionKey, label: "EARBUDS", image: OFFICIAL_MEDIA.categoryEarbuds },
+  { key: "HEADPHONES" as CollectionKey, label: "HEADPHONES", image: OFFICIAL_MEDIA.categoryHeadphones },
+  { key: "PHONES" as CollectionKey, label: "PHONES", image: OFFICIAL_MEDIA.categoryPhones },
+  { key: "CMF" as CollectionKey, label: "CMF", image: OFFICIAL_MEDIA.categoryCmf },
+];
+
+function matchesCollection(p: Product, col: CollectionKey): boolean {
+  if (col === "ALL") return true;
+  const cat = (p.category_name || "").toLowerCase();
+  const tags = p.tags || [];
+  const name = p.name.toLowerCase();
+
+  switch (col) {
+    case "PHONES":
+      return cat === "phones";
+    case "AUDIO":
+      return cat === "audio" || tags.includes("headphones") || tags.includes("earbuds") || tags.includes("speakers");
+    case "HEADPHONES":
+      return tags.includes("headphones") || name.includes("headphone");
+    case "EARBUDS":
+      return tags.includes("earbuds") || name.includes("ear") || name.includes("buds");
+    case "SPEAKERS":
+      return tags.includes("speakers") || name.includes("speaker");
+    case "WATCHES":
+      return cat === "watches" || tags.includes("watches") || name.includes("watch");
+    case "CMF":
+      return cat === "cmf" || tags.includes("cmf") || name.startsWith("cmf");
+    case "ACCESSORIES":
+      return cat === "accessories" || tags.includes("accessories") || name.includes("power");
+    default:
+      return true;
+  }
 }
 
-function getSwatchColor(p: Product): string {
-  const color = (p.attributes?.Color || "").toLowerCase();
-  if (color.includes("orange")) return "#F4491D";
-  if (color.includes("yellow")) return "#F2C800";
-  if (color.includes("white")) return "#F5F5F5";
-  if (color.includes("silver") || color.includes("metallic")) return "#C4C7CE";
-  if (color.includes("dark")) return "#222428";
-  return "#787B82";
-}
-
-function formatSpecLine(p: Product): string {
-  const vals = Object.values(p.attributes || {}).slice(0, 3);
-  if (vals.length > 0) return vals.join(" · ");
-  return p.category_name;
+function getSwatches(p: Product): string[] {
+  const raw = p.attributes?.Swatches;
+  if (raw) {
+    return raw
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+  return ["#FBFBFB", "#1E232B"];
 }
 
 export default function ShopPage() {
@@ -158,57 +164,39 @@ export default function ShopPage() {
   const [authLoaded, setAuthLoaded] = useState(false);
 
   const [allProducts, setAllProducts] = useState<Product[]>([]);
-  const [categories, setCategories] = useState<Category[]>([]);
   const [orders, setOrders] = useState<SaleOrder[]>([]);
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
 
-  const [scrolled, setScrolled] = useState(false);
+  // Store navigation view: "home" shows full editorial landing + ALL PRODUCTS grid; "collection" focuses top collection bar
+  const [viewMode, setViewMode] = useState<"home" | "collection">("home");
+  const [activeCollection, setActiveCollection] = useState<CollectionKey>("ALL");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [searchOpen, setSearchOpen] = useState(false);
-  const [activeSlideIdx, setActiveSlideIdx] = useState(0);
 
-  const [search, setSearch] = useState("");
-  const [activeCatName, setActiveCatName] = useState<string>("All");
-  const [sortBy, setSortBy] = useState<"featured" | "price_asc" | "price_desc" | "stock">("featured");
+  // Filter & Sort Modal state (matching nothing.tech)
+  const [filterModalOpen, setFilterModalOpen] = useState(false);
+  const [selectedColours, setSelectedColours] = useState<string[]>([]);
+  const [sortBy, setSortBy] = useState<"featured" | "price_asc" | "price_desc">("featured");
+  const [gridColumns, setGridColumns] = useState<3 | 2>(3);
 
-  const [bag, setBag] = useState<BagItem[]>([]);
-  const [bagOpen, setBagOpen] = useState(false);
+  // Selected swatch preview per SKU
+  const [activeSwatchBySku, setActiveSwatchBySku] = useState<Record<string, number>>({});
+
+  // Slide-over Drawers
   const [quickViewProduct, setQuickViewProduct] = useState<Product | null>(null);
   const [qvQty, setQvQty] = useState(1);
   const [qvPriceEval, setQvPriceEval] = useState<PriceEval | null>(null);
+
+  const [bag, setBag] = useState<BagItem[]>([]);
+  const [bagOpen, setBagOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
   const [cancelTarget, setCancelTarget] = useState<SaleOrder | null>(null);
 
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
-  const [isDark, setIsDark] = useState(false);
-
-  useEffect(() => {
-    try {
-      const theme = document.documentElement.getAttribute("data-theme");
-      setIsDark(theme === "dark");
-    } catch {
-      // ignore
-    }
-    const onScroll = () => setScrolled(window.scrollY > 12);
-    onScroll();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
-  }, []);
-
-  function toggleTheme() {
-    const next = isDark ? "light" : "dark";
-    setIsDark(!isDark);
-    try {
-      localStorage.setItem("stockly-theme", next);
-      document.documentElement.setAttribute("data-theme", next);
-    } catch {
-      // ignore
-    }
-  }
 
   const fetchShopPage = useCallback(async (pageNum: number, append: boolean) => {
     if (append) setLoadingMore(true);
@@ -229,15 +217,6 @@ export default function ShopPage() {
   useEffect(() => {
     fetchShopPage(1, false);
   }, [fetchShopPage]);
-
-  useEffect(() => {
-    api
-      .listCategories()
-      .then((catRes) =>
-        setCategories((catRes.data || []).filter((c) => c.name.trim().toLowerCase() !== "all"))
-      )
-      .catch(() => {});
-  }, []);
 
   const loadAccountAndOrders = useCallback(async () => {
     try {
@@ -263,7 +242,6 @@ export default function ShopPage() {
     onLoadMore: () => fetchShopPage(page + 1, true),
   });
 
-  // Live tiered pricing lookup in Quick-View Spec Drawer
   useEffect(() => {
     if (!quickViewProduct || quickViewProduct.id < 0) {
       setQvPriceEval(null);
@@ -283,16 +261,67 @@ export default function ShopPage() {
     };
   }, [quickViewProduct, qvQty]);
 
-  function selectCategoryAndScroll(catName: string) {
-    setActiveCatName(catName);
+  const productBySku = useMemo(() => {
+    const m = new Map<string, Product>();
+    for (const p of allProducts) m.set(p.sku, p);
+    return m;
+  }, [allProducts]);
+
+  const availableColours = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const p of allProducts) {
+      if (!matchesCollection(p, activeCollection)) continue;
+      const col = (p.attributes?.Color || "").trim();
+      if (col) counts.set(col, (counts.get(col) || 0) + 1);
+    }
+    return Array.from(counts.entries())
+      .map(([colour, count]) => ({ colour, count }))
+      .sort((a, b) => a.colour.localeCompare(b.colour));
+  }, [allProducts, activeCollection]);
+
+  const displayedProducts = useMemo(() => {
+    const filtered = allProducts.filter((p) => {
+      if (!matchesCollection(p, activeCollection)) return false;
+      if (selectedColours.length > 0) {
+        const c = (p.attributes?.Color || "").trim();
+        if (!selectedColours.includes(c)) return false;
+      }
+      return true;
+    });
+    const sorted = [...filtered];
+    if (sortBy === "price_asc") sorted.sort((a, b) => a.price - b.price);
+    else if (sortBy === "price_desc") sorted.sort((a, b) => b.price - a.price);
+    else sorted.sort((a, b) => a.id - b.id);
+    return sorted;
+  }, [allProducts, activeCollection, selectedColours, sortBy]);
+
+  function openCollection(key: CollectionKey, focusCollectionView = true) {
+    setActiveCollection(key);
+    setSelectedColours([]);
     setMobileMenuOpen(false);
-    const el = document.getElementById("catalog");
-    if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (focusCollectionView) {
+      setViewMode("collection");
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    } else {
+      const el = document.getElementById("collection-grid");
+      if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
   }
 
-  function openQuickView(p: Product) {
-    setQuickViewProduct(p);
-    setQvQty(1);
+  function openHome() {
+    setViewMode("home");
+    setActiveCollection("ALL");
+    setSelectedColours([]);
+    setMobileMenuOpen(false);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function openQuickViewBySku(sku: string) {
+    const found = productBySku.get(sku);
+    if (found) {
+      setQuickViewProduct(found);
+      setQvQty(1);
+    }
   }
 
   function addToBag(p: Product, qty = 1) {
@@ -356,6 +385,7 @@ export default function ShopPage() {
       setBag([]);
       setBagOpen(false);
       setNotice(`[CONFIRMED] Order ${created.name} placed and warehouse stock reserved.`);
+      setAccountOpen(true);
       await Promise.all([fetchShopPage(1, false), loadAccountAndOrders()]);
     } catch (err) {
       setError(parseApiError(err, "Checkout failed"));
@@ -371,7 +401,7 @@ export default function ShopPage() {
     setNotice("");
     try {
       await api.cancelOrder(cancelTarget.name);
-      setNotice(`[CANCELLED] Order ${cancelTarget.name} cancelled and stock released.`);
+      setNotice(`[CANCELLED] Order ${cancelTarget.name} cancelled and warehouse stock released.`);
       setCancelTarget(null);
       await Promise.all([fetchShopPage(1, false), loadAccountAndOrders()]);
     } catch (err) {
@@ -387,175 +417,71 @@ export default function ShopPage() {
     setOrders([]);
   }
 
-  const productBySku = useMemo(() => {
-    const map = new Map<string, Product>();
-    for (const p of allProducts) map.set(p.sku, p);
-    return map;
-  }, [allProducts]);
-
-  const filteredProducts = useMemo(() => {
-    const source = loading && allProducts.length === 0 ? TEMPLATE_SHOP_PRODUCTS : allProducts;
-    const q = search.trim().toLowerCase();
-
-    const filtered = source.filter((p) => {
-      if (activeCatName !== "All") {
-        if (activeCatName === "CMF") {
-          if (!isCmfProduct(p)) return false;
-        } else if ((p.category_name || "").toLowerCase() !== activeCatName.toLowerCase()) {
-          return false;
-        }
-      }
-      if (q) {
-        const hay = `${p.name} ${p.sku} ${p.category_name} ${p.description || ""} ${(p.tags || []).join(" ")}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
-
-    const sorted = [...filtered];
-    if (sortBy === "price_asc") sorted.sort((a, b) => a.price - b.price);
-    else if (sortBy === "price_desc") sorted.sort((a, b) => b.price - a.price);
-    else if (sortBy === "stock") sorted.sort((a, b) => b.free_qty - a.free_qty);
-    else sorted.sort((a, b) => a.id - b.id);
-
-    return sorted;
-  }, [allProducts, loading, activeCatName, search, sortBy]);
-
-  const categoryCounts = useMemo(() => {
-    const counts: Record<string, number> = {
-      Phones: 0,
-      Audio: 0,
-      Watches: 0,
-      CMF: 0,
-      Accessories: 0,
-    };
-    for (const p of allProducts) {
-      if (p.category_name in counts && p.category_name !== "CMF") {
-        counts[p.category_name] += 1;
-      }
-      if (isCmfProduct(p)) {
-        counts.CMF += 1;
-      }
-    }
-    return counts;
-  }, [allProducts]);
-
-  const activeSlide = HERO_SLIDES[activeSlideIdx] || HERO_SLIDES[0];
-  const heroProduct = productBySku.get(activeSlide.sku);
-  const heroPrice = heroProduct?.price ?? activeSlide.fallbackPrice;
-
   const totalBagCount = bag.reduce((s, i) => s + i.quantity, 0);
   const bagSubtotal = bag.reduce((s, i) => s + i.price * i.quantity, 0);
   const isStaff = Boolean(user && user.role !== "customer");
 
-  const navCategories = useMemo(() => {
-    const names = categories.length > 0 ? categories.map((c) => c.name) : CATEGORY_TILES.map((c) => c.name);
-    return names;
-  }, [categories]);
-
   return (
-    <div className="min-h-screen bg-[var(--black)] text-[var(--text-primary)]">
-      {/* 1:1 nothing.tech Minimal Sticky Navigation */}
-      <header
-        className={`sticky top-0 z-40 transition-colors duration-200 ${
-          scrolled
-            ? "bg-[var(--black)]/95 border-b border-[var(--border)] backdrop-blur-sm"
-            : "bg-[var(--black)] border-b border-transparent"
-        }`}
-      >
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+    <div className="min-h-screen nothing-dot-canvas text-[#111111]">
+      {/* 1:1 nothing.tech Floating Dual-Bar Sticky Header */}
+      <header className="fixed top-2 left-1/2 -translate-x-1/2 z-50 w-[calc(100%-16px)] max-w-[720px] flex flex-col gap-2">
+        {/* Announcement Strip */}
+        <button
+          type="button"
+          onClick={() => openCollection("ALL", true)}
+          className="w-full rounded-[4px] bg-[#FFCC00] px-4 py-[7px] text-center font-mono text-[11px] uppercase tracking-[0.04em] text-black hover:bg-[#f2c200] transition-colors"
+        >
+          FREE STANDARD DELIVERY &amp; 30-DAY RETURNS ON ALL HARDWARE
+        </button>
+
+        {/* Main Frosted Nav Bar */}
+        <div className="rounded-[4px] bg-white/85 backdrop-blur-md text-black px-4 py-3 flex items-center justify-between gap-4 border border-black/5">
           <div className="flex items-center gap-3">
             <button
               type="button"
               onClick={() => setMobileMenuOpen((v) => !v)}
-              aria-label="Toggle store menu"
-              className="md:hidden h-9 w-9 rounded-full border border-[var(--border-visible)] flex items-center justify-center text-[var(--text-display)]"
+              aria-label="Toggle navigation menu"
+              className="md:hidden h-8 w-8 flex items-center justify-center rounded-[4px] hover:bg-black/5"
             >
               {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
             </button>
 
             <button
               type="button"
-              onClick={() => {
-                setActiveCatName("All");
-                setSearch("");
-                window.scrollTo({ top: 0, behavior: "smooth" });
-              }}
-              className="flex items-center gap-2 text-left"
+              onClick={openHome}
+              className="font-doto text-[16px] sm:text-[18px] font-bold tracking-[0.04em] text-black uppercase whitespace-nowrap"
             >
-              <span className="font-doto text-xl sm:text-2xl font-bold tracking-[0.06em] text-[var(--text-display)] leading-none">
-                NOTHING
-              </span>
-              <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent)]" aria-hidden="true" />
+              NOTHING (R)
             </button>
           </div>
 
-          <nav aria-label="Store categories" className="hidden md:flex items-center gap-6">
-            {navCategories.map((cat) => {
-              const active = activeCatName === cat;
+          <nav aria-label="Store categories" className="hidden md:flex items-center gap-5">
+            {HEADER_LINKS.map((item) => {
+              const active = viewMode === "collection" && activeCollection === item.key;
               return (
                 <button
-                  key={cat}
+                  key={item.key}
                   type="button"
-                  onClick={() => selectCategoryAndScroll(cat)}
-                  className={`text-xs font-mono uppercase tracking-[0.08em] transition-colors ${
-                    active
-                      ? "text-[var(--text-display)] underline underline-offset-8 decoration-[var(--accent)]"
-                      : "text-[var(--text-secondary)] hover:text-[var(--text-display)]"
+                  onClick={() => openCollection(item.key, true)}
+                  className={`font-mono text-[12px] uppercase tracking-[0.04em] whitespace-nowrap transition-colors ${
+                    active ? "text-black underline underline-offset-4" : "text-[#404040] hover:text-black"
                   }`}
                 >
-                  {cat}
+                  {item.label}
                 </button>
               );
             })}
-            <button
-              type="button"
-              onClick={() => selectCategoryAndScroll("All")}
-              className={`text-xs font-mono uppercase tracking-[0.08em] transition-colors ${
-                activeCatName === "All"
-                  ? "text-[var(--text-display)] underline underline-offset-8 decoration-[var(--accent)]"
-                  : "text-[var(--text-secondary)] hover:text-[var(--text-display)]"
-              }`}
-            >
-              Shop All
-            </button>
           </nav>
 
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setSearchOpen((v) => !v)}
-              aria-label="Search store"
-              className="h-9 w-9 rounded-full border border-[var(--border-visible)] flex items-center justify-center text-[var(--text-primary)] hover:border-[var(--text-display)]"
-            >
-              <Search className="w-4 h-4" />
-            </button>
-
-            <button
-              type="button"
-              onClick={toggleTheme}
-              aria-label="Toggle light and dark theme"
-              className="h-9 w-9 rounded-full border border-[var(--border-visible)] flex items-center justify-center text-[var(--text-primary)] hover:border-[var(--text-display)]"
-            >
-              {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-            </button>
-
-            <a
-              href="#orders"
-              aria-label="My orders"
-              className="hidden sm:inline-flex h-9 px-3 rounded-full border border-[var(--border-visible)] text-[11px] font-mono uppercase tracking-[0.06em] text-[var(--text-primary)] items-center gap-1.5 hover:border-[var(--text-display)]"
-            >
-              <Package className="w-3.5 h-3.5" />
-              <span>Orders{orders.length > 0 ? ` (${orders.length})` : ""}</span>
-            </a>
-
+          <div className="flex items-center gap-1.5">
             {isStaff && (
               <Link
                 href="/"
-                className="hidden lg:inline-flex h-9 px-3 rounded-full border border-[var(--border-visible)] text-[11px] font-mono uppercase tracking-[0.06em] text-[var(--text-primary)] items-center gap-1.5 hover:border-[var(--text-display)]"
+                title="Operations Console"
+                aria-label="Operations Console"
+                className="h-8 w-8 rounded-[4px] flex items-center justify-center text-[#404040] hover:text-black hover:bg-black/5"
               >
-                <LayoutDashboard className="w-3.5 h-3.5" />
-                <span>Console</span>
+                <LayoutDashboard className="w-4 h-4" />
               </Link>
             )}
 
@@ -563,681 +489,669 @@ export default function ShopPage() {
               type="button"
               onClick={() => setBagOpen(true)}
               aria-label="Open shopping bag"
-              className="h-9 px-3.5 rounded-full bg-[var(--surface-invert)] text-[var(--text-on-invert)] text-xs font-mono inline-flex items-center gap-2 hover:opacity-90"
+              className="h-8 px-2 rounded-[4px] flex items-center gap-1 text-black hover:bg-black/5 font-mono text-[11px]"
             >
-              <ShoppingBag className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Bag</span>
-              <span className="tabular-nums font-bold">{totalBagCount}</span>
+              <ShoppingBag className="w-4 h-4" />
+              {totalBagCount > 0 && <span className="tabular-nums font-bold">({totalBagCount})</span>}
             </button>
 
-            {user ? (
-              <div className="flex items-center gap-1.5">
-                <Link
-                  href="/settings"
-                  aria-label="Account settings"
-                  className="hidden xl:inline-flex h-9 px-3 rounded-full border border-[var(--border-visible)] text-[11px] font-mono items-center gap-1.5 text-[var(--text-display)]"
-                >
-                  <User className="w-3.5 h-3.5" />
-                  <span>{user.name}</span>
-                </Link>
-                <button
-                  type="button"
-                  onClick={handleLogout}
-                  aria-label="Sign out"
-                  className="h-9 w-9 rounded-full border border-[var(--border-visible)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--accent)]"
-                >
-                  <LogOut className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            ) : (
-              <Link
-                href="/login?next=/shop"
-                className="h-9 px-3.5 rounded-full border border-[var(--border-visible)] text-xs font-mono text-[var(--text-display)] inline-flex items-center hover:border-[var(--text-display)]"
-              >
-                Sign In
-              </Link>
-            )}
+            <button
+              type="button"
+              onClick={() => setAccountOpen(true)}
+              aria-label="Account and orders"
+              className="h-8 px-2 rounded-[4px] flex items-center gap-1 text-black hover:bg-black/5 font-mono text-[11px]"
+            >
+              <User className="w-4 h-4" />
+              {user && orders.length > 0 && <span className="hidden sm:inline tabular-nums">({orders.length})</span>}
+            </button>
           </div>
         </div>
 
-        {/* Inline Slide-Down Search Strip */}
-        {searchOpen && (
-          <div className="border-t border-[var(--border)] bg-[var(--black)]">
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex items-center gap-2.5">
-              <Search className="w-4 h-4 text-[var(--text-secondary)] shrink-0" />
-              <input
-                autoFocus
-                value={search}
-                onChange={(e) => {
-                  setSearch(e.target.value);
-                  const el = document.getElementById("catalog");
-                  if (el && e.target.value.length === 1) {
-                    el.scrollIntoView({ behavior: "smooth", block: "start" });
-                  }
-                }}
-                placeholder="Search Phone (3a) Pro, Ear, CMF Watch Pro 2, 65W GaN..."
-                className="flex-1 h-10 bg-transparent text-sm text-[var(--text-display)] focus:outline-none"
-              />
-              {search && (
-                <button
-                  type="button"
-                  onClick={() => setSearch("")}
-                  className="text-xs font-mono text-[var(--text-secondary)] hover:text-[var(--text-display)]"
-                >
-                  CLEAR
-                </button>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* Mobile E-Commerce Menu */}
+        {/* Mobile Nav Sheet */}
         {mobileMenuOpen && (
-          <div className="md:hidden border-t border-[var(--border)] bg-[var(--surface)] px-4 py-4 space-y-2">
-            <div className="grid grid-cols-2 gap-2">
-              {["All", ...navCategories].map((cat) => (
+          <div className="md:hidden rounded-[4px] bg-white/95 backdrop-blur-md text-black p-4 border border-black/10 space-y-2">
+            <div className="grid grid-cols-2 gap-1.5">
+              {HEADER_LINKS.map((item) => (
                 <button
-                  key={cat}
+                  key={item.key}
                   type="button"
-                  onClick={() => selectCategoryAndScroll(cat)}
-                  className={`h-10 px-3 rounded-[10px] border text-left text-xs font-mono uppercase tracking-[0.06em] ${
-                    activeCatName === cat
-                      ? "bg-[var(--surface-invert)] text-[var(--text-on-invert)] border-transparent"
-                      : "border-[var(--border-visible)] text-[var(--text-display)]"
+                  onClick={() => openCollection(item.key, true)}
+                  className={`h-10 px-3 rounded-[4px] text-left font-mono text-xs uppercase ${
+                    viewMode === "collection" && activeCollection === item.key
+                      ? "bg-black text-white"
+                      : "bg-[#EFEFEF] text-black"
                   }`}
                 >
-                  {cat === "All" ? "Shop All" : cat}
+                  {item.label}
                 </button>
               ))}
             </div>
-            <div className="pt-2 flex items-center justify-between border-t border-[var(--border)] text-xs font-mono">
-              <a href="#orders" onClick={() => setMobileMenuOpen(false)} className="text-[var(--text-display)]">
-                My Orders ({orders.length})
-              </a>
-              {isStaff && (
-                <Link href="/" className="text-[var(--accent)]">
-                  Operations Console
-                </Link>
-              )}
+            <div className="pt-2 border-t border-black/10 flex items-center justify-between text-xs font-mono uppercase">
+              <button type="button" onClick={() => { setMobileMenuOpen(false); setAccountOpen(true); }}>
+                MY ORDERS ({orders.length})
+              </button>
+              {isStaff && <Link href="/">CONSOLE</Link>}
             </div>
           </div>
         )}
       </header>
 
-      <main className="pb-16">
-        {(notice || error) && (
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-4">
-            {notice && (
-              <div className="py-2.5 border-b border-[var(--success)]/40 text-xs font-mono text-[var(--success)]">
-                {notice}
-              </div>
-            )}
-            {error && (
-              <div className="py-2.5 border-b border-[var(--accent)]/40 text-xs font-mono text-[var(--accent)]">
-                [ERROR: {error}]
-              </div>
-            )}
-          </div>
-        )}
+      {/* Status Notice Banner */}
+      {(notice || error) && (
+        <div className="fixed bottom-4 right-4 z-50 max-w-md rounded-[6px] border border-black/15 bg-white px-4 py-3 text-xs font-mono text-black shadow-none">
+          {notice && <div className="text-[#246B34]">{notice}</div>}
+          {error && <div className="text-[#C8161E]">[ERROR: {error}]</div>}
+        </div>
+      )}
 
-        {/* Section 1: Full-Width Architectural Editorial Hero (1:1 nothing.tech) */}
-        <section aria-label="Featured Nothing Flagship" className="border-b border-[var(--border)]">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-10">
-            <div className="rounded-[16px] border border-[var(--border)] bg-[var(--surface)] overflow-hidden">
-              <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
-                {/* Left Copy Stack */}
-                <div className="lg:col-span-5 p-6 sm:p-10 flex flex-col justify-between gap-8 order-2 lg:order-1">
-                  <div className="space-y-4">
-                    <div className="flex items-center gap-2">
-                      <span className="w-2 h-2 rounded-full bg-[var(--accent)]" />
-                      <span className="label-tech">{activeSlide.kicker}</span>
-                    </div>
+      {/* STOREFRONT HOME SECTIONS (shown on initial /shop visit) */}
+      {viewMode === "home" && (
+        <>
+          {/* Section 1: 1:1 Full-Bleed Headphone (1) Pro Hero */}
+          <section className="relative w-full min-h-[92vh] sm:min-h-[100svh] bg-black overflow-hidden flex items-end">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={OFFICIAL_MEDIA.heroHeadphone1Pro}
+              alt="Headphone (1) Pro"
+              className="absolute inset-0 w-full h-full object-cover"
+            />
+            <div
+              className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/15 to-transparent pointer-events-none"
+              aria-hidden="true"
+            />
 
-                    <h1 className="font-doto text-4xl sm:text-5xl xl:text-6xl font-bold tracking-[-0.03em] leading-[0.98] text-[var(--text-display)]">
-                      {activeSlide.title}
-                    </h1>
-
-                    <p className="text-sm sm:text-base text-[var(--text-secondary)] leading-relaxed max-w-md">
-                      {activeSlide.subtitle}
-                    </p>
-                  </div>
-
-                  <div className="space-y-5">
-                    <div className="flex items-baseline gap-3">
-                      <span className="font-doto text-3xl sm:text-4xl font-bold tabular-nums text-[var(--text-display)]">
-                        ${heroPrice.toFixed(2)}
-                      </span>
-                      {heroProduct && heroProduct.old_price > heroProduct.price && (
-                        <span className="text-sm font-mono line-through text-[var(--text-disabled)] tabular-nums">
-                          ${heroProduct.old_price.toFixed(2)}
-                        </span>
-                      )}
-                      <span className="label-tech">
-                        {heroProduct ? `${Math.round(heroProduct.free_qty)} IN STOCK` : "READY TO SHIP"}
-                      </span>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2.5">
-                      <button
-                        type="button"
-                        onClick={() => heroProduct && addToBag(heroProduct, 1)}
-                        disabled={!heroProduct || Math.round(heroProduct.free_qty) <= 0}
-                        className="nd-btn-primary h-11 px-6 text-xs font-mono uppercase tracking-[0.06em] gap-2 disabled:opacity-40"
-                      >
-                        <span>{activeSlide.ctaLabel}</span>
-                        <ArrowRight className="w-3.5 h-3.5" />
-                      </button>
-
-                      {heroProduct && (
-                        <button
-                          type="button"
-                          onClick={() => openQuickView(heroProduct)}
-                          className="nd-btn-secondary h-11 px-5 text-xs font-mono uppercase tracking-[0.06em]"
-                        >
-                          Explore Specs
-                        </button>
-                      )}
-                    </div>
-                  </div>
+            <div className="relative z-10 w-full max-w-[1440px] mx-auto px-6 sm:px-8 pb-10 sm:pb-14">
+              <div className="max-w-[600px] space-y-4">
+                <div className="font-doto text-sm sm:text-base uppercase tracking-[0.08em] text-white/95">
+                  HEADPHONE ( 1 ) PRO
                 </div>
-
-                {/* Right High-Key Studio Visual */}
-                <div className="lg:col-span-7 relative min-h-[260px] sm:min-h-[380px] lg:min-h-[460px] bg-[#F4F4F4] order-1 lg:order-2 flex items-center justify-center overflow-hidden">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={activeSlide.image}
-                    alt={activeSlide.title}
-                    className="w-full h-full object-cover"
-                  />
-                  <div className="absolute top-4 right-4 px-2.5 py-1 rounded-full bg-black/80 text-white text-[10px] font-mono uppercase tracking-[0.08em]">
-                    {`${activeSlide.sku} // IN STOCK`}
-                  </div>
-                </div>
-              </div>
-
-              {/* 3-Drop Switcher Footer */}
-              <div className="grid grid-cols-3 border-t border-[var(--border)] divide-x divide-[var(--border)]">
-                {HERO_SLIDES.map((slide, idx) => {
-                  const active = idx === activeSlideIdx;
-                  return (
-                    <button
-                      key={slide.id}
-                      type="button"
-                      onClick={() => setActiveSlideIdx(idx)}
-                      className={`px-3 sm:px-5 py-3 text-left transition-colors ${
-                        active
-                          ? "bg-[var(--surface-invert)] text-[var(--text-on-invert)]"
-                          : "hover:bg-[var(--surface-raised)] text-[var(--text-secondary)]"
-                      }`}
-                    >
-                      <div className="text-[10px] font-mono uppercase tracking-[0.08em] opacity-75">
-                        {`${slide.num} // DROP`}
-                      </div>
-                      <div className="text-xs sm:text-sm font-medium truncate mt-0.5">
-                        {slide.title}
-                      </div>
-                    </button>
-                  );
-                })}
+                <h1 className="font-ntype text-4xl sm:text-5xl lg:text-[52px] leading-[1.06] text-white">
+                  Studio-level precision for our most advanced headphone ever.
+                </h1>
+                <button
+                  type="button"
+                  onClick={() => openQuickViewBySku("SKU-5")}
+                  className="inline-flex items-center gap-3 rounded-[4px] bg-white text-black px-4 py-3 font-mono text-xs uppercase tracking-[0.06em] hover:bg-white/90 transition-colors"
+                >
+                  <span>DISCOVER</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
               </div>
             </div>
-          </div>
-        </section>
+          </section>
 
-        {/* Section 2: 5-Tile Ecosystem Category Strip */}
-        <section aria-label="Product Categories" className="max-w-7xl mx-auto px-4 sm:px-6 pt-10 pb-4">
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-            {CATEGORY_TILES.map((tile) => {
-              const active = activeCatName === tile.name;
-              const count = categoryCounts[tile.name] || 0;
-              return (
+          {/* Section 2: "Shop by category" — 4-Column Centered Grid */}
+          <section className="py-20 sm:py-28 px-4">
+            <div className="max-w-[1200px] mx-auto">
+              <h2 className="font-ntype text-3xl sm:text-[42px] text-black text-center mb-10 sm:mb-12">
+                Shop by category
+              </h2>
+
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3">
+                {SHOP_CATEGORIES.map((cat) => (
+                  <button
+                    key={cat.key}
+                    type="button"
+                    onClick={() => openCollection(cat.key, true)}
+                    className="group text-left flex flex-col gap-3"
+                  >
+                    <div className="aspect-square w-full rounded-[8px] bg-[#ECECEC] overflow-hidden">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={cat.image}
+                        alt={cat.label}
+                        className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+                      />
+                    </div>
+                    <span className="inline-flex items-center gap-1.5 font-mono text-xs uppercase tracking-[0.04em] text-black underline underline-offset-4">
+                      <span>{cat.label}</span>
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </section>
+
+          {/* Section 3: "Make it yours." Staggered 3-Device Showcase */}
+          <section className="py-16 sm:py-24 px-4 sm:px-8">
+            <div className="max-w-[1360px] mx-auto">
+              <h2 className="font-ntype text-3xl sm:text-[42px] text-black mb-8 sm:mb-10">
+                Make it yours.
+              </h2>
+
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                {/* Large Left Card: Headphone (a) */}
                 <button
-                  key={tile.name}
                   type="button"
-                  onClick={() => selectCategoryAndScroll(tile.name)}
-                  className={`group rounded-[12px] border p-3.5 text-left transition-colors ${
-                    active
-                      ? "border-[var(--accent)] bg-[var(--surface)]"
-                      : "border-[var(--border)] bg-[var(--surface)] hover:border-[var(--border-visible)]"
-                  }`}
+                  onClick={() => openQuickViewBySku("SKU-13")}
+                  className="lg:col-span-6 group text-left flex flex-col gap-3"
                 >
-                  <div className="aspect-[4/3] w-full rounded-[8px] bg-[#F4F4F4] overflow-hidden mb-3 flex items-center justify-center">
+                  <div className="aspect-[4/3] w-full rounded-[8px] bg-[#ECECEC] overflow-hidden">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
-                      src={tile.image}
-                      alt={tile.name}
-                      className="w-full h-full object-contain p-2 transition-transform duration-300 group-hover:scale-[1.03]"
+                      src={OFFICIAL_MEDIA.makeItYoursHeadphoneA}
+                      alt="Headphone (a)"
+                      className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
                     />
                   </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-medium text-[var(--text-display)]">{tile.name}</span>
-                    <span className="text-[10px] font-mono text-[var(--text-secondary)] tabular-nums">
-                      {count} SKUS
+                  <span className="inline-flex items-center gap-1.5 font-mono text-xs uppercase tracking-[0.04em] text-black underline underline-offset-4">
+                    <span>HEADPHONE (A)</span>
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </span>
+                </button>
+
+                {/* Right Stacked Pair: Phone (4a) Pro + Ear (3a) */}
+                <div className="lg:col-span-6 grid grid-cols-1 gap-8">
+                  <button
+                    type="button"
+                    onClick={() => openQuickViewBySku("SKU-1")}
+                    className="group text-left flex flex-col gap-3"
+                  >
+                    <div className="aspect-[4/3] w-full rounded-[8px] bg-[#ECECEC] overflow-hidden">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={OFFICIAL_MEDIA.makeItYoursPhone4aPro}
+                        alt="Phone (4a) Pro"
+                        className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+                      />
+                    </div>
+                    <span className="inline-flex items-center gap-1.5 font-mono text-xs uppercase tracking-[0.04em] text-black underline underline-offset-4">
+                      <span>PHONE (4A) PRO</span>
+                      <ChevronRight className="w-3.5 h-3.5" />
                     </span>
-                  </div>
-                  <div className="text-[11px] text-[var(--text-secondary)] mt-0.5 truncate">{tile.desc}</div>
-                </button>
-              );
-            })}
-          </div>
-        </section>
+                  </button>
 
-        {/* Section 3: Dual Editorial Spotlight Grid (Audio & CMF) */}
-        <section aria-label="Hardware Spotlights" className="max-w-7xl mx-auto px-4 sm:px-6 py-6">
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            {/* Audio Spotlight */}
-            <div className="rounded-[14px] border border-[var(--border)] bg-[var(--surface)] overflow-hidden flex flex-col">
-              <div className="aspect-[16/9] bg-[#F4F4F4] overflow-hidden">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src="/products/hero-ear.svg" alt="Nothing Audio Lineup" className="w-full h-full object-cover" />
-              </div>
-              <div className="p-6 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-                <div className="space-y-1">
-                  <div className="label-tech">AUDIO ECOSYSTEM</div>
-                  <h2 className="font-doto text-2xl sm:text-3xl font-bold text-[var(--text-display)]">
-                    Ear &amp; Headphone (1)
-                  </h2>
-                  <p className="text-xs sm:text-sm text-[var(--text-secondary)]">
-                    Ceramic drivers, Open Sound Technology, and over-ear spatial acoustics.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => selectCategoryAndScroll("Audio")}
-                  className="nd-btn-secondary h-10 px-4 text-xs font-mono uppercase tracking-[0.06em] shrink-0 gap-1.5"
-                >
-                  <span>Shop Audio</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-
-            {/* CMF by Nothing Spotlight */}
-            <div className="rounded-[14px] border border-[var(--border)] bg-[var(--surface)] overflow-hidden flex flex-col">
-              <div className="aspect-[16/9] bg-[#F4F4F4] overflow-hidden">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src="/products/hero-cmf.svg" alt="CMF by Nothing" className="w-full h-full object-cover" />
-              </div>
-              <div className="p-6 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-                <div className="space-y-1">
-                  <div className="flex items-center gap-1.5">
-                    <span className="w-2 h-2 rounded-full bg-[#F4491D]" />
-                    <span className="label-tech">CMF BY NOTHING</span>
-                  </div>
-                  <h2 className="font-doto text-2xl sm:text-3xl font-bold text-[var(--text-display)]">
-                    Wonderful by Design
-                  </h2>
-                  <p className="text-xs sm:text-sm text-[var(--text-secondary)]">
-                    CMF Phone 1, Watch Pro 2, Buds Pro 2 Smart Dial, and 65W GaN charging.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => selectCategoryAndScroll("CMF")}
-                  className="nd-btn-secondary h-10 px-4 text-xs font-mono uppercase tracking-[0.06em] shrink-0 gap-1.5"
-                >
-                  <span>Shop CMF</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* Section 4: 1:1 nothing.tech Product Grid */}
-        <section id="catalog" aria-label="Product Catalog" className="max-w-7xl mx-auto px-4 sm:px-6 pt-8 pb-6 space-y-6">
-          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-4 border-b border-[var(--border)]">
-            <div>
-              <div className="label-tech">DIRECT E-COMMERCE STORE</div>
-              <h2 className="font-doto text-3xl sm:text-4xl font-bold text-[var(--text-display)] mt-1">
-                {activeCatName === "All" ? "All Hardware" : activeCatName}
-              </h2>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="flex items-center gap-1.5 flex-wrap">
-                {["All", ...navCategories].map((cat) => {
-                  const active = activeCatName === cat;
-                  return (
+                  <div className="grid grid-cols-1 sm:grid-cols-12">
                     <button
-                      key={cat}
                       type="button"
-                      onClick={() => setActiveCatName(cat)}
-                      className={`h-9 px-3.5 rounded-full text-[11px] font-mono uppercase tracking-[0.06em] transition-colors ${
-                        active
-                          ? "bg-[var(--surface-invert)] text-[var(--text-on-invert)]"
-                          : "border border-[var(--border-visible)] text-[var(--text-secondary)] hover:text-[var(--text-display)]"
-                      }`}
+                      onClick={() => openQuickViewBySku("SKU-6")}
+                      className="sm:col-span-8 group text-left flex flex-col gap-3"
                     >
-                      {cat}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <PopoverSelect
-                value={sortBy}
-                onChange={(v) => setSortBy(v as "featured" | "price_asc" | "price_desc" | "stock")}
-                className="w-44"
-                ariaLabel="Sort catalog"
-                options={[
-                  { value: "featured", label: "Sort: Featured" },
-                  { value: "price_asc", label: "Price: Low -> High" },
-                  { value: "price_desc", label: "Price: High -> Low" },
-                  { value: "stock", label: "Availability: High -> Low" },
-                ]}
-              />
-            </div>
-          </div>
-
-          <SkeletonProvider loading={loading && allProducts.length === 0}>
-            {filteredProducts.length === 0 ? (
-              <div className="py-16 text-center space-y-3 border border-dashed border-[var(--border-visible)] rounded-[12px]">
-                <div className="text-xs font-mono uppercase tracking-[0.08em] text-[var(--text-secondary)]">
-                  [NO MATCHING HARDWARE FOUND]
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveCatName("All");
-                    setSearch("");
-                  }}
-                  className="nd-btn-secondary h-9 px-4 text-xs"
-                >
-                  Reset Store Filters
-                </button>
-              </div>
-            ) : (
-              <SkeletonBox className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-5 gap-y-10">
-                {filteredProducts.map((p) => {
-                  const outOfStock = Math.round(p.free_qty) <= 0;
-                  const swatchColor = getSwatchColor(p);
-                  const badge = p.is_low_stock
-                    ? "LOW STOCK"
-                    : p.tags?.includes("new")
-                    ? "NEW DROP"
-                    : p.tags?.includes("flagship")
-                    ? "FLAGSHIP"
-                    : isCmfProduct(p)
-                    ? "CMF"
-                    : p.category_name.toUpperCase();
-
-                  return (
-                    <article key={p.sku} className="group flex flex-col gap-3.5">
-                      {/* Studio Square Hardware Stage */}
-                      <button
-                        type="button"
-                        onClick={() => openQuickView(p)}
-                        className="relative aspect-square w-full rounded-[12px] border border-[var(--border)] bg-[#F4F4F4] overflow-hidden text-left transition-colors group-hover:border-[var(--border-visible)]"
-                      >
-                        <div className="absolute top-3 left-3 z-10 flex items-center gap-1.5">
-                          <span
-                            className={`px-2 py-0.5 rounded-full text-[10px] font-mono uppercase tracking-[0.06em] ${
-                              p.is_low_stock
-                                ? "bg-[var(--accent)] text-white"
-                                : "bg-black/85 text-white"
-                            }`}
-                          >
-                            {badge}
-                          </span>
-                        </div>
-
-                        <div
-                          className="absolute top-3.5 right-3.5 z-10 w-3 h-3 rounded-full border border-black/20"
-                          style={{ backgroundColor: swatchColor }}
-                          title={p.attributes?.Color || "Studio finish"}
+                      <div className="aspect-[4/3] w-full rounded-[8px] bg-[#ECECEC] overflow-hidden">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={OFFICIAL_MEDIA.makeItYoursEar3a}
+                          alt="Ear (3a)"
+                          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
                         />
-
-                        {p.image_url ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img
-                            src={p.image_url}
-                            alt={p.name}
-                            loading="lazy"
-                            className="w-full h-full object-contain p-4 transition-transform duration-300 group-hover:scale-[1.03]"
-                          />
-                        ) : (
-                          <div className="w-full h-full flex items-center justify-center">
-                            <ProductThumb sku={p.sku} categoryName={p.category_name} size="lg" />
-                          </div>
-                        )}
-                      </button>
-
-                      {/* Clean Monospaced / Editorial Metadata Stack */}
-                      <div className="space-y-2 px-0.5">
-                        <div className="flex items-baseline justify-between gap-2">
-                          <button
-                            type="button"
-                            onClick={() => openQuickView(p)}
-                            className="text-left text-base sm:text-lg font-medium text-[var(--text-display)] hover:underline underline-offset-4 truncate"
-                          >
-                            {p.name}
-                          </button>
-                          <span
-                            className={`text-[10px] font-mono uppercase tracking-[0.06em] shrink-0 ${
-                              outOfStock
-                                ? "text-[var(--accent)]"
-                                : p.is_low_stock
-                                ? "text-[var(--warning)]"
-                                : "text-[var(--text-secondary)]"
-                            }`}
-                          >
-                            {outOfStock ? "Sold Out" : `${Math.round(p.free_qty)} units`}
-                          </span>
-                        </div>
-
-                        <div className="text-[11px] font-mono uppercase tracking-[0.05em] text-[var(--text-secondary)] truncate">
-                          {formatSpecLine(p)}
-                        </div>
-
-                        <div className="pt-1 flex items-center justify-between gap-2">
-                          <div className="flex items-baseline gap-2">
-                            <span className="font-doto text-2xl font-bold tabular-nums text-[var(--text-display)]">
-                              ${p.price.toFixed(2)}
-                            </span>
-                            {p.old_price > p.price && (
-                              <span className="text-xs font-mono line-through text-[var(--text-disabled)] tabular-nums">
-                                ${p.old_price.toFixed(2)}
-                              </span>
-                            )}
-                          </div>
-
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => openQuickView(p)}
-                              aria-label={`Specs for ${p.name}`}
-                              className="h-9 px-3 rounded-full border border-[var(--border-visible)] text-[11px] font-mono uppercase text-[var(--text-primary)] hover:border-[var(--text-display)] inline-flex items-center gap-1"
-                            >
-                              <SlidersHorizontal className="w-3 h-3" />
-                              <span>Specs</span>
-                            </button>
-
-                            <button
-                              type="button"
-                              disabled={outOfStock}
-                              onClick={() => addToBag(p, 1)}
-                              className="nd-btn-primary h-9 min-h-[36px] px-4 text-[11px] font-mono uppercase tracking-[0.04em] gap-1 disabled:opacity-40"
-                            >
-                              <Plus className="w-3.5 h-3.5" />
-                              <span>{outOfStock ? "Out" : "Add"}</span>
-                            </button>
-                          </div>
-                        </div>
                       </div>
-                    </article>
-                  );
-                })}
-              </SkeletonBox>
-            )}
-          </SkeletonProvider>
+                      <span className="inline-flex items-center gap-1.5 font-mono text-xs uppercase tracking-[0.04em] text-black underline underline-offset-4">
+                        <span>EAR (3A)</span>
+                        <ChevronRight className="w-3.5 h-3.5" />
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
 
-          <div ref={sentinelRef} className="py-2 text-center text-xs font-mono text-[var(--text-secondary)]">
-            {loadingMore ? "[LOADING MORE HARDWARE...]" : hasMore ? "Scroll for more models" : ""}
+          {/* Section 4: "Pack your sound" 50/50 CMF Speakers Split */}
+          <section className="py-16 sm:py-24 px-4 sm:px-8">
+            <div className="max-w-[1440px] mx-auto">
+              <div className="mb-8 space-y-2">
+                <h2 className="font-ntype text-3xl sm:text-[42px] text-black">
+                  Pack your sound
+                </h2>
+                <p className="text-sm text-[#404040] max-w-xl">
+                  Take the party everywhere with Custom EQs, 18 hours of play and next level water protection.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="flex flex-col gap-3">
+                  <button
+                    type="button"
+                    onClick={() => openQuickViewBySku("SKU-9")}
+                    className="aspect-[4/3] w-full rounded-[8px] bg-[#ECECEC] overflow-hidden text-left"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={OFFICIAL_MEDIA.cmfSpeakerMBanner}
+                      alt="CMF Speaker M"
+                      className="w-full h-full object-cover hover:scale-[1.02] transition-transform duration-300"
+                    />
+                  </button>
+                  <div className="space-y-1.5">
+                    <h3 className="font-ntype text-2xl text-black">CMF Speaker M</h3>
+                    <p className="text-xs text-[#595959]">
+                      Boosted with a two driver system for deeper bass and sharper vocals.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => openQuickViewBySku("SKU-9")}
+                      className="inline-flex items-center gap-1.5 font-mono text-xs uppercase text-black underline underline-offset-4 pt-1"
+                    >
+                      <span>DISCOVER</span>
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-3">
+                  <button
+                    type="button"
+                    onClick={() => openQuickViewBySku("SKU-11")}
+                    className="aspect-[4/3] w-full rounded-[8px] bg-[#ECECEC] overflow-hidden text-left"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={OFFICIAL_MEDIA.cmfSpeakerSBanner}
+                      alt="CMF Speaker S"
+                      className="w-full h-full object-cover hover:scale-[1.02] transition-transform duration-300"
+                    />
+                  </button>
+                  <div className="space-y-1.5">
+                    <h3 className="font-ntype text-2xl text-black">CMF Speaker S</h3>
+                    <p className="text-xs text-[#595959]">
+                      Compact form you can take everywhere.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => openQuickViewBySku("SKU-11")}
+                      className="inline-flex items-center gap-1.5 font-mono text-xs uppercase text-black underline underline-offset-4 pt-1"
+                    >
+                      <span>DISCOVER</span>
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+        </>
+      )}
+
+      {/* Section 5: 1:1 nothing.tech Collection Toolbar & Product Grid */}
+      <section
+        id="collection-grid"
+        className={viewMode === "collection" ? "pt-32 sm:pt-36 pb-16" : "pt-12 pb-16"}
+      >
+        <div className="max-w-[1440px] mx-auto">
+          <h1 className="font-doto text-4xl sm:text-5xl lg:text-[56px] uppercase tracking-[0.04em] text-black text-center px-4 mb-10 sm:mb-14">
+            {COLLECTION_TITLES[activeCollection]}
+          </h1>
+
+          {/* Collection Sub-nav & Filter Trigger */}
+          <div className="px-4 sm:px-6 pb-4 flex flex-wrap items-center justify-between gap-4">
+            <div className="flex flex-wrap items-center gap-4 sm:gap-6">
+              {COLLECTION_TABS.map((t) => {
+                const active = activeCollection === t.key;
+                return (
+                  <button
+                    key={t.key}
+                    type="button"
+                    onClick={() => {
+                      setActiveCollection(t.key);
+                      setSelectedColours([]);
+                    }}
+                    className={`font-mono text-xs uppercase tracking-[0.04em] transition-colors ${
+                      active
+                        ? "text-black underline underline-offset-4"
+                        : "text-[#737373] hover:text-black"
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setFilterModalOpen(true)}
+              className="inline-flex items-center gap-2 font-mono text-xs uppercase tracking-[0.04em] text-black hover:opacity-70"
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              <span>FILTER &amp; SORT</span>
+              {(selectedColours.length > 0 || sortBy !== "featured") && (
+                <span className="px-1.5 py-0.5 rounded-[2px] bg-black text-white text-[10px]">
+                  {selectedColours.length + (sortBy !== "featured" ? 1 : 0)}
+                </span>
+              )}
+            </button>
           </div>
-        </section>
 
-        {/* Section 5: Pure E-Commerce Store Guarantees */}
-        <section aria-label="Store Benefits" className="max-w-7xl mx-auto px-4 sm:px-6 py-6">
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 border-y border-[var(--border)] py-6">
-            <div className="flex items-start gap-3">
-              <Truck className="w-5 h-5 text-[var(--text-display)] shrink-0 mt-0.5" />
-              <div>
-                <div className="text-xs font-mono uppercase tracking-[0.06em] text-[var(--text-display)]">
-                  Free Delivery
-                </div>
-                <div className="text-xs text-[var(--text-secondary)] mt-0.5">
-                  Tracked courier dispatch from WH &amp; WH2 hubs.
-                </div>
+          {/* Product Grid */}
+          {loading && allProducts.length === 0 ? (
+            <div className="py-24 text-center font-mono text-xs uppercase tracking-[0.08em] text-[#737373]">
+              [LOADING HARDWARE CATALOG...]
+            </div>
+          ) : displayedProducts.length === 0 ? (
+            <div className="mx-4 py-20 text-center rounded-[8px] bg-[#ECECEC] space-y-3">
+              <div className="font-mono text-xs uppercase tracking-[0.08em] text-[#595959]">
+                NO HARDWARE MATCHING ACTIVE FILTERS
               </div>
-            </div>
-            <div className="flex items-start gap-3">
-              <RotateCcw className="w-5 h-5 text-[var(--text-display)] shrink-0 mt-0.5" />
-              <div>
-                <div className="text-xs font-mono uppercase tracking-[0.06em] text-[var(--text-display)]">
-                  30-Day Returns
-                </div>
-                <div className="text-xs text-[var(--text-secondary)] mt-0.5">
-                  Instant self-service order cancellation prior to shipment.
-                </div>
-              </div>
-            </div>
-            <div className="flex items-start gap-3">
-              <ShieldCheck className="w-5 h-5 text-[var(--text-display)] shrink-0 mt-0.5" />
-              <div>
-                <div className="text-xs font-mono uppercase tracking-[0.06em] text-[var(--text-display)]">
-                  1-Year Warranty
-                </div>
-                <div className="text-xs text-[var(--text-secondary)] mt-0.5">
-                  Serial-tracked hardware coverage included on all devices.
-                </div>
-              </div>
-            </div>
-            <div className="flex items-start gap-3">
-              <Check className="w-5 h-5 text-[var(--text-display)] shrink-0 mt-0.5" />
-              <div>
-                <div className="text-xs font-mono uppercase tracking-[0.06em] text-[var(--text-display)]">
-                  Live Stock Hold
-                </div>
-                <div className="text-xs text-[var(--text-secondary)] mt-0.5">
-                  Checkout reserves inventory atomically at order placement.
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* Section 6: Customer-Scoped Order History & Fulfillment */}
-        <section id="orders" className="max-w-7xl mx-auto px-4 sm:px-6 pt-6 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="font-doto text-2xl sm:text-3xl text-[var(--text-display)]">My Orders</h2>
-              <p className="text-xs font-mono text-[var(--text-secondary)]">
-                Real-time fulfillment progress and self-service cancellation
-              </p>
-            </div>
-            {user && <StatusBadge value={user.role} />}
-          </div>
-
-          {!authLoaded ? (
-            <div className="py-6 text-xs font-mono text-[var(--text-secondary)]">[CHECKING SESSION...]</div>
-          ) : !user ? (
-            <div className="p-5 rounded-[12px] border border-[var(--border-visible)] bg-[var(--surface)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="space-y-1">
-                <div className="text-sm font-medium text-[var(--text-display)]">
-                  Sign in with Email or Telegram to track and place orders
-                </div>
-                <div className="text-xs text-[var(--text-secondary)]">
-                  Order history and warehouse reservations are scoped strictly to your customer account.
-                </div>
-              </div>
-              <Link href="/login?next=/shop" className="nd-btn-primary h-11 px-5 shrink-0 justify-center">
-                Sign In / Telegram
-              </Link>
-            </div>
-          ) : orders.length === 0 ? (
-            <div className="py-8 text-center text-xs font-mono text-[var(--text-secondary)] border border-[var(--border)] rounded-[12px]">
-              [NO ORDERS YET — ADD HARDWARE TO BAG TO ORDER]
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveCollection("ALL");
+                  setSelectedColours([]);
+                  setSortBy("featured");
+                }}
+                className="rounded-[4px] bg-black text-white px-4 py-2.5 font-mono text-xs uppercase"
+              >
+                CLEAR FILTERS
+              </button>
             </div>
           ) : (
-            <div className="divide-y divide-[var(--border)] border-t border-b border-[var(--border)]">
-              {orders.map((o) => (
-                <div
-                  key={o.name}
-                  className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                >
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono font-bold text-sm text-[var(--text-display)]">{o.name}</span>
-                      <StatusBadge value={o.state} />
-                      <StatusBadge value={o.delivery_status} />
+            <div
+              className={`grid gap-2 px-2 ${
+                gridColumns === 2
+                  ? "grid-cols-1 md:grid-cols-2"
+                  : "grid-cols-1 md:grid-cols-2 lg:grid-cols-3"
+              }`}
+            >
+              {displayedProducts.map((p) => {
+                const swatches = getSwatches(p);
+                const selectedIdx = activeSwatchBySku[p.sku] ?? 0;
+                const outOfStock = Math.round(p.free_qty) <= 0;
+
+                return (
+                  <article
+                    key={p.sku}
+                    onClick={() => {
+                      setQuickViewProduct(p);
+                      setQvQty(1);
+                    }}
+                    className="relative flex flex-col items-center rounded-[8px] bg-[#ECECEC] pt-6 pb-10 lg:pt-8 lg:pb-12 cursor-pointer group"
+                  >
+                    <div className="w-full px-10 sm:px-12 lg:px-14 aspect-square flex items-center justify-center">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={p.image_url || OFFICIAL_MEDIA.categoryPhones}
+                        alt={p.name}
+                        loading="lazy"
+                        className="w-full h-full object-contain transition-transform duration-300 group-hover:scale-[1.03]"
+                      />
                     </div>
-                    <div className="text-xs font-mono text-[var(--text-secondary)]">
-                      {(o.lines || [])
-                        .map((l) => `${l.product_name} x${l.product_uom_qty}`)
-                        .join(" · ")}
+
+                    <div className="mt-4 px-4 flex flex-col items-center text-center gap-2">
+                      <h2 className="font-doto text-base sm:text-lg uppercase tracking-[0.04em] text-black">
+                        {p.name}
+                      </h2>
+
+                      <div className="font-mono text-xs uppercase tracking-[0.04em] text-black tabular-nums">
+                        {outOfStock ? "OUT OF STOCK" : `FROM $${Math.round(p.price)}`}
+                      </div>
+
+                      <div
+                        className="flex items-center justify-center gap-2 pt-1.5"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        {swatches.map((hex, idx) => {
+                          const isSelected = selectedIdx === idx;
+                          return (
+                            <button
+                              key={`${p.sku}-${hex}`}
+                              type="button"
+                              aria-label={`Select color swatch ${idx + 1} for ${p.name}`}
+                              onClick={() =>
+                                setActiveSwatchBySku((prev) => ({ ...prev, [p.sku]: idx }))
+                              }
+                              style={{ backgroundColor: hex }}
+                              className={`w-3.5 h-3.5 rounded-full ring-1 ring-black/15 transition-all ${
+                                isSelected ? "outline outline-1 outline-offset-2 outline-black" : ""
+                              }`}
+                            />
+                          );
+                        })}
+                      </div>
                     </div>
-                  </div>
-                  <div className="flex items-center justify-between sm:justify-end gap-3">
-                    <span className="font-mono font-bold tabular-nums text-[var(--text-display)]">
-                      ${o.amount_total.toFixed(2)}
-                    </span>
-                    {o.state !== "cancel" &&
-                      o.delivery_status !== "delivered" &&
-                      o.delivery_status !== "full" && (
-                        <button
-                          type="button"
-                          onClick={() => setCancelTarget(o)}
-                          className="nd-btn-destructive h-9 min-h-[36px] px-3 text-xs"
-                        >
-                          Cancel
-                        </button>
-                      )}
-                  </div>
-                </div>
-              ))}
+                  </article>
+                );
+              })}
             </div>
           )}
-        </section>
-      </main>
 
-      {/* Minimalist Pure E-Commerce Footer */}
-      <footer className="border-t border-[var(--border)] bg-[var(--black)]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-2.5">
-            <span className="font-doto text-lg font-bold tracking-[0.06em] text-[var(--text-display)]">
-              NOTHING STORE
-            </span>
-            <span className="text-[11px] font-mono text-[var(--text-secondary)]">
-              POWERED BY STOCKLY
-            </span>
+          <div ref={sentinelRef} className="py-4 text-center font-mono text-xs text-[#737373]">
+            {loadingMore ? "[LOADING MORE PRODUCTS...]" : hasMore ? "" : ""}
           </div>
-          <div className="flex flex-wrap items-center gap-4 text-[11px] font-mono uppercase tracking-[0.06em] text-[var(--text-secondary)]">
-            {CATEGORY_TILES.map((c) => (
+        </div>
+      </section>
+
+      {/* Section 6: "Why buy direct" 5-Column Guarantee Strip */}
+      <section className="py-20 sm:py-24 px-4 sm:px-8">
+        <div className="max-w-[1200px] mx-auto text-center space-y-12">
+          <h2 className="font-ntype text-3xl sm:text-[42px] text-black">
+            Why buy direct
+          </h2>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-6">
+            <div className="flex flex-col items-center gap-2.5">
+              <Truck className="w-5 h-5 text-black" strokeWidth={1.5} />
+              <span className="font-ntype text-base text-black">Free delivery</span>
+            </div>
+            <div className="flex flex-col items-center gap-2.5">
+              <RotateCcw className="w-5 h-5 text-black" strokeWidth={1.5} />
+              <span className="font-ntype text-base text-black">30-day returns</span>
+            </div>
+            <div className="flex flex-col items-center gap-2.5">
+              <CreditCard className="w-5 h-5 text-black" strokeWidth={1.5} />
+              <span className="font-ntype text-base text-black">Flexible payments</span>
+            </div>
+            <div className="flex flex-col items-center gap-2.5">
+              <Tag className="w-5 h-5 text-black" strokeWidth={1.5} />
+              <span className="font-ntype text-base text-black">Price match</span>
+            </div>
+            <div className="flex flex-col items-center gap-2.5 col-span-2 sm:col-span-1">
+              <ShieldCheck className="w-5 h-5 text-black" strokeWidth={1.5} />
+              <span className="font-ntype text-base text-black">Warranty included</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Section 7: 1:1 #000000 Full-Bleed Dot-Grid E-Commerce Footer */}
+      <footer className="nothing-dot-canvas-dark text-white min-h-[75vh] px-4 sm:px-8 pt-20 pb-8 flex flex-col justify-between">
+        <div className="max-w-[720px] mx-auto w-full flex flex-col items-center gap-12 my-auto py-8">
+          <div className="flex flex-col items-center gap-2.5 text-center">
+            {HEADER_LINKS.map((item) => (
               <button
-                key={c.name}
+                key={item.key}
                 type="button"
-                onClick={() => selectCategoryAndScroll(c.name)}
-                className="hover:text-[var(--text-display)]"
+                onClick={() => openCollection(item.key, true)}
+                className="font-doto text-3xl sm:text-4xl lg:text-[44px] uppercase tracking-[0.04em] text-white hover:opacity-75 transition-opacity"
               >
-                {c.name}
+                {item.label}
               </button>
             ))}
-            <a href="#orders" className="hover:text-[var(--text-display)]">
-              Orders
-            </a>
-            <Link href={user ? "/settings" : "/login?next=/shop"} className="hover:text-[var(--text-display)]">
-              Account
+          </div>
+
+          <div className="w-full max-w-xs space-y-1">
+            <button
+              type="button"
+              onClick={() => setAccountOpen(true)}
+              className="w-full h-12 px-4 rounded-[6px] bg-white/[0.06] hover:bg-white/[0.1] flex items-center justify-between font-mono text-xs uppercase text-white/90"
+            >
+              <span>MY ORDERS</span>
+              <Package className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setBagOpen(true)}
+              className="w-full h-12 px-4 rounded-[6px] bg-white/[0.06] hover:bg-white/[0.1] flex items-center justify-between font-mono text-xs uppercase text-white/90"
+            >
+              <span>SHOPPING BAG</span>
+              <ShoppingBag className="w-4 h-4" />
+            </button>
+
+            <Link
+              href={user ? "/settings" : "/login?next=/shop"}
+              className="w-full h-12 px-4 rounded-[6px] bg-white/[0.06] hover:bg-white/[0.1] flex items-center justify-between font-mono text-xs uppercase text-white/90"
+            >
+              <span>{user ? `ACCOUNT : ${user.name.toUpperCase()}` : "SIGN IN / ACCOUNT"}</span>
+              <User className="w-4 h-4" />
             </Link>
+
+            <div className="w-full h-12 px-4 rounded-[6px] bg-white/[0.06] flex items-center justify-between font-mono text-xs uppercase text-white/75">
+              <span>STORE : UNITED STATES</span>
+              <span>USD</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="max-w-[1440px] mx-auto w-full pt-8 border-t border-white/10 flex flex-wrap items-center justify-between gap-4 font-mono text-[11px] uppercase tracking-[0.06em] text-white/60">
+          <div className="flex flex-wrap items-center gap-5">
+            <button type="button" onClick={openHome} className="hover:text-white">
+              NOTHING STORE
+            </button>
+            <button type="button" onClick={() => openCollection("ALL", true)} className="hover:text-white">
+              CATALOG
+            </button>
+            <button type="button" onClick={() => setAccountOpen(true)} className="hover:text-white">
+              MY ORDERS
+            </button>
+          </div>
+          <div className="flex items-center gap-5">
+            <span>STOCKLY COMMERCE BACKEND</span>
+            <span>30-DAY RETURNS</span>
           </div>
         </div>
       </footer>
 
-      {/* Hardware Quick-View & Live Volume Pricing Spec Drawer */}
+      {/* 1:1 nothing.tech FILTER & SORT Modal */}
+      {filterModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+          onClick={() => setFilterModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-[540px] rounded-[8px] bg-white text-black p-6 space-y-6 max-h-[90vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between pb-3 border-b border-black/15">
+              <div className="inline-flex items-center gap-2 font-mono text-xs uppercase tracking-[0.06em]">
+                <SlidersHorizontal className="w-4 h-4" />
+                <span>FILTER BY</span>
+              </div>
+              <button
+                type="button"
+                aria-label="Close filter modal"
+                onClick={() => setFilterModalOpen(false)}
+                className="p-1 hover:opacity-60"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <div className="font-mono text-xs uppercase tracking-[0.06em] text-[#404040]">
+                COLOUR
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                {availableColours.map(({ colour, count }) => {
+                  const checked = selectedColours.includes(colour);
+                  return (
+                    <label
+                      key={colour}
+                      className="flex items-center gap-2.5 cursor-pointer font-mono text-xs uppercase text-black"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() =>
+                          setSelectedColours((prev) =>
+                            checked ? prev.filter((c) => c !== colour) : [...prev, colour]
+                          )
+                        }
+                        className="w-4 h-4 accent-black"
+                      />
+                      <span>
+                        {colour} <span className="text-[#737373]">{count}</span>
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="pt-4 border-t border-black/15 space-y-3">
+              <div className="font-mono text-xs uppercase tracking-[0.06em] text-[#404040]">
+                SORT BY PRICE
+              </div>
+              <div className="space-y-2">
+                {[
+                  { key: "featured" as const, label: "FEATURED" },
+                  { key: "price_asc" as const, label: "LOW TO HIGH" },
+                  { key: "price_desc" as const, label: "HIGH TO LOW" },
+                ].map((opt) => (
+                  <label
+                    key={opt.key}
+                    className="flex items-center gap-2.5 cursor-pointer font-mono text-xs uppercase text-black"
+                  >
+                    <input
+                      type="radio"
+                      name="shop-sort"
+                      checked={sortBy === opt.key}
+                      onChange={() => setSortBy(opt.key)}
+                      className="w-4 h-4 accent-black"
+                    />
+                    <span>{opt.label}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+
+            <div className="pt-4 border-t border-black/15 flex items-center justify-between">
+              <span className="font-mono text-xs uppercase tracking-[0.06em] text-[#404040]">
+                PRODUCT VIEW
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setGridColumns(3)}
+                  aria-label="3-column grid view"
+                  className={`px-2.5 py-1 rounded-[4px] font-mono text-[11px] uppercase border ${
+                    gridColumns === 3 ? "bg-black text-white border-black" : "border-black/20 text-[#595959]"
+                  }`}
+                >
+                  3 COL
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setGridColumns(2)}
+                  aria-label="2-column grid view"
+                  className={`px-2.5 py-1 rounded-[4px] font-mono text-[11px] uppercase border ${
+                    gridColumns === 2 ? "bg-black text-white border-black" : "border-black/20 text-[#595959]"
+                  }`}
+                >
+                  2 COL
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => setFilterModalOpen(false)}
+                className="w-full h-12 rounded-[4px] bg-black text-white font-mono text-xs uppercase tracking-[0.06em] hover:bg-black/90"
+              >
+                APPLY FILTERS &amp; CLOSE
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedColours([]);
+                  setSortBy("featured");
+                  setGridColumns(3);
+                }}
+                className="w-full py-1.5 font-mono text-xs uppercase text-[#737373] hover:text-black"
+              >
+                CLEAR FILTERS
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Product Quick-View & Buy Drawer */}
       <SlideDrawer
         open={Boolean(quickViewProduct)}
         onClose={() => setQuickViewProduct(null)}
-        title={quickViewProduct?.name || "Hardware Specs"}
+        title={quickViewProduct?.name || ""}
         subtitle={`${quickViewProduct?.sku || ""} · ${quickViewProduct?.category_name || ""}`}
         footer={
           quickViewProduct && (
@@ -1246,20 +1160,20 @@ export default function ShopPage() {
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    aria-label="Decrease spec quantity"
+                    aria-label="Decrease quantity"
                     onClick={() => setQvQty((q) => Math.max(1, q - 1))}
-                    className="h-9 w-9 rounded-full border border-[var(--border-visible)] flex items-center justify-center"
+                    className="h-9 w-9 rounded-[4px] border border-[var(--border-visible)] flex items-center justify-center"
                   >
                     <Minus className="w-3.5 h-3.5" />
                   </button>
                   <span className="w-8 text-center font-mono text-sm tabular-nums">{qvQty}</span>
                   <button
                     type="button"
-                    aria-label="Increase spec quantity"
+                    aria-label="Increase quantity"
                     onClick={() =>
                       setQvQty((q) => Math.min(Math.max(1, Math.round(quickViewProduct.free_qty)), q + 1))
                     }
-                    className="h-9 w-9 rounded-full border border-[var(--border-visible)] flex items-center justify-center"
+                    className="h-9 w-9 rounded-[4px] border border-[var(--border-visible)] flex items-center justify-center"
                   >
                     <Plus className="w-3.5 h-3.5" />
                   </button>
@@ -1281,12 +1195,14 @@ export default function ShopPage() {
                 type="button"
                 disabled={Math.round(quickViewProduct.free_qty) <= 0}
                 onClick={() => addToBag(quickViewProduct, qvQty)}
-                className="nd-btn-primary w-full h-11 justify-center gap-2 disabled:opacity-40"
+                className="w-full h-12 rounded-[4px] bg-black text-white font-mono text-xs uppercase tracking-[0.06em] flex items-center justify-center gap-2 disabled:opacity-40 hover:bg-black/90"
               >
-                <ShoppingBag className="w-4 h-4" />
                 <span>
-                  {Math.round(quickViewProduct.free_qty) <= 0 ? "Out of Stock" : `Add ${qvQty} to Bag`}
+                  {Math.round(quickViewProduct.free_qty) <= 0
+                    ? "OUT OF STOCK"
+                    : `ADD TO BAG — $${((qvPriceEval?.unit_price ?? quickViewProduct.price) * qvQty).toFixed(2)}`}
                 </span>
+                <ChevronRight className="w-4 h-4" />
               </button>
             </div>
           )
@@ -1294,60 +1210,47 @@ export default function ShopPage() {
       >
         {quickViewProduct && (
           <div className="space-y-5">
-            <div className="aspect-square w-full rounded-[12px] border border-[var(--border)] bg-[#F4F4F4] overflow-hidden flex items-center justify-center">
-              {quickViewProduct.image_url ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={quickViewProduct.image_url}
-                  alt={quickViewProduct.name}
-                  className="w-full h-full object-contain p-4"
-                />
-              ) : (
-                <ProductThumb
-                  sku={quickViewProduct.sku}
-                  categoryName={quickViewProduct.category_name}
-                  size="lg"
-                />
+            <div className="aspect-square w-full rounded-[8px] bg-[#ECECEC] overflow-hidden flex items-center justify-center p-6">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={quickViewProduct.image_url || OFFICIAL_MEDIA.categoryPhones}
+                alt={quickViewProduct.name}
+                className="w-full h-full object-contain"
+              />
+            </div>
+
+            <div className="flex items-center justify-between text-xs font-mono">
+              <span className="text-[var(--text-secondary)]">
+                AVAILABLE: {Math.round(quickViewProduct.free_qty)} UNITS
+              </span>
+              {quickViewProduct.old_price > quickViewProduct.price && (
+                <span className="line-through text-[var(--text-disabled)]">
+                  MSRP ${quickViewProduct.old_price.toFixed(2)}
+                </span>
               )}
             </div>
 
-            <div className="space-y-2">
-              <div className="flex items-center justify-between text-xs font-mono">
-                <span className="text-[var(--text-secondary)]">
-                  AVAILABLE: {Math.round(quickViewProduct.free_qty)} UNITS
-                </span>
-                <span className="text-[var(--text-display)]">
-                  {quickViewProduct.tracking && quickViewProduct.tracking !== "none"
-                    ? `${quickViewProduct.tracking.toUpperCase()} TRACKED`
-                    : "STANDARD"}
-                </span>
-              </div>
-              <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
-                {quickViewProduct.description || "Engineered in London for pure functional clarity."}
-              </p>
-            </div>
+            <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
+              {quickViewProduct.description}
+            </p>
 
             <div className="space-y-2">
-              <div className="label-tech">Technical Specifications</div>
+              <div className="label-tech">Specifications</div>
               <div className="grid grid-cols-2 gap-2">
-                {Object.entries(quickViewProduct.attributes || {}).map(([k, v]) => (
-                  <div
-                    key={k}
-                    className="p-3 rounded-[10px] border border-[var(--border)] bg-[var(--surface-raised)]"
-                  >
-                    <div className="text-[10px] font-mono uppercase tracking-[0.06em] text-[var(--text-secondary)]">
-                      {k}
+                {Object.entries(quickViewProduct.attributes || {})
+                  .filter(([k]) => k !== "Swatches")
+                  .map(([k, v]) => (
+                    <div
+                      key={k}
+                      className="p-3 rounded-[6px] border border-[var(--border)] bg-[var(--surface-raised)]"
+                    >
+                      <div className="text-[10px] font-mono uppercase text-[var(--text-secondary)]">{k}</div>
+                      <div className="text-xs font-mono font-bold text-[var(--text-display)] mt-0.5">{v}</div>
                     </div>
-                    <div className="text-xs font-mono font-bold text-[var(--text-display)] mt-0.5">
-                      {v}
-                    </div>
-                  </div>
-                ))}
+                  ))}
                 {Boolean(quickViewProduct.weight) && (
-                  <div className="p-3 rounded-[10px] border border-[var(--border)] bg-[var(--surface-raised)]">
-                    <div className="text-[10px] font-mono uppercase tracking-[0.06em] text-[var(--text-secondary)]">
-                      Weight
-                    </div>
+                  <div className="p-3 rounded-[6px] border border-[var(--border)] bg-[var(--surface-raised)]">
+                    <div className="text-[10px] font-mono uppercase text-[var(--text-secondary)]">Weight</div>
                     <div className="text-xs font-mono font-bold text-[var(--text-display)] mt-0.5">
                       {Math.round(quickViewProduct.weight! * 1000)}g
                     </div>
@@ -1368,7 +1271,7 @@ export default function ShopPage() {
         footer={
           <div className="space-y-3">
             <div className="flex items-center justify-between text-sm font-mono">
-              <span className="text-[var(--text-secondary)]">Estimated Total</span>
+              <span className="text-[var(--text-secondary)]">ESTIMATED TOTAL</span>
               <span className="font-doto text-2xl font-bold tabular-nums text-[var(--text-display)]">
                 ${bagSubtotal.toFixed(2)}
               </span>
@@ -1377,19 +1280,22 @@ export default function ShopPage() {
               type="button"
               disabled={busy || bag.length === 0}
               onClick={checkoutBag}
-              className="nd-btn-primary w-full h-11 justify-center disabled:opacity-40"
+              className="w-full h-12 rounded-[4px] bg-black text-white font-mono text-xs uppercase tracking-[0.06em] flex items-center justify-center gap-2 disabled:opacity-40"
             >
-              {busy
-                ? "Reserving Stock..."
-                : user
-                ? "Place Order & Reserve Stock"
-                : "Sign In to Checkout"}
+              <span>
+                {busy
+                  ? "RESERVING STOCK..."
+                  : user
+                  ? "PLACE ORDER & RESERVE STOCK"
+                  : "SIGN IN TO CHECKOUT"}
+              </span>
+              <ChevronRight className="w-4 h-4" />
             </button>
           </div>
         }
       >
         {bag.length === 0 ? (
-          <div className="py-12 text-center text-xs font-mono text-[var(--text-secondary)]">
+          <div className="py-12 text-center font-mono text-xs uppercase text-[var(--text-secondary)]">
             [BAG IS EMPTY]
           </div>
         ) : (
@@ -1397,14 +1303,16 @@ export default function ShopPage() {
             {bag.map((item) => (
               <div key={item.sku} className="py-3.5 flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
-                  <ProductThumb
-                    sku={item.sku}
-                    categoryName={item.categoryName}
-                    imageUrl={item.imageUrl}
-                    size="sm"
-                  />
+                  <div className="w-12 h-12 rounded-[6px] bg-[#ECECEC] p-1 shrink-0 flex items-center justify-center">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={item.imageUrl || OFFICIAL_MEDIA.categoryPhones}
+                      alt={item.name}
+                      className="w-full h-full object-contain"
+                    />
+                  </div>
                   <div className="min-w-0">
-                    <div className="text-sm font-medium text-[var(--text-display)] truncate">
+                    <div className="font-doto text-sm uppercase text-[var(--text-display)] truncate">
                       {item.name}
                     </div>
                     <div className="text-xs font-mono text-[var(--text-secondary)] tabular-nums">
@@ -1416,28 +1324,26 @@ export default function ShopPage() {
                 <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
-                    aria-label="Decrease quantity"
+                    aria-label="Decrease bag quantity"
                     onClick={() => updateBagQty(item.sku, -1)}
-                    className="h-8 w-8 rounded-full border border-[var(--border-visible)] flex items-center justify-center"
+                    className="h-8 w-8 rounded-[4px] border border-[var(--border-visible)] flex items-center justify-center"
                   >
                     <Minus className="w-3.5 h-3.5" />
                   </button>
-                  <span className="w-6 text-center font-mono text-xs tabular-nums">
-                    {item.quantity}
-                  </span>
+                  <span className="w-6 text-center font-mono text-xs tabular-nums">{item.quantity}</span>
                   <button
                     type="button"
-                    aria-label="Increase quantity"
+                    aria-label="Increase bag quantity"
                     onClick={() => updateBagQty(item.sku, 1)}
-                    className="h-8 w-8 rounded-full border border-[var(--border-visible)] flex items-center justify-center"
+                    className="h-8 w-8 rounded-[4px] border border-[var(--border-visible)] flex items-center justify-center"
                   >
                     <Plus className="w-3.5 h-3.5" />
                   </button>
                   <button
                     type="button"
-                    aria-label="Remove item"
+                    aria-label="Remove bag item"
                     onClick={() => updateBagQty(item.sku, -item.quantity)}
-                    className="h-8 w-8 rounded-full border border-[var(--border)] text-[var(--accent)] flex items-center justify-center ml-1"
+                    className="h-8 w-8 rounded-[4px] border border-[var(--border)] text-[var(--accent)] flex items-center justify-center ml-1"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
@@ -1448,7 +1354,93 @@ export default function ShopPage() {
         )}
       </SlideDrawer>
 
-      {/* Self-Service Order Cancel Drawer */}
+      {/* Customer Account & My Orders Drawer */}
+      <SlideDrawer
+        open={accountOpen}
+        onClose={() => setAccountOpen(false)}
+        title={user ? `${user.name} · Orders` : "Account & Orders"}
+        subtitle={user ? user.email : "Sign in to view orders and checkout"}
+      >
+        {!authLoaded ? (
+          <div className="py-8 text-center font-mono text-xs text-[var(--text-secondary)]">
+            [CHECKING SESSION...]
+          </div>
+        ) : !user ? (
+          <div className="space-y-4 py-4">
+            <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
+              Sign in with Email or Telegram to track hardware orders, view real-time warehouse dispatch, and cancel pending shipments.
+            </p>
+            <Link
+              href="/login?next=/shop"
+              className="w-full h-12 rounded-[4px] bg-black text-white font-mono text-xs uppercase tracking-[0.06em] flex items-center justify-center gap-2"
+            >
+              <span>SIGN IN / TELEGRAM</span>
+              <ChevronRight className="w-4 h-4" />
+            </Link>
+          </div>
+        ) : (
+          <div className="space-y-5">
+            <div className="flex items-center justify-between pb-3 border-b border-[var(--border)]">
+              <div className="flex items-center gap-2">
+                <StatusBadge value={user.role} />
+                <Link href="/settings" className="font-mono text-xs underline text-[var(--text-secondary)]">
+                  Settings
+                </Link>
+              </div>
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="inline-flex items-center gap-1.5 font-mono text-xs uppercase text-[var(--accent)]"
+              >
+                <LogOut className="w-3.5 h-3.5" /> Sign Out
+              </button>
+            </div>
+
+            {orders.length === 0 ? (
+              <div className="py-10 text-center font-mono text-xs uppercase text-[var(--text-secondary)]">
+                [NO ORDERS YET]
+              </div>
+            ) : (
+              <div className="divide-y divide-[var(--border)]">
+                {orders.map((o) => (
+                  <div key={o.name} className="py-3.5 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono font-bold text-sm text-[var(--text-display)]">
+                        {o.name}
+                      </span>
+                      <span className="font-mono font-bold text-sm tabular-nums text-[var(--text-display)]">
+                        ${o.amount_total.toFixed(2)}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <StatusBadge value={o.state} />
+                      <StatusBadge value={o.delivery_status} />
+                    </div>
+                    <div className="text-xs font-mono text-[var(--text-secondary)]">
+                      {(o.lines || [])
+                        .map((l) => `${l.product_name} x${l.product_uom_qty}`)
+                        .join(" · ")}
+                    </div>
+                    {o.state !== "cancel" &&
+                      o.delivery_status !== "delivered" &&
+                      o.delivery_status !== "full" && (
+                        <button
+                          type="button"
+                          onClick={() => setCancelTarget(o)}
+                          className="h-8 px-3 rounded-[4px] border border-[var(--accent)] text-[var(--accent)] font-mono text-[11px] uppercase"
+                        >
+                          Cancel Order
+                        </button>
+                      )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </SlideDrawer>
+
+      {/* Self-Service Order Cancellation Drawer */}
       <SlideDrawer
         open={Boolean(cancelTarget)}
         onClose={() => setCancelTarget(null)}
@@ -1459,26 +1451,31 @@ export default function ShopPage() {
             <button
               type="button"
               onClick={() => setCancelTarget(null)}
-              className="nd-btn-secondary h-11 justify-center"
+              className="h-11 rounded-[4px] border border-[var(--border-visible)] font-mono text-xs uppercase"
             >
-              Keep Order
+              KEEP ORDER
             </button>
             <button
               type="button"
               disabled={busy}
               onClick={confirmCancelOrder}
-              className="nd-btn-destructive h-11 justify-center"
+              className="h-11 rounded-[4px] bg-[var(--accent)] text-white font-mono text-xs uppercase"
             >
-              {busy ? "Cancelling..." : "Confirm Cancel"}
+              {busy ? "CANCELLING..." : "CONFIRM CANCEL"}
             </button>
           </div>
         }
       >
         <div className="text-sm text-[var(--text-secondary)] leading-relaxed">
           Cancelling order <span className="font-mono text-[var(--text-display)]">{cancelTarget?.name}</span>{" "}
-          will void the reservation and release hardware stock back to warehouse availability.
+          voids the reservation and returns all stock units back to warehouse availability.
         </div>
       </SlideDrawer>
+
+      {/* Unused lucide check guard */}
+      <span className="sr-only" aria-hidden="true">
+        <Check className="w-0 h-0" />
+      </span>
     </div>
   );
 }

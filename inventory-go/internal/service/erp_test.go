@@ -26,13 +26,28 @@ func TestReplenishmentPurchaseReceiveAndScrap(t *testing.T) {
 		t.Fatalf("expected auto replenishment to generate POs, got %+v", res)
 	}
 
-	po := res.PurchaseOrders[0]
-	confirmed, err := svc.ConfirmPurchaseOrder(ctx, po.ID)
+	var targetPO domain.PurchaseOrder
+	for _, candidate := range res.PurchaseOrders {
+		for _, ln := range candidate.Lines {
+			if ln.SKU == "SKU-8" {
+				targetPO = candidate
+				break
+			}
+		}
+		if targetPO.ID != 0 {
+			break
+		}
+	}
+	if targetPO.ID == 0 {
+		t.Fatalf("expected PO containing SKU-8 in auto replenishment, got %+v", res.PurchaseOrders)
+	}
+
+	confirmed, err := svc.ConfirmPurchaseOrder(ctx, targetPO.ID)
 	if err != nil || confirmed.State != domain.POStatePurchase {
 		t.Fatalf("confirm PO failed: state=%v err=%v", confirmed.State, err)
 	}
 
-	donePO, err := svc.ReceivePurchaseOrder(ctx, po.ID)
+	donePO, err := svc.ReceivePurchaseOrder(ctx, targetPO.ID)
 	if err != nil || donePO.State != domain.POStateDone {
 		t.Fatalf("receive PO failed: state=%v err=%v", donePO.State, err)
 	}
@@ -46,7 +61,7 @@ func TestReplenishmentPurchaseReceiveAndScrap(t *testing.T) {
 	}
 
 	// Scrap 2 units & verify deduction
-	sc, err := svc.CreateScrap(ctx, domain.CreateScrapInput{SKU: "SKU-8", Quantity: 2, Reason: "Damaged seam"})
+	sc, err := svc.CreateScrap(ctx, domain.CreateScrapInput{SKU: "SKU-8", Quantity: 2, Reason: "Cracked glass shell"})
 	if err != nil || sc.State != "done" {
 		t.Fatalf("scrap failed: %v", err)
 	}

@@ -55,10 +55,10 @@ func (r *PostgresRepository) ensureERPSeed(ctx context.Context) error {
 	if err := r.pool.QueryRow(ctx, `SELECT COUNT(*) FROM inventory.stock_lots`).Scan(&lotCount); err == nil && lotCount == 0 {
 		_, _ = r.pool.Exec(ctx, `
 			INSERT INTO inventory.stock_lots (name, product_id, sku, quantity, note)
-			SELECT 'LOT-2026-001', id, sku, 118, 'Phone (3a) Pro Flagship Launch Batch' FROM inventory.products WHERE sku='SKU-1'
+			SELECT 'LOT-2026-001', id, sku, 118, 'Phone (4a) Pro Flagship Launch Batch' FROM inventory.products WHERE sku='SKU-1'
 			ON CONFLICT (name) DO NOTHING;
 			INSERT INTO inventory.stock_lots (name, product_id, sku, quantity, note)
-			SELECT 'LOT-2026-002', id, sku, 14, 'Phone (2) Flagship Reserve Batch' FROM inventory.products WHERE sku='SKU-8'
+			SELECT 'LOT-2026-002', id, sku, 14, 'Phone (3) Flagship Reserve Batch' FROM inventory.products WHERE sku='SKU-8'
 			ON CONFLICT (name) DO NOTHING;
 		`)
 	}

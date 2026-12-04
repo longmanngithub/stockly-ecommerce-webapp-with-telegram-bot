@@ -116,7 +116,7 @@ func TestProbesMetricsPaginationAndInternalSecret(t *testing.T) {
 	if err := json.Unmarshal(pageRec.Body.Bytes(), &pageBody); err != nil {
 		t.Fatalf("decode pageBody: %v", err)
 	}
-	if len(pageBody.Data) != 3 || pageBody.Meta["total"] != float64(14) || pageBody.Meta["total_pages"] != float64(5) || pageBody.Meta["has_more"] != true {
+	if len(pageBody.Data) != 3 || pageBody.Meta["total"] != float64(16) || pageBody.Meta["total_pages"] != float64(6) || pageBody.Meta["has_more"] != true {
 		t.Fatalf("unexpected pagination result: len=%d meta=%v", len(pageBody.Data), pageBody.Meta)
 	}
 

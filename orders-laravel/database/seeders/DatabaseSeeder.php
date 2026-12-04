@@ -63,8 +63,8 @@ class DatabaseSeeder extends Seeder
                 'validity_days' => 14,
                 'active' => true,
             ]);
-            $tpl->lines()->create(['sku' => 'SKU-1', 'product_name' => 'Phone (3a) Pro', 'quantity' => 5, 'price_unit' => 459.00]);
-            $tpl->lines()->create(['sku' => 'SKU-5', 'product_name' => 'Ear', 'quantity' => 5, 'price_unit' => 149.00]);
+            $tpl->lines()->create(['sku' => 'SKU-1', 'product_name' => 'Phone (4a) Pro', 'quantity' => 5, 'price_unit' => 579.00]);
+            $tpl->lines()->create(['sku' => 'SKU-5', 'product_name' => 'Headphone (1) Pro', 'quantity' => 3, 'price_unit' => 349.00]);
         }
 
         // Default Sales Teams, Taxes, Payment Terms, Journals, Currencies, Fiscal Positions & Mail Templates
@@ -187,20 +187,22 @@ class DatabaseSeeder extends Seeder
         );
 
         $catalog = [
-            ['sku' => 'SKU-1', 'name' => 'Phone (3a) Pro', 'cat' => 'Phones', 'price' => 459.00, 'old' => 499.00, 'disc' => 8],
-            ['sku' => 'SKU-2', 'name' => 'Phone (3a)', 'cat' => 'Phones', 'price' => 379.00, 'old' => 399.00, 'disc' => 5],
-            ['sku' => 'SKU-3', 'name' => 'Phone (2a) Plus', 'cat' => 'Phones', 'price' => 399.00, 'old' => 429.00, 'disc' => 7],
-            ['sku' => 'SKU-4', 'name' => 'Ear (a)', 'cat' => 'Audio', 'price' => 99.00, 'old' => 109.00, 'disc' => 9],
-            ['sku' => 'SKU-5', 'name' => 'Ear', 'cat' => 'Audio', 'price' => 149.00, 'old' => 169.00, 'disc' => 12],
-            ['sku' => 'SKU-6', 'name' => 'Ear (open)', 'cat' => 'Audio', 'price' => 149.00, 'old' => 159.00, 'disc' => 6],
-            ['sku' => 'SKU-7', 'name' => 'CMF Watch Pro 2', 'cat' => 'Watches', 'price' => 69.00, 'old' => 79.00, 'disc' => 13],
-            ['sku' => 'SKU-8', 'name' => 'Phone (2)', 'cat' => 'Phones', 'price' => 599.00, 'old' => 699.00, 'disc' => 14],
-            ['sku' => 'SKU-9', 'name' => 'CMF Phone 1', 'cat' => 'CMF', 'price' => 199.00, 'old' => 219.00, 'disc' => 9],
+            ['sku' => 'SKU-1', 'name' => 'Phone (4a) Pro', 'cat' => 'Phones', 'price' => 579.00, 'old' => 629.00, 'disc' => 8],
+            ['sku' => 'SKU-2', 'name' => 'Phone (4a)', 'cat' => 'Phones', 'price' => 449.00, 'old' => 479.00, 'disc' => 6],
+            ['sku' => 'SKU-3', 'name' => 'Phone (4b)', 'cat' => 'Phones', 'price' => 299.00, 'old' => 329.00, 'disc' => 9],
+            ['sku' => 'SKU-4', 'name' => 'Ear (a)', 'cat' => 'Audio', 'price' => 49.00, 'old' => 59.00, 'disc' => 17],
+            ['sku' => 'SKU-5', 'name' => 'Headphone (1) Pro', 'cat' => 'Audio', 'price' => 349.00, 'old' => 379.00, 'disc' => 8],
+            ['sku' => 'SKU-6', 'name' => 'Ear (3a)', 'cat' => 'Audio', 'price' => 99.00, 'old' => 109.00, 'disc' => 9],
+            ['sku' => 'SKU-7', 'name' => 'CMF Watch 3 Pro', 'cat' => 'Watches', 'price' => 99.00, 'old' => 119.00, 'disc' => 17],
+            ['sku' => 'SKU-8', 'name' => 'Phone (3)', 'cat' => 'Phones', 'price' => 699.00, 'old' => 749.00, 'disc' => 7],
+            ['sku' => 'SKU-9', 'name' => 'CMF Speaker M', 'cat' => 'CMF', 'price' => 99.00, 'old' => 119.00, 'disc' => 17],
             ['sku' => 'SKU-10', 'name' => 'CMF Buds Pro 2', 'cat' => 'CMF', 'price' => 59.00, 'old' => 69.00, 'disc' => 14],
-            ['sku' => 'SKU-11', 'name' => 'CMF Watch Pro 2 (Orange)', 'cat' => 'Watches', 'price' => 69.00, 'old' => 79.00, 'disc' => 13],
+            ['sku' => 'SKU-11', 'name' => 'CMF Speaker S', 'cat' => 'CMF', 'price' => 49.00, 'old' => 59.00, 'disc' => 17],
             ['sku' => 'SKU-12', 'name' => 'Headphone (1)', 'cat' => 'Audio', 'price' => 249.00, 'old' => 279.00, 'disc' => 11],
-            ['sku' => 'SKU-13', 'name' => 'Power (65W) GaN', 'cat' => 'Accessories', 'price' => 39.00, 'old' => 45.00, 'disc' => 13],
-            ['sku' => 'SKU-14', 'name' => 'Cable (c-c) 180cm', 'cat' => 'Accessories', 'price' => 25.00, 'old' => 29.00, 'disc' => 14],
+            ['sku' => 'SKU-13', 'name' => 'Headphone (a)', 'cat' => 'Audio', 'price' => 149.00, 'old' => 169.00, 'disc' => 12],
+            ['sku' => 'SKU-14', 'name' => 'Ear (open)', 'cat' => 'Audio', 'price' => 89.00, 'old' => 99.00, 'disc' => 10],
+            ['sku' => 'SKU-15', 'name' => 'CMF Power 140W GaN', 'cat' => 'Accessories', 'price' => 65.00, 'old' => 75.00, 'disc' => 13],
+            ['sku' => 'SKU-16', 'name' => 'CMF Power 100W GaN', 'cat' => 'Accessories', 'price' => 49.00, 'old' => 55.00, 'disc' => 11],
         ];
 
         $now = Carbon::now();

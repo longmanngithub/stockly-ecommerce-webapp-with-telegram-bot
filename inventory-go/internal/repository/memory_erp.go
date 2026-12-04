@@ -25,8 +25,8 @@ func (m *MemoryRepository) seedERP() {
 	for _, ps := range DefaultProductSuppliers() {
 		m.productSuppliers[ps.ID] = ps
 	}
-	m.lots[1] = domain.StockLot{ID: 1, Name: "LOT-2026-001", ProductID: 1, SKU: "SKU-1", ProductName: "Phone (3a) Pro", Quantity: 118, Note: "Phone (3a) Pro Flagship Launch Batch", CreatedAt: now}
-	m.lots[2] = domain.StockLot{ID: 2, Name: "LOT-2026-002", ProductID: 8, SKU: "SKU-8", ProductName: "Phone (2)", Quantity: 14, Note: "Phone (2) Flagship Reserve Batch", CreatedAt: now}
+	m.lots[1] = domain.StockLot{ID: 1, Name: "LOT-2026-001", ProductID: 1, SKU: "SKU-1", ProductName: "Phone (4a) Pro", Quantity: 118, Note: "Phone (4a) Pro Flagship Launch Batch", CreatedAt: now}
+	m.lots[2] = domain.StockLot{ID: 2, Name: "LOT-2026-002", ProductID: 8, SKU: "SKU-8", ProductName: "Phone (3)", Quantity: 14, Note: "Phone (3) Flagship Reserve Batch", CreatedAt: now}
 	m.nextLotID = 3
 	m.seedFullERP()
 }
