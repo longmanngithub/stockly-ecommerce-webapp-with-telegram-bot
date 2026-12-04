@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { ShieldCheck } from "lucide-react";
 import { AppShell } from "@/components/shell/AppShell";
 import { PopoverSelect } from "@/components/ui/PopoverSelect";
 import { SkeletonBox, SkeletonProvider } from "@/components/ui/Skeleton";
@@ -100,15 +99,14 @@ export default function AuditPage() {
           )}
 
           <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[var(--border)]">
-            <div className="flex items-center gap-2 text-xs font-mono text-[var(--text-secondary)]">
-              <ShieldCheck className="w-4 h-4 text-[var(--success)]" />
-              <span>Retention Active · Immutable Append-Only</span>
+            <div className="text-xs font-mono text-[var(--text-secondary)] tabular-nums">
+              {loading ? "Loading events..." : `${logs.length} event${logs.length === 1 ? "" : "s"} shown`}
             </div>
 
             <PopoverSelect
               value={actionFilter}
               onChange={setActionFilter}
-              className="w-64"
+              className="w-full sm:w-64"
               ariaLabel="Filter audit action"
               options={ACTION_OPTIONS}
             />

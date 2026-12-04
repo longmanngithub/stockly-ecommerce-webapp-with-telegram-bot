@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "node:crypto";
+import { getIntegrationRuntime } from "@/lib/integrations";
 
 function timingSafeEqualStr(a: string, b: string): boolean {
   const bufA = Buffer.from(a);
@@ -9,7 +10,11 @@ function timingSafeEqualStr(a: string, b: string): boolean {
 }
 
 export async function POST(req: NextRequest) {
-  const expectedSecret = (process.env.TELEGRAM_WEBHOOK_SECRET || "").trim();
+  const rt = await getIntegrationRuntime("telegram");
+  if (rt?.source === "vault" && !rt.enabled) {
+    return NextResponse.json({ error: "telegram_disabled" }, { status: 503 });
+  }
+  const expectedSecret = ((rt?.secrets?.webhook_secret || process.env.TELEGRAM_WEBHOOK_SECRET) || "").trim();
   if (expectedSecret === "") {
     return NextResponse.json(
       { error: "webhook_secret_not_configured" },
@@ -22,7 +27,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
 
-  const token = (process.env.TELEGRAM_BOT_TOKEN || "").trim();
+  const token = ((rt?.secrets?.bot_token || process.env.TELEGRAM_BOT_TOKEN) || "").trim();
   const botUrl = (process.env.BOT_URL || "http://localhost:8090").replace(/\/$/, "");
   const internalSecret = (process.env.INTERNAL_SERVICE_SECRET || "").trim();
 

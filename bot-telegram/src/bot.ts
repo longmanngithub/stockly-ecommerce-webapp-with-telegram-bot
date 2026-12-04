@@ -1,4 +1,5 @@
 import { Bot, Context, InlineKeyboard, InputFile, Keyboard, webhookCallback } from "grammy";
+import QRCode from "qrcode";
 import type { StocklyClient, TelegramIdentityDTO } from "./api.js";
 import {
   handleBotCommand,
@@ -249,38 +250,43 @@ export function createStocklyBot(
 
   async function sendReplyMessage(ctx: Context, reply: CommandReply, forceReplyKeyboard?: Keyboard): Promise<void> {
     const inlineKb = toInlineKeyboard(reply);
-    const markup = forceReplyKeyboard ?? inlineKb;
-    const photo = await resolvePhotoInput(reply.photoUrl);
+    let photo: InputFile | string | null = null;
+    if (reply.qrString) {
+      try {
+        const png = await QRCode.toBuffer(reply.qrString, {
+          width: 420,
+          margin: 2,
+          color: { dark: "#000000", light: "#FFFFFF" },
+        });
+        photo = new InputFile(png, "khqr.png");
+      } catch {
+        photo = null;
+      }
+    }
+    if (!photo) {
+      photo = await resolvePhotoInput(reply.photoUrl);
+    }
 
     if (photo) {
       try {
         await ctx.replyWithPhoto(photo, {
           caption: reply.text,
           parse_mode: "HTML",
-          reply_markup: inlineKb ?? markup,
+          reply_markup: inlineKb ?? forceReplyKeyboard,
         });
-        if (forceReplyKeyboard && inlineKb) {
-          await ctx.reply("⌨️ <i>Keyboard shortcuts updated.</i>", {
-            parse_mode: "HTML",
-            reply_markup: forceReplyKeyboard,
-          });
-        }
         return;
       } catch {
         // Fallback to clean text reply
       }
     }
 
+    // Prefer the persistent reply keyboard when explicitly requested without essential action buttons,
+    // avoiding noisy follow-up "Keyboard shortcuts ready below" messages.
+    const replyMarkup = forceReplyKeyboard ?? inlineKb;
     await ctx.reply(reply.text, {
       parse_mode: "HTML",
-      reply_markup: inlineKb ?? markup,
+      reply_markup: replyMarkup,
     });
-    if (forceReplyKeyboard && inlineKb) {
-      await ctx.reply("⌨️ <i>Keyboard shortcuts ready below.</i>", {
-        parse_mode: "HTML",
-        reply_markup: forceReplyKeyboard,
-      });
-    }
   }
 
   bot.on("message:text", async (ctx) => {
@@ -312,8 +318,13 @@ export function createStocklyBot(
     applySessionUpdates(session, reply);
     await syncChatChrome(ctx, session, identity, frontendUrl);
 
+    const trimmedText = ctx.message.text.trim();
+    const isDeepLinkPrompt =
+      trimmedText.startsWith("/start login_") || trimmedText.startsWith("/start invite_");
     const shouldAttachReplyKb =
-      Boolean(reply.keyboardMode) || prevMode !== session.mode || ctx.message.text.trim().startsWith("/start") || ctx.message.text.trim().toLowerCase().startsWith("/link");
+      !isDeepLinkPrompt &&
+      (Boolean(reply.keyboardMode && (trimmedText.startsWith("/start") || trimmedText.toLowerCase().startsWith("/mode") || trimmedText.toLowerCase().startsWith("/link"))) ||
+        prevMode !== session.mode);
     const replyKb = shouldAttachReplyKb
       ? buildPersistentKeyboard(
           reply.keyboardMode || (identity.is_staff ? (session.mode === "ops" ? "admin_ops" : "admin_shop") : "customer"),
@@ -386,12 +397,6 @@ export function createStocklyBot(
             parse_mode: "HTML",
             reply_markup: inlineKb,
           });
-          if (replyKb) {
-            await ctx.reply("⌨️ <i>Operations keyboard unlocked below.</i>", {
-              parse_mode: "HTML",
-              reply_markup: replyKb,
-            });
-          }
           return;
         }
       } catch (err) {

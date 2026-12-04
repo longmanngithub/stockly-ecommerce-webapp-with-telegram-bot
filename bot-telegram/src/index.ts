@@ -1,4 +1,5 @@
 import http from "node:http";
+import type { Bot } from "grammy";
 import { createHttpStocklyClient } from "./api.js";
 import {
   CUSTOMER_MENU_COMMANDS,
@@ -6,43 +7,183 @@ import {
 } from "./bot.js";
 import { handleBotCommand, isHttpsUrl } from "./commands.js";
 import { stripHtml } from "./format.js";
+import { subscribeRedisEvents } from "./pubsub.js";
 
 const port = Number.parseInt(process.env.BOT_HTTP_PORT || "8090", 10);
-const token = (process.env.TELEGRAM_BOT_TOKEN || "").trim();
 const frontendUrl = (process.env.FRONTEND_URL || "http://localhost:3000").trim();
-const adminChatIds = (process.env.TELEGRAM_ADMIN_CHAT_IDS || "")
+const envToken = (process.env.TELEGRAM_BOT_TOKEN || "").trim();
+const envAdmins = (process.env.TELEGRAM_ADMIN_CHAT_IDS || "")
   .split(",")
   .map((s) => s.trim())
   .filter(Boolean);
 
+const integrationsUrl = (process.env.INTEGRATIONS_URL || "").trim().replace(/\/$/, "");
+const internalSecret = (process.env.INTERNAL_SERVICE_SECRET || "").trim();
+const redisUrl = (process.env.REDIS_URL || "").trim();
+const redisHost = (process.env.REDIS_HOST || "redis").trim();
+const redisPort = Number.parseInt(process.env.REDIS_PORT || "6379", 10);
+
 const client = createHttpStocklyClient();
 
-// Start live Telegram long-polling when TELEGRAM_BOT_TOKEN is configured.
-if (token !== "") {
-  const bot = createStocklyBot(token, client, adminChatIds, frontendUrl);
-  bot.start({
-    onStart: async (me) => {
-      console.log(`telegram-bot: polling live as @${me.username}`);
-      try {
-        await bot.api.setMyCommands(CUSTOMER_MENU_COMMANDS);
-        if (isHttpsUrl(frontendUrl)) {
-          const base = frontendUrl.replace(/\/$/, "");
-          await bot.api.setChatMenuButton({
-            menu_button: {
-              type: "web_app",
-              text: "Open Shop",
-              web_app: { url: `${base}/shop` },
-            },
-          });
-        }
-      } catch (err) {
-        console.warn("telegram-bot: failed setting global menu chrome", err);
-      }
-    },
-  });
-} else {
-  console.log("telegram-bot: TELEGRAM_BOT_TOKEN not set; running local simulator HTTP server only");
+interface RuntimeTelegramConfig {
+  token: string;
+  adminChatIds: string[];
+  botUsername: string;
+  source: string;
 }
+
+async function fetchTelegramRuntimeConfig(): Promise<RuntimeTelegramConfig> {
+  if (integrationsUrl !== "") {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 2500);
+    try {
+      const res = await fetch(`${integrationsUrl}/internal/v1/runtime/telegram`, {
+        headers: {
+          Accept: "application/json",
+          ...(internalSecret ? { "X-Internal-Secret": internalSecret } : {}),
+        },
+        signal: ctrl.signal,
+      });
+      if (res.ok) {
+        const body = (await res.json()) as {
+          enabled?: boolean;
+          source?: string;
+          public_config?: Record<string, string>;
+          secrets?: Record<string, string>;
+        };
+        const source = body.source || "env";
+        if (source === "vault" && !body.enabled) {
+          return {
+            token: "",
+            adminChatIds: [],
+            botUsername: "",
+            source: "vault_disabled",
+          };
+        }
+        const vaultToken = (body.secrets?.bot_token || "").trim();
+        const vaultAdmins = (body.public_config?.admin_chat_ids || "")
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean);
+        return {
+          token: vaultToken || envToken,
+          adminChatIds: vaultAdmins.length > 0 ? vaultAdmins : envAdmins,
+          botUsername: (body.public_config?.bot_username || "").trim().replace(/^@/, ""),
+          source,
+        };
+      }
+    } catch {
+      // Fall back to env when Vault is starting up
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  return {
+    token: envToken,
+    adminChatIds: envAdmins,
+    botUsername: "",
+    source: "env",
+  };
+}
+
+let activeBot: Bot | null = null;
+let activeToken = "";
+let activeConfigKey = "";
+let activeAdminChatIds: string[] = envAdmins;
+let reconcilePromise: Promise<void> | null = null;
+let pendingReconcile = false;
+
+async function applyTelegramRuntimeConfig(): Promise<void> {
+  const cfg = await fetchTelegramRuntimeConfig();
+  const nextKey = `${cfg.token}|${cfg.adminChatIds.join(",")}|${cfg.botUsername}`;
+  activeAdminChatIds = cfg.adminChatIds;
+
+  if (nextKey === activeConfigKey && (activeBot !== null || cfg.token === "")) {
+    return;
+  }
+
+  if (activeBot) {
+    try {
+      await activeBot.stop();
+    } catch (err) {
+      console.warn("telegram-bot: error stopping previous runner during reload", err);
+    }
+    activeBot = null;
+  }
+
+  activeConfigKey = nextKey;
+  activeToken = cfg.token;
+
+  if (cfg.token === "") {
+    console.log(`telegram-bot: polling inactive (source=${cfg.source}); simulator HTTP active`);
+    return;
+  }
+
+  const nextBot = createStocklyBot(cfg.token, client, cfg.adminChatIds, frontendUrl);
+  activeBot = nextBot;
+
+  nextBot
+    .start({
+      onStart: async (me) => {
+        console.log(`telegram-bot: polling live as @${me.username} (source=${cfg.source})`);
+        try {
+          await nextBot.api.setMyCommands(CUSTOMER_MENU_COMMANDS);
+          if (isHttpsUrl(frontendUrl)) {
+            const base = frontendUrl.replace(/\/$/, "");
+            await nextBot.api.setChatMenuButton({
+              menu_button: {
+                type: "web_app",
+                text: "Open Shop",
+                web_app: { url: `${base}/shop` },
+              },
+            });
+          }
+        } catch (err) {
+          console.warn("telegram-bot: failed setting global menu chrome", err);
+        }
+      },
+    })
+    .catch((err) => {
+      if (activeBot === nextBot) {
+        console.error("telegram-bot: polling stopped with error", err);
+      }
+    });
+}
+
+function scheduleReconcile(): void {
+  if (reconcilePromise) {
+    pendingReconcile = true;
+    return;
+  }
+  reconcilePromise = (async () => {
+    do {
+      pendingReconcile = false;
+      try {
+        await applyTelegramRuntimeConfig();
+      } catch (err) {
+        console.warn("telegram-bot: failed reloading runtime config", err);
+      }
+    } while (pendingReconcile);
+  })().finally(() => {
+    reconcilePromise = null;
+  });
+}
+
+// Initial Vault sync + instant Redis Pub/Sub hot-reload + 15s safety reconcile
+scheduleReconcile();
+subscribeRedisEvents({
+  host: redisHost,
+  port: redisPort,
+  url: redisUrl || undefined,
+  onEvent: (evt) => {
+    if (evt.type === "integration.updated" && evt.provider === "telegram") {
+      console.log("telegram-bot: detected integration.updated event — hot-reloading bot config");
+      scheduleReconcile();
+    }
+  },
+});
+setInterval(() => scheduleReconcile(), 15_000);
 
 // Local HTTP server for healthchecks & Web UI Bot Command Simulator (`/simulate`)
 const server = http.createServer(async (req, res) => {
@@ -53,8 +194,8 @@ const server = http.createServer(async (req, res) => {
       JSON.stringify({
         status: req.url === "/readyz" ? "ready" : "ok",
         service: "bot-telegram",
-        telegram_live: token !== "",
-        admin_configured: adminChatIds.length > 0,
+        telegram_live: activeToken !== "",
+        admin_configured: activeAdminChatIds.length > 0,
       })
     );
     return;
@@ -70,8 +211,7 @@ const server = http.createServer(async (req, res) => {
         role?: "customer" | "admin";
         username?: string;
       };
-      const chatId = body.chat_id || (body.role === "admin" ? adminChatIds[0] || "admin-demo" : "cust-demo");
-      const internalSecret = (process.env.INTERNAL_SERVICE_SECRET || "").trim();
+      const chatId = body.chat_id || (body.role === "admin" ? activeAdminChatIds[0] || "admin-demo" : "cust-demo");
       const providedSecret = String(req.headers["x-internal-secret"] || "");
       const isSimAdmin =
         body.role === "admin" &&

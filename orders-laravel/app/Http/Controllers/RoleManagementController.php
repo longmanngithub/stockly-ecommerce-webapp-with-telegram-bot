@@ -36,6 +36,33 @@ final class RoleManagementController extends Controller
 
     public function index(): JsonResponse
     {
+        // Idempotent ensure: sync system permissions, roles, and primary user_roles memberships
+        $permMap = [];
+        foreach (RbacCatalog::dbRows() as $p) {
+            $permModel = Permission::updateOrCreate(['key' => $p['key']], $p);
+            $permMap[$p['key']] = $permModel->id;
+        }
+        $roleIdBySlug = [];
+        foreach (RbacCatalog::roleDefaults() as $slug => $cfg) {
+            $role = Role::firstOrCreate(
+                ['slug' => $slug],
+                [
+                    'name' => $cfg['name'],
+                    'description' => $cfg['description'],
+                    'color' => $cfg['color'] ?? '#2563EB',
+                    'is_system' => true,
+                ]
+            );
+            $role->permissions()->syncWithoutDetaching(array_values(array_intersect_key($permMap, array_flip($cfg['permissions']))));
+            $roleIdBySlug[$slug] = $role->id;
+        }
+        foreach (User::with('roles')->get() as $u) {
+            $slug = $u->role?->value;
+            if ($slug && isset($roleIdBySlug[$slug]) && !$u->roles->contains('id', $roleIdBySlug[$slug])) {
+                $u->roles()->syncWithoutDetaching([$roleIdBySlug[$slug]]);
+            }
+        }
+
         $roles = Role::with(['permissions', 'users'])
             ->orderBy('id')
             ->get()
@@ -132,7 +159,16 @@ final class RoleManagementController extends Controller
 
     public function addMember(int $id, Request $request): JsonResponse
     {
+        /** @var User|null $actor */
+        $actor = $request->attributes->get('auth_user');
         $role = Role::findOrFail($id);
+        if ($role->slug === 'super_admin' && $actor && !$this->isSuperAdminActor($actor)) {
+            return response()->json([
+                'error' => 'insufficient_privilege',
+                'message' => 'Only a Super Administrator can assign the Super Administrator role.',
+            ], 403);
+        }
+
         $data = $request->validate([
             'user_id' => ['required', 'integer', 'exists:users,id'],
         ]);
@@ -159,7 +195,15 @@ final class RoleManagementController extends Controller
 
     public function removeMember(int $id, int $userId, Request $request): JsonResponse
     {
+        /** @var User|null $actor */
+        $actor = $request->attributes->get('auth_user');
         $role = Role::with('users')->findOrFail($id);
+        if ($role->slug === 'super_admin' && $actor && !$this->isSuperAdminActor($actor)) {
+            return response()->json([
+                'error' => 'insufficient_privilege',
+                'message' => 'Only a Super Administrator can remove members from Super Administrator.',
+            ], 403);
+        }
         if ($role->slug === 'super_admin' && $role->users()->count() <= 1 && $role->users()->where('users.id', $userId)->exists()) {
             return response()->json([
                 'error' => 'last_super_admin',
@@ -197,6 +241,11 @@ final class RoleManagementController extends Controller
         RedisStore::bumpRbacEpoch();
         AuditLogger::record('role.deleted', 'role', (string) $id, [], $request->attributes->get('auth_user'), $request);
         return response()->json(['deleted' => true]);
+    }
+
+    private function isSuperAdminActor(User $actor): bool
+    {
+        return $actor->highestPriorityRoleSlug() === 'super_admin';
     }
 
     private function serializeRole(Role $r): array

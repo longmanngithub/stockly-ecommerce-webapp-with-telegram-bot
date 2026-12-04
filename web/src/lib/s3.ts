@@ -7,20 +7,26 @@ import {
   PutObjectCommand,
   S3Client,
 } from "@aws-sdk/client-s3";
+import { getIntegrationRuntime } from "@/lib/integrations";
 
 const LOCAL_UPLOAD_ROOT = "/tmp/stockly-uploads";
 let bucketEnsured = false;
 
-function createS3Client(): { client: S3Client; bucket: string } | null {
-  const endpoint = (process.env.S3_ENDPOINT || "").trim();
-  const bucket = (process.env.S3_BUCKET || "").trim();
-  const accessKeyId = (process.env.S3_ACCESS_KEY_ID || "").trim();
-  const secretAccessKey = (process.env.S3_SECRET_ACCESS_KEY || "").trim();
+async function createS3Client(): Promise<{ client: S3Client; bucket: string } | null> {
+  const rt = await getIntegrationRuntime("s3_storage");
+  if (rt?.source === "vault" && !rt.enabled) {
+    return null;
+  }
+  const endpoint = ((rt?.public_config?.endpoint || process.env.S3_ENDPOINT) || "").trim();
+  const bucket = ((rt?.public_config?.bucket || process.env.S3_BUCKET) || "").trim();
+  const region = ((rt?.public_config?.region || process.env.S3_REGION) || "us-east-1").trim();
+  const accessKeyId = ((rt?.secrets?.access_key_id || process.env.S3_ACCESS_KEY_ID) || "").trim();
+  const secretAccessKey = ((rt?.secrets?.secret_access_key || process.env.S3_SECRET_ACCESS_KEY) || "").trim();
   if (!endpoint || !bucket || !accessKeyId || !secretAccessKey) {
     return null;
   }
   const client = new S3Client({
-    region: process.env.S3_REGION || "us-east-1",
+    region,
     endpoint,
     forcePathStyle: true,
     credentials: { accessKeyId, secretAccessKey },
@@ -44,7 +50,7 @@ export async function uploadObject(
   buffer: Buffer,
   contentType: string
 ): Promise<{ storage: "s3" | "local"; key: string; url: string }> {
-  const s3 = createS3Client();
+  const s3 = await createS3Client();
   if (s3) {
     try {
       await ensureBucket(s3.client, s3.bucket);
@@ -81,7 +87,7 @@ export async function readUploadedObject(
     return null;
   }
 
-  const s3 = createS3Client();
+  const s3 = await createS3Client();
   if (s3) {
     try {
       const out = await s3.client.send(

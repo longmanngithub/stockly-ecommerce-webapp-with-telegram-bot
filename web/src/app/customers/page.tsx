@@ -4,7 +4,8 @@ import React, { useCallback, useEffect, useState } from "react";
 import { Search } from "lucide-react";
 import { AppShell } from "@/components/shell/AppShell";
 import { ActionMenu } from "@/components/ui/ActionMenu";
-import { SkeletonBox, SkeletonProvider } from "@/components/ui/Skeleton";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { SkeletonBox, SkeletonProvider, useSkeletonRows } from "@/components/ui/Skeleton";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { useInfiniteScroll } from "@/hooks/useInfiniteScroll";
 import { api, parseApiError, type ManagedUser } from "@/lib/api";
@@ -16,6 +17,7 @@ export default function CustomersPage() {
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
   const [customers, setCustomers] = useState<ManagedUser[]>([]);
+  const [toggleTarget, setToggleTarget] = useState<ManagedUser | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
@@ -61,6 +63,7 @@ export default function CustomersPage() {
     setError("");
     try {
       await api.updateUser(u.id, { is_active: !u.is_active });
+      setToggleTarget(null);
       setNotice(`[SAVED] ${u.email} ${u.is_active ? "suspended" : "reactivated"}.`);
       await fetchCustomers(1, false);
     } catch (err) {
@@ -69,6 +72,11 @@ export default function CustomersPage() {
       setBusy(false);
     }
   }
+
+  const customerRows = useSkeletonRows(loading, customers, [
+    { id: 1, name: "Elena Vance", email: "elena@atelier.us", role: "customer", is_active: true, permissions: [], overrides: [], created_at: "" },
+    { id: 2, name: "Kenji Sato", email: "kenji@tokyo-studio.jp", role: "customer", is_active: true, permissions: [], overrides: [], created_at: "" },
+  ]);
 
   return (
     <AppShell title="Customers">
@@ -112,7 +120,7 @@ export default function CustomersPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border)] text-sm">
-                {customers.map((u) => (
+                {customerRows.map((u) => (
                   <tr key={u.id}>
                     <td className="py-3.5 pr-4">
                       <div className="flex items-center gap-3">
@@ -150,7 +158,7 @@ export default function CustomersPage() {
                           {
                             label: u.is_active ? "Suspend Account" : "Reactivate",
                             tone: u.is_active ? "danger" : "default",
-                            onSelect: () => !busy && toggleActive(u),
+                            onSelect: () => !busy && setToggleTarget(u),
                           },
                         ]}
                       />
@@ -180,6 +188,25 @@ export default function CustomersPage() {
           </div>
         </div>
       </SkeletonProvider>
+
+      <ConfirmDialog
+        open={Boolean(toggleTarget)}
+        title={
+          toggleTarget?.is_active
+            ? `Suspend ${toggleTarget.name}?`
+            : `Reactivate ${toggleTarget?.name || ""}?`
+        }
+        description={
+          toggleTarget?.is_active
+            ? `${toggleTarget.email} will be blocked from signing in to the customer storefront.`
+            : `${toggleTarget?.email || "This customer"} will regain storefront access.`
+        }
+        confirmLabel={toggleTarget?.is_active ? "Suspend Customer" : "Reactivate Customer"}
+        variant={toggleTarget?.is_active ? "destructive" : "primary"}
+        busy={busy}
+        onConfirm={() => (toggleTarget ? toggleActive(toggleTarget) : undefined)}
+        onCancel={() => setToggleTarget(null)}
+      />
     </AppShell>
   );
 }

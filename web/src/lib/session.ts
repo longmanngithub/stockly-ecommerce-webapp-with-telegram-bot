@@ -61,8 +61,29 @@ function constantTimeEq(a: string, b: string): boolean {
   return diff === 0;
 }
 
+function compactSession(session: SessionPayload): SessionPayload {
+  const u = session.user;
+  return {
+    token: session.token,
+    expires_at: session.expires_at,
+    user: {
+      id: u.id,
+      name: u.name,
+      email: u.email,
+      role: u.role,
+      is_staff: Boolean(u.is_staff || isStaffSessionUser(u)),
+      roles: Array.isArray(u.roles)
+        ? u.roles.map((r) => ({ id: r.id, slug: r.slug }))
+        : undefined,
+      permissions: Array.isArray(u.permissions) ? u.permissions : undefined,
+      partner_id: u.partner_id ?? null,
+      onboarding_completed: u.onboarding_completed,
+    },
+  };
+}
+
 export async function encodeSession(session: SessionPayload): Promise<string> {
-  const b64 = Buffer.from(JSON.stringify(session), "utf8").toString("base64url");
+  const b64 = Buffer.from(JSON.stringify(compactSession(session)), "utf8").toString("base64url");
   const sig = await signValue(b64);
   return `${b64}.${sig}`;
 }
@@ -90,9 +111,15 @@ export async function getServerSession(): Promise<SessionPayload | null> {
   return decodeSession(store.get(SESSION_COOKIE_NAME)?.value);
 }
 
+function resolveSecureCookieFlag(): boolean {
+  if (process.env.SESSION_COOKIE_SECURE === "true") return true;
+  if (process.env.SESSION_COOKIE_SECURE === "false") return false;
+  return (process.env.FRONTEND_URL || "").startsWith("https://");
+}
+
 export async function setSessionCookie(res: NextResponse, session: SessionPayload): Promise<void> {
   const value = await encodeSession(session);
-  const isHttps = process.env.SESSION_COOKIE_SECURE === "true";
+  const isHttps = resolveSecureCookieFlag();
   res.cookies.set(SESSION_COOKIE_NAME, value, {
     httpOnly: true,
     sameSite: "lax",
@@ -103,7 +130,7 @@ export async function setSessionCookie(res: NextResponse, session: SessionPayloa
 }
 
 export function clearSessionCookie(res: NextResponse): void {
-  const isHttps = process.env.SESSION_COOKIE_SECURE === "true";
+  const isHttps = resolveSecureCookieFlag();
   res.cookies.set(SESSION_COOKIE_NAME, "", {
     httpOnly: true,
     sameSite: "lax",

@@ -783,6 +783,70 @@ export interface PaymentCheckoutResponse {
   order_name: string;
 }
 
+export interface StripeIntentResponse {
+  payment_id: string;
+  client_secret: string;
+  publishable_key: string;
+  status: string;
+  order_name: string;
+  amount: number;
+  currency: string;
+}
+
+export interface IntegrationFieldSpec {
+  key: string;
+  label: string;
+  env_key: string;
+  placeholder: string;
+  default_value?: string;
+  required: boolean;
+  is_secret: boolean;
+  input_type: string;
+  options?: string[];
+  help_text?: string;
+}
+
+export interface MaskedSecretFieldView {
+  key: string;
+  label: string;
+  env_key: string;
+  placeholder: string;
+  required: boolean;
+  masked_value: string;
+  has_value: boolean;
+  source: "vault" | "env" | "unset";
+}
+
+export interface IntegrationProviderItem {
+  provider: string;
+  name: string;
+  category: string;
+  description: string;
+  enabled: boolean;
+  status: "active" | "standby" | "error" | "unconfigured";
+  source: "vault" | "env" | "unset";
+  public_fields: IntegrationFieldSpec[];
+  public_config: Record<string, string>;
+  secret_fields: MaskedSecretFieldView[];
+  last_tested_at?: string | null;
+  last_test_ok?: boolean | null;
+  last_test_message?: string;
+  updated_by?: string;
+  updated_at?: string | null;
+}
+
+export interface ActiveCredentialRow {
+  env_key: string;
+  provider: string;
+  provider_name: string;
+  field_key: string;
+  label: string;
+  is_secret: boolean;
+  masked_value: string;
+  has_value: boolean;
+  source: "vault" | "env" | "unset";
+}
+
 export interface PaymentStatusResponse {
   order_name: string;
   order_state: string;
@@ -1438,7 +1502,16 @@ export const api = {
 
   // Quotations, Templates, Invoices, Bills, Payments, Contacts & Accounting Deps
   sendQuotation: (name: string) =>
-    apiFetch<SaleOrder>(`/api/proxy/orders/api/orders/${encodeURIComponent(name)}/send-quotation`, {
+    apiFetch<
+      SaleOrder & {
+        delivery?: {
+          email_status: string;
+          email_recipient: string | null;
+          telegram_status: string;
+          telegram_chat_id: string | null;
+        };
+      }
+    >(`/api/proxy/orders/api/orders/${encodeURIComponent(name)}/send-quotation`, {
       method: "POST",
     }),
   acceptOrder: (name: string, signedBy: string) =>
@@ -1639,7 +1712,7 @@ export const api = {
       method: "DELETE",
     }),
 
-  // Payments (Stripe Sandbox & CutLuy KHQR USD)
+  // Payments (Stripe Sandbox In-App Intent + Checkout & CutLuy KHQR USD)
   createStripeCheckout: (orderRef: string) =>
     apiFetch<PaymentCheckoutResponse>("/api/proxy/orders/api/payments/stripe/checkout", {
       method: "POST",
@@ -1648,6 +1721,15 @@ export const api = {
   verifyStripeSession: (sessionId: string, orderRef?: string) =>
     apiFetch<PaymentStatusResponse>(
       `/api/proxy/orders/api/payments/stripe/verify${buildQuery({ session_id: sessionId, order_ref: orderRef })}`
+    ),
+  createStripeIntent: (orderRef: string) =>
+    apiFetch<StripeIntentResponse>("/api/proxy/orders/api/payments/stripe/intent", {
+      method: "POST",
+      body: JSON.stringify({ order_ref: orderRef }),
+    }),
+  verifyStripeIntent: (paymentIntentId: string, orderRef?: string) =>
+    apiFetch<PaymentStatusResponse>(
+      `/api/proxy/orders/api/payments/stripe/verify-intent${buildQuery({ payment_intent_id: paymentIntentId, order_ref: orderRef })}`
     ),
   createCutLuyPayment: (orderRef: string) =>
     apiFetch<PaymentCheckoutResponse>("/api/proxy/orders/api/payments/cutluy/create", {
@@ -1743,5 +1825,39 @@ export const api = {
   runScheduledJob: (code: string) =>
     apiFetch<ScheduledJobItem>(`/api/proxy/orders/api/scheduled-jobs/${encodeURIComponent(code)}/run`, {
       method: "POST",
+    }),
+
+  // Isolated Integrations & Secrets Vault (Super Admin)
+  listIntegrations: () =>
+    apiFetch<{ data: IntegrationProviderItem[] }>("/api/proxy/integrations/api/v1/integrations"),
+  listIntegrationCredentials: () =>
+    apiFetch<{ data: ActiveCredentialRow[] }>("/api/proxy/integrations/api/v1/integrations/credentials"),
+  updateIntegration: (
+    provider: string,
+    body: {
+      enabled: boolean;
+      public_config: Record<string, string>;
+      secrets: Record<string, string>;
+      clear_secrets?: string[];
+    }
+  ) =>
+    apiFetch<{ saved: boolean; provider: string }>(
+      `/api/proxy/integrations/api/v1/integrations/${encodeURIComponent(provider)}`,
+      { method: "PUT", body: JSON.stringify(body) }
+    ),
+  deleteIntegration: (provider: string) =>
+    apiFetch<{ deleted: boolean; provider: string }>(
+      `/api/proxy/integrations/api/v1/integrations/${encodeURIComponent(provider)}`,
+      { method: "DELETE" }
+    ),
+  testIntegration: (provider: string) =>
+    apiFetch<{ ok: boolean; message: string; latency_ms: number; details?: Record<string, unknown> }>(
+      `/api/proxy/integrations/api/v1/integrations/${encodeURIComponent(provider)}/test`,
+      { method: "POST" }
+    ),
+  revealIntegrationCredential: (provider: string, key: string) =>
+    apiFetch<{ value: string }>("/api/proxy/integrations/api/v1/integrations/reveal", {
+      method: "POST",
+      body: JSON.stringify({ provider, key }),
     }),
 };

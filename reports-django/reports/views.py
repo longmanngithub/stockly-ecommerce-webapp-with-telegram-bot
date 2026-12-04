@@ -1,6 +1,9 @@
 import csv
 import hmac
+import logging
 from django.conf import settings
+
+logger = logging.getLogger(__name__)
 from django.db import connection
 from django.http import HttpResponse
 from rest_framework.permissions import BasePermission
@@ -23,7 +26,7 @@ class InternalSecretPermission(BasePermission):
     def has_permission(self, request, view):
         expected = getattr(settings, "INTERNAL_SERVICE_SECRET", "")
         if not expected:
-            return True
+            return bool(getattr(settings, "DEBUG", False))
         provided = (request.headers.get("X-Internal-Secret") or "").strip()
         return bool(provided) and hmac.compare_digest(provided, expected)
 
@@ -154,5 +157,6 @@ class SyncOrdersView(APIView):
                     "finished_at": run.finished_at.isoformat() if run.finished_at else None,
                 }
             )
-        except Exception as exc:
-            return Response({"status": "error", "error": str(exc)}, status=502)
+        except Exception:
+            logger.exception("Analytics sync from orders service failed")
+            return Response({"status": "error", "error": "upstream_sync_failed"}, status=502)

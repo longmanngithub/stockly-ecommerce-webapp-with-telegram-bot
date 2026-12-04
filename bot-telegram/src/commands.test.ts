@@ -144,6 +144,31 @@ function makeMockClient(): StocklyClient {
       accepted: true,
       user: { id: 9, name: "Invited Staff", email: "staff@stockly.io", role: "sales_manager", roles: ["sales_manager"] },
     }),
+    createCutLuyPayment: vi.fn().mockResolvedValue({
+      payment_id: "CL_TEST_001",
+      status: "pending",
+      amount: 216.6,
+      currency: "USD",
+      checkout_url: "https://cutluy.com/pay/CL_TEST_001",
+      qr_string: "00020101021229300012TESTKHQR6304ABCD",
+      order_name: "SO00042",
+    }),
+    createStripeCheckout: vi.fn().mockResolvedValue({
+      payment_id: "cs_test_123",
+      status: "pending",
+      checkout_url: "https://checkout.stripe.com/c/pay/cs_test_123",
+      order_name: "SO00042",
+      amount: 216.6,
+      currency: "USD",
+    }),
+    getPaymentStatus: vi.fn().mockResolvedValue({
+      order_name: "SO00042",
+      order_state: "sale",
+      payment_state: "paid",
+      provider: "cutluy",
+      status: "paid",
+      paid: true,
+    }),
   };
 }
 
@@ -156,7 +181,7 @@ describe("Telegram Bot Customer & Admin Commands", () => {
     expect(catalog.text).toContain("Phone (3a) Pro");
 
     const stock = await handleBotCommand("/stock SKU-8", ctx, client);
-    expect(stock.text).toContain("LOW");
+    expect(stock.text).toContain("Low Stock");
 
     const price = await handleBotCommand("/price SKU-1 5", ctx, client);
     expect(price.text).toContain("97.47");
@@ -171,7 +196,7 @@ describe("Telegram Bot Customer & Admin Commands", () => {
     expect(track.text).toContain("FULL");
 
     const cancel = await handleBotCommand("/cancel SO00042", ctx, client);
-    expect(cancel.text).toContain("CANCELLED");
+    expect(cancel.text).toContain("Order Cancelled");
     expect(client.cancelOrder).toHaveBeenCalledWith("SO00042");
 
     const login = await handleBotCommand("/login", ctx, client);
@@ -182,7 +207,7 @@ describe("Telegram Bot Customer & Admin Commands", () => {
     const client = makeMockClient();
 
     const denied = await handleBotCommand("/admin_stats", { chatId: "1001", adminChatIds: ["9999"] }, client);
-    expect(denied.text).toContain("FORBIDDEN");
+    expect(denied.text).toContain("Store Team Only");
 
     const adminCtx = { chatId: "9999", adminChatIds: ["9999"] };
     const lowStock = await handleBotCommand("/admin_lowstock", adminCtx, client);
@@ -242,7 +267,7 @@ describe("Telegram Bot Customer & Admin Commands", () => {
       client
     );
     expect(card0.photoUrl).toBe("/products/phone-3a-pro.png");
-    expect(card0.text).toContain("Card 1/2");
+    expect(card0.text).toContain("Item 1/2");
     expect(card0.editInPlace).toBe(false);
 
     const card1 = await handleBotCommand(
@@ -251,7 +276,7 @@ describe("Telegram Bot Customer & Admin Commands", () => {
       client
     );
     expect(card1.photoUrl).toBe("/products/ear-3a.png");
-    expect(card1.text).toContain("Card 2/2");
+    expect(card1.text).toContain("Item 2/2");
     expect(card1.editInPlace).toBe(true);
 
     // 4. Conversational keyboard search prompt & pending resolution
@@ -303,7 +328,7 @@ describe("Telegram Bot Customer & Admin Commands", () => {
       },
       client
     );
-    expect(unlinkedReply.text).toContain("FORBIDDEN");
+    expect(unlinkedReply.text).toContain("Store Team Only");
 
     // 2. Staff with `orders.read` only can view `/admin_orders`, but is denied `/replenish` and `/admin_stats`
     const salesClerkCtx = {
@@ -321,11 +346,11 @@ describe("Telegram Bot Customer & Admin Commands", () => {
     expect(ordersOk.text).toContain("SO00042");
 
     const repDenied = await handleBotCommand("/replenish", salesClerkCtx, client);
-    expect(repDenied.text).toContain("PERMISSION DENIED");
+    expect(repDenied.text).toContain("Access Restricted");
     expect(repDenied.text).toContain("purchasing.receive");
 
     const statsDenied = await handleBotCommand("/admin_stats", salesClerkCtx, client);
-    expect(statsDenied.text).toContain("PERMISSION DENIED");
+    expect(statsDenied.text).toContain("Access Restricted");
     expect(statsDenied.text).toContain("reports.read");
 
     // 3. `/start login_<token>` asks for approval and `tgauth:approve:` confirms login
@@ -334,7 +359,7 @@ describe("Telegram Bot Customer & Admin Commands", () => {
       { chatId: "1001", firstName: "Elena" },
       client
     );
-    expect(loginPrompt.text).toContain("SIGN-IN APPROVAL REQUEST");
+    expect(loginPrompt.text).toContain("Approve Web Sign-In?");
     expect(loginPrompt.buttons?.flat().some((b) => b.callbackData === "tgauth:approve:abc123token")).toBe(true);
 
     const loginApprove = await handleBotCommand(
@@ -342,7 +367,7 @@ describe("Telegram Bot Customer & Admin Commands", () => {
       { chatId: "1001", firstName: "Elena" },
       client
     );
-    expect(loginApprove.text).toContain("WEB SIGN-IN APPROVED");
+    expect(loginApprove.text).toContain("Sign-In Approved");
     expect(client.decideTelegramLogin).toHaveBeenCalledWith("abc123token", "approve", "1001", undefined, "Elena");
 
     // 4. `/start invite_<token>` accepts staff invitation via bot
@@ -351,7 +376,7 @@ describe("Telegram Bot Customer & Admin Commands", () => {
       { chatId: "3003", firstName: "Sora" },
       client
     );
-    expect(invPrompt.text).toContain("STOCKLY STAFF INVITATION");
+    expect(invPrompt.text).toContain("Team Invitation");
     expect(invPrompt.buttons?.flat().some((b) => b.callbackData === "tginvite:accept:invtoken99")).toBe(true);
 
     const invAccept = await handleBotCommand(
@@ -359,7 +384,7 @@ describe("Telegram Bot Customer & Admin Commands", () => {
       { chatId: "3003", firstName: "Sora" },
       client
     );
-    expect(invAccept.text).toContain("STAFF INVITATION ACCEPTED");
+    expect(invAccept.text).toContain("Staff Invitation Accepted");
     expect(invAccept.keyboardMode).toBe("admin_ops");
     expect(client.acceptStaffInvitation).toHaveBeenCalledWith("invtoken99", "3003", undefined, "Sora");
 
@@ -380,10 +405,109 @@ describe("Telegram Bot Customer & Admin Commands", () => {
     const multiAdminStart = await handleBotCommand("/start", multiRoleCtx, client);
     expect(multiAdminStart.keyboardMode).toBe("admin_ops");
     const multiAdminMenu = await handleBotCommand("/admin", multiRoleCtx, client);
-    expect(multiAdminMenu.text).toContain("STORE MANAGEMENT CONSOLE");
+    expect(multiAdminMenu.text).toContain("Store Operations");
     expect(multiAdminMenu.keyboardMode).toBe("admin_ops");
     const multiAcct = await handleBotCommand("/account", multiRoleCtx, client);
     expect(multiAcct.text).toContain("Operations Administrator");
     expect(multiAcct.text).toContain("5 granted");
+  });
+
+  it("offers CutLuy KHQR and Stripe payment options for unpaid Telegram orders and verifies settlement", async () => {
+    const client = makeMockClient();
+    client.placeOrder = vi.fn().mockResolvedValue({
+      id: 43,
+      name: "SO00043",
+      partner_name: "Elena Vance",
+      country_code: "US",
+      state: "draft",
+      delivery_status: "pending",
+      payment_state: "unpaid",
+      amount_total: 216.6,
+    });
+
+    const ctx = { chatId: "1001", username: "elena", frontendUrl: "https://stockly.ngrok-free.app" };
+    const created = await handleBotCommand("/order SKU-1 2", ctx, client);
+    expect(created.text).toContain("Order Created");
+    expect(created.text).toContain("Awaiting Payment");
+    expect(created.buttons?.flat().some((b) => b.callbackData === "pay:cutluy:SO00043")).toBe(true);
+    expect(
+      created.buttons?.flat().some((b) => b.webAppUrl === "https://stockly.ngrok-free.app/shop?pay=SO00043&method=stripe")
+    ).toBe(true);
+
+    const khqr = await handleBotCommand("pay:cutluy:SO00043", ctx, client);
+    expect(khqr.qrString).toBe("00020101021229300012TESTKHQR6304ABCD");
+    expect(khqr.text).toContain("CutLuy KHQR");
+    expect(khqr.buttons?.flat().some((b) => b.url === "https://cutluy.com/pay/CL_TEST_001")).toBe(true);
+    expect(khqr.buttons?.flat().some((b) => b.callbackData === "pay:check:SO00043")).toBe(true);
+
+    const stripe = await handleBotCommand("pay:stripe:SO00043", ctx, client);
+    expect(stripe.text).toContain("Stripe Sandbox");
+    expect(stripe.buttons?.flat().some((b) => b.webAppUrl?.includes("/shop?pay=SO00043&method=stripe"))).toBe(true);
+
+    const verified = await handleBotCommand("pay:check:SO00043", ctx, client);
+    expect(verified.text).toContain("Payment Confirmed");
+    expect(client.getPaymentStatus).toHaveBeenCalledWith("SO00043", "1001", true);
+  });
+
+  it("handles scanned KHQR status, unpaid order tracking, empty orders, and customer mode guards", async () => {
+    const client = makeMockClient();
+    client.getPaymentStatus = vi.fn().mockResolvedValue({
+      order_name: "SO00044",
+      order_state: "draft",
+      payment_state: "pending",
+      provider: "cutluy",
+      status: "scanned",
+      paid: false,
+    });
+    client.getOrder = vi.fn().mockResolvedValue({
+      id: 44,
+      name: "SO00044",
+      partner_name: "Elena Vance",
+      country_code: "US",
+      state: "draft",
+      delivery_status: "pending",
+      payment_state: "unpaid",
+      amount_total: 99,
+    });
+    client.listOrders = vi.fn().mockResolvedValue([]);
+
+    const custCtx = {
+      chatId: "1001",
+      firstName: "Elena",
+      identity: {
+        linked: false,
+        is_staff: false,
+        role: "customer",
+        roles: ["customer"],
+        permissions: ["catalog.read"],
+        orders_count: 0,
+      },
+    };
+
+    // Scanned status never confirms order
+    const scanned = await handleBotCommand("pay:check:SO00044", custCtx, client);
+    expect(scanned.text).toContain("Payment Pending");
+    expect(scanned.text).toContain("scanned");
+
+    // Tracking unpaid order surfaces Pay KHQR + Pay Card buttons
+    const tracked = await handleBotCommand("/track SO00044", custCtx, client);
+    expect(tracked.buttons?.flat().some((b) => b.callbackData === "pay:cutluy:SO00044")).toBe(true);
+    expect(tracked.buttons?.flat().some((b) => b.callbackData === "pay:stripe:SO00044")).toBe(true);
+
+    // Empty order list shows friendly prompt
+    const emptyOrders = await handleBotCommand("/orders", custCtx, client);
+    expect(emptyOrders.text).toContain("haven’t placed any orders yet");
+
+    // Customer cannot switch to ops mode
+    const modeRes = await handleBotCommand("/mode ops", custCtx, client);
+    expect(modeRes.keyboardMode).toBe("customer");
+
+    // Customer account hides staff permissions section
+    const acct = await handleBotCommand("/account", custCtx, client);
+    expect(acct.text).not.toContain("Permissions:");
+
+    // Invalid /link prompts for valid email
+    const badLink = await handleBotCommand("/link not-an-email", custCtx, client);
+    expect(badLink.setPending).toEqual({ action: "link" });
   });
 });

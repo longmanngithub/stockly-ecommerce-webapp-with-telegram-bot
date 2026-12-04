@@ -47,7 +47,12 @@ export default function OnboardingPage() {
     api
       .onboardingStatus()
       .then((res) => {
-        setAlreadyDone(res.completed);
+        if (res.completed) {
+          setAlreadyDone(true);
+          router.replace("/");
+          return;
+        }
+        setAlreadyDone(false);
         const s = res.settings;
         if (s) {
           setCompanyName(s.company_name || "Stockly Enterprise");
@@ -64,7 +69,7 @@ export default function OnboardingPage() {
       })
       .catch((err) => setError(parseApiError(err, "Unable to read onboarding state")))
       .finally(() => setLoading(false));
-  }, []);
+  }, [router]);
 
   async function handleComplete() {
     setSubmitting(true);
@@ -100,7 +105,7 @@ export default function OnboardingPage() {
       subtitle="Super Admin onboarding wizard for organization defaults, warehouse, supply chain, and storage"
     >
       <SkeletonProvider loading={loading}>
-        <div className="max-w-3xl space-y-8">
+        <div className="w-full space-y-8">
           {error && (
             <div className="p-3.5 rounded-[10px] border border-[var(--accent)] text-xs font-mono text-[var(--accent)]">
               [ERROR: {error}]

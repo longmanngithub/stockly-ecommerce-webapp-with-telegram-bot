@@ -14,12 +14,18 @@ final class CutLuyPaymentService
 {
     private function baseUrl(): string
     {
-        return rtrim((string) config('services.cutluy.base_url', 'https://cutluy.com'), '/');
+        return rtrim(
+            IntegrationsClient::publicVal('cutluy', 'base_url', (string) config('services.cutluy.base_url', 'https://cutluy.com')),
+            '/'
+        );
     }
 
     private function apiKey(): string
     {
-        $key = trim((string) config('services.cutluy.api_key', ''));
+        if (IntegrationsClient::isDisabled('cutluy')) {
+            throw new CutLuyApiException(503, 'cutluy_disabled', 'CutLuy KHQR is currently disabled in Super Admin → Integrations.');
+        }
+        $key = IntegrationsClient::secret('cutluy', 'api_key', (string) config('services.cutluy.api_key', ''));
         if ($key === '') {
             throw new CutLuyApiException(503, 'cutluy_not_configured', 'CUTLUY_API_KEY is not configured.');
         }
@@ -91,7 +97,7 @@ final class CutLuyPaymentService
      */
     public function verifyWebhookSignature(string $rawBody, ?string $signatureHeader, ?string $secret = null): bool
     {
-        $endpointSecret = trim((string) ($secret ?? config('services.cutluy.webhook_secret', '')));
+        $endpointSecret = trim((string) ($secret ?? IntegrationsClient::secret('cutluy', 'webhook_secret', (string) config('services.cutluy.webhook_secret', ''))));
         if ($endpointSecret === '' || !$signatureHeader) {
             return false;
         }

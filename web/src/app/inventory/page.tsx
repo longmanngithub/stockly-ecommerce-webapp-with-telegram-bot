@@ -1,6 +1,6 @@
 "use client";
 
-import React, { Suspense, useCallback, useEffect, useState } from "react";
+import React, { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import {
   ArrowRightLeft,
@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { AppShell } from "@/components/shell/AppShell";
 import { ActionMenu } from "@/components/ui/ActionMenu";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { PopoverSelect } from "@/components/ui/PopoverSelect";
 import { SkeletonBox, SkeletonProvider } from "@/components/ui/Skeleton";
 import { SlideDrawer } from "@/components/ui/SlideDrawer";
@@ -58,6 +59,12 @@ function InventoryPageInner() {
   const [typeFilter, setTypeFilter] = useState("");
   const [whFilter, setWhFilter] = useState("");
   const [loading, setLoading] = useState(true);
+  const [confirmInvAction, setConfirmInvAction] = useState<{
+    title: string;
+    description: string;
+    confirmLabel: string;
+    run: () => Promise<void>;
+  } | null>(null);
 
   const [products, setProducts] = useState<Product[]>([]);
   const [quants, setQuants] = useState<Quant[]>([]);
@@ -145,73 +152,85 @@ function InventoryPageInner() {
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
 
+  const loadTabExtras = useCallback(async (targetTab: InvTab) => {
+    try {
+      if (targetTab === "moves") {
+        const mRes = await api.listMoves().catch(() => ({ data: [] as StockMoveRow[] }));
+        setMoves(mRes.data || []);
+      } else if (targetTab === "batches") {
+        const bRes = await api.listBatches().catch(() => ({ data: [] as PickingBatch[] }));
+        setBatches(bRes.data || []);
+      } else if (targetTab === "warehouses") {
+        const [putRes, rtRes, ptRes, pkgRes] = await Promise.all([
+          api.listPutawayRules().catch(() => ({ data: [] as PutawayRule[] })),
+          api.listRoutes().catch(() => ({ data: [] as StockRoute[] })),
+          api.listPackageTypes().catch(() => ({ data: [] as StockPackageType[] })),
+          api.listPackages().catch(() => ({ data: [] as StockPackage[] })),
+        ]);
+        setPutawayRules(putRes.data || []);
+        setRoutes(rtRes.data || []);
+        setPkgTypes(ptRes.data || []);
+        setPackages(pkgRes.data || []);
+      } else if (targetTab === "lots") {
+        const [lotRes, scrapRes] = await Promise.all([
+          api.listLots().catch(() => ({ data: [] as StockLot[] })),
+          api.listScraps().catch(() => ({ data: [] as StockScrap[] })),
+        ]);
+        setLots(lotRes.data || []);
+        setScraps(scrapRes.data || []);
+      } else if (targetTab === "valuation") {
+        const [valRes, lcRes] = await Promise.all([
+          api.listValuationLayers().catch(() => ({ data: [] as ValuationLayer[] })),
+          api.listLandedCosts().catch(() => ({ data: [] as LandedCost[] })),
+        ]);
+        setValuations(valRes.data || []);
+        setLandedCosts(lcRes.data || []);
+      }
+    } catch {
+      // keep existing state cleanly
+    }
+  }, []);
+
+  const tabRef = useRef<InvTab>("transfers");
+  tabRef.current = tab;
+  const lcPickingIdRef = useRef(lcPickingId);
+  lcPickingIdRef.current = lcPickingId;
+
   const loadAll = useCallback(async () => {
     setLoading(true);
     setError("");
     try {
-      const [
-        prodRes,
-        qRes,
-        pRes,
-        mRes,
-        rRes,
-        lotRes,
-        scrapRes,
-        whRes,
-        locRes,
-        putRes,
-        rtRes,
-        ptRes,
-        pkgRes,
-        bRes,
-        valRes,
-        lcRes,
-      ] = await Promise.all([
+      const [prodRes, qRes, pRes, rRes, whRes, locRes] = await Promise.all([
         api.listProducts({ per_page: 100 }),
         api.listQuants(),
         api.listPickings(),
-        api.listMoves().catch(() => ({ data: [] as StockMoveRow[] })),
         api.listOrderpoints(),
-        api.listLots(),
-        api.listScraps(),
         api.listWarehouses(),
         api.listLocations(),
-        api.listPutawayRules().catch(() => ({ data: [] as PutawayRule[] })),
-        api.listRoutes().catch(() => ({ data: [] as StockRoute[] })),
-        api.listPackageTypes().catch(() => ({ data: [] as StockPackageType[] })),
-        api.listPackages().catch(() => ({ data: [] as StockPackage[] })),
-        api.listBatches().catch(() => ({ data: [] as PickingBatch[] })),
-        api.listValuationLayers().catch(() => ({ data: [] as ValuationLayer[] })),
-        api.listLandedCosts().catch(() => ({ data: [] as LandedCost[] })),
       ]);
       setProducts(prodRes.data || []);
       setQuants(qRes.data || []);
       setPickings(pRes.data || []);
-      setMoves(mRes.data || []);
       setRules(rRes.data || []);
-      setLots(lotRes.data || []);
-      setScraps(scrapRes.data || []);
       setWarehouses(whRes.data || []);
       setLocations(locRes.data || []);
-      setPutawayRules(putRes.data || []);
-      setRoutes(rtRes.data || []);
-      setPkgTypes(ptRes.data || []);
-      setPackages(pkgRes.data || []);
-      setBatches(bRes.data || []);
-      setValuations(valRes.data || []);
-      setLandedCosts(lcRes.data || []);
       const firstIn = (pRes.data || []).find((pk) => pk.picking_type === "incoming");
-      if (firstIn && !lcPickingId) setLcPickingId(String(firstIn.id));
+      if (firstIn && !lcPickingIdRef.current) setLcPickingId(String(firstIn.id));
+      await loadTabExtras(tabRef.current);
     } catch (err) {
       setError(parseApiError(err, "Unable to fetch warehouse inventory"));
     } finally {
       setLoading(false);
     }
-  }, [lcPickingId]);
+  }, [loadTabExtras]);
 
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
+
+  useEffect(() => {
+    void loadTabExtras(tab);
+  }, [tab, loadTabExtras]);
 
   useEffect(() => {
     if (tab !== "valuation" || !forecastSku) return;
@@ -548,7 +567,14 @@ function InventoryPageInner() {
                               <button
                                 type="button"
                                 disabled={busy}
-                                onClick={() => void quickAction(() => api.cancelPicking(pk.id), `[CANCELLED] ${pk.name} cancelled`)}
+                                onClick={() =>
+                                  setConfirmInvAction({
+                                    title: `Cancel transfer ${pk.name}?`,
+                                    description: `Cancelling picking ${pk.name} aborts pending warehouse moves and releases linked reservations.`,
+                                    confirmLabel: "Cancel Transfer",
+                                    run: () => quickAction(() => api.cancelPicking(pk.id), `[CANCELLED] ${pk.name} cancelled`),
+                                  })
+                                }
                                 className="nd-btn-secondary h-9 min-h-[36px] px-3 text-[11px]"
                               >
                                 Cancel
@@ -855,7 +881,19 @@ function InventoryPageInner() {
                   {putawayRules.map((pr) => (
                     <div key={pr.id} className="py-2.5 flex items-center justify-between gap-2 text-xs font-mono">
                       <span>{pr.location_in_name} → <strong className="text-[var(--text-display)]">{pr.location_out_name}</strong> ({pr.sku || pr.category_name || "All"})</span>
-                      <button type="button" onClick={() => void quickAction(() => api.deletePutawayRule(pr.id), "[DELETED] Putaway rule removed")} className="text-[var(--accent)]">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setConfirmInvAction({
+                            title: "Remove putaway rule?",
+                            description: `Delete putaway routing from ${pr.location_in_name} to ${pr.location_out_name}?`,
+                            confirmLabel: "Delete Rule",
+                            run: () => quickAction(() => api.deletePutawayRule(pr.id), "[DELETED] Putaway rule removed"),
+                          })
+                        }
+                        aria-label="Delete putaway rule"
+                        className="h-8 w-8 rounded-full border border-[var(--border)] flex items-center justify-center text-[var(--accent)]"
+                      >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     </div>
@@ -1284,6 +1322,21 @@ function InventoryPageInner() {
           <button type="submit" disabled={busy || !lcPickingId} className="nd-btn-primary w-full h-11 justify-center">Compute & Post Valuation</button>
         </form>
       </SlideDrawer>
+
+      <ConfirmDialog
+        open={Boolean(confirmInvAction)}
+        title={confirmInvAction?.title || "Confirm Action"}
+        description={confirmInvAction?.description || ""}
+        confirmLabel={confirmInvAction?.confirmLabel || "Confirm"}
+        variant="destructive"
+        busy={busy}
+        onConfirm={async () => {
+          if (!confirmInvAction) return;
+          await confirmInvAction.run();
+          setConfirmInvAction(null);
+        }}
+        onCancel={() => setConfirmInvAction(null)}
+      />
     </AppShell>
   );
 }

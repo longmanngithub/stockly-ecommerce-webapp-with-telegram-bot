@@ -19,6 +19,7 @@ import {
   Package,
   PanelLeftClose,
   PanelLeftOpen,
+  Plug,
   Receipt,
   RefreshCw,
   Search,
@@ -67,6 +68,7 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/customers", label: "Customers", short: "Customers", group: "SYSTEM", icon: Users, permission: "users.read" },
   { href: "/rbac", label: "Roles & Permissions", short: "RBAC", group: "SYSTEM", icon: KeyRound, permission: "users.read" },
   { href: "/audit", label: "Audit Log", short: "Audit", group: "SYSTEM", icon: ShieldCheck, permission: "audit.read" },
+  { href: "/integrations", label: "Integrations", short: "Vault", group: "SYSTEM", icon: Plug, permission: "integrations.manage" },
   { href: "/settings", label: "Store Settings", short: "Store", group: "SYSTEM", icon: Settings, permission: "settings.manage" },
 ];
 
@@ -375,7 +377,7 @@ export function AppShell({
         </div>
 
         <div className="p-3.5 border-t border-[var(--border)] space-y-1.5 shrink-0">
-          {user?.role === "super_admin" && !collapsed && (
+          {user?.role === "super_admin" && user.onboarding_completed === false && !collapsed && (
             <Link
               href="/onboarding"
               className={`flex items-center gap-2.5 px-3 h-9 rounded-full border text-[11px] font-mono uppercase tracking-[0.06em] ${
@@ -431,7 +433,7 @@ export function AppShell({
           className="sticky top-0 z-30 min-h-[72px] border-b border-[var(--border)] bg-[var(--black)] px-4 md:px-8 pb-3 flex items-center justify-between gap-4"
         >
           <div className="flex-1 min-w-0">
-            <h1 className="font-doto text-2xl sm:text-3xl font-bold text-[var(--text-display)] tracking-[-0.02em] leading-none">
+            <h1 className="font-doto text-xl sm:text-3xl font-bold text-[var(--text-display)] tracking-[-0.02em] leading-none truncate">
               {title}
             </h1>
           </div>
@@ -488,7 +490,10 @@ export function AppShell({
               </button>
 
               {statusOpen && (
-                <div className="absolute right-0 mt-2 w-72 rounded-[14px] border border-[var(--border-visible)] bg-[var(--surface)] p-4 space-y-3 z-50 anim-popover-in overscroll-contain">
+                <div
+                  data-scroll-lock-allow="true"
+                  className="absolute right-0 mt-2 w-72 rounded-[14px] border border-[var(--border-visible)] bg-[var(--surface)] p-4 space-y-3 z-50 anim-popover-in overscroll-contain"
+                >
                   <div className="flex items-center justify-between">
                     <span className="label-tech">Service Readiness</span>
                     <button
@@ -592,7 +597,10 @@ export function AppShell({
               </button>
 
               {accountOpen && (
-                <div className="absolute right-0 mt-2 w-68 rounded-[14px] border border-[var(--border-visible)] bg-[var(--surface)] p-4 space-y-3 z-50 anim-popover-in overscroll-contain max-h-[82vh] overflow-y-auto">
+                <div
+                  data-scroll-lock-allow="true"
+                  className="absolute right-0 mt-2 w-68 rounded-[14px] border border-[var(--border-visible)] bg-[var(--surface)] p-4 space-y-3 z-50 anim-popover-in overscroll-contain max-h-[82vh] overflow-y-auto"
+                >
                   <div className="pb-3 border-b border-[var(--border)] space-y-1">
                     <div className="text-sm font-medium text-[var(--text-display)] truncate">
                       {user?.name || "Operator"}
@@ -652,9 +660,14 @@ export function AppShell({
                         show: canSee("settings.manage"),
                       },
                       {
+                        href: "/integrations",
+                        label: "Integrations Vault",
+                        show: canSee("integrations.manage"),
+                      },
+                      {
                         href: "/onboarding",
                         label: "Setup Wizard",
-                        show: user?.role === "super_admin",
+                        show: user?.role === "super_admin" && user.onboarding_completed === false,
                       },
                       { href: "/shop", label: "Customer Shop", show: true },
                     ].filter(
@@ -804,7 +817,7 @@ export function AppShell({
               </Link>
             );
           })}
-          {user?.role === "super_admin" && (
+          {user?.role === "super_admin" && user.onboarding_completed === false && (
             <Link
               href="/onboarding"
               onClick={() => setMoreOpen(false)}

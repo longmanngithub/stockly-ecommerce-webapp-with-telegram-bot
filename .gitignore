@@ -1,6 +1,15 @@
 # Local reference snapshot (excluded from git)
 *-20.0.post*/
 
+# AI agent skills & local tooling
+.agents/
+.claude/
+.cursor/
+.gemini/
+
+# Vercel local CLI state
+.vercel/
+
 # Environment & secrets
 .env
 .env.*
@@ -18,6 +27,7 @@ out/
 dist/
 build/
 coverage/
+.phpunit.result.cache
 *.sqlite3
 *.sqlite
 *.db

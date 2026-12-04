@@ -10,6 +10,7 @@ use App\Models\StaffInvitation;
 use App\Models\User;
 use App\Rules\StrongPassword;
 use App\Services\AuditLogger;
+use App\Services\IntegrationsClient;
 use App\Services\SmtpMailer;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -93,7 +94,7 @@ final class StaffInvitationController extends Controller
 
         $frontendBase = rtrim((string) config('app.frontend_url', 'http://localhost:3000'), '/');
         $inviteUrl = "{$frontendBase}/invite?token=" . urlencode($plainToken);
-        $botUsername = ltrim((string) config('services.telegram.bot_username', ''), '@');
+        $botUsername = ltrim(IntegrationsClient::publicVal('telegram', 'bot_username', (string) config('services.telegram.bot_username', '')), '@');
         $tgInviteUrl = $botUsername ? "https://t.me/{$botUsername}?start=invite_{$plainToken}" : null;
 
         $roleList = $roles->pluck('name')->implode(', ');

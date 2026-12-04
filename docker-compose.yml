@@ -60,7 +60,7 @@ services:
       APP_NAME: Stockly
       APP_ENV: ${APP_ENV:-local}
       APP_KEY: ${APP_KEY:-base64:7xN4r5qN2wG8uK9vL3mP0sT6yB1zC4dF7hJ9kL2nQ5s=}
-      APP_DEBUG: ${APP_DEBUG:-true}
+      APP_DEBUG: ${APP_DEBUG:-false}
       DB_CONNECTION: pgsql
       DB_HOST: db
       DB_PORT: "5432"
@@ -93,6 +93,8 @@ services:
       CUTLUY_WEBHOOK_SECRET: ${CUTLUY_WEBHOOK_SECRET:-}
       CUTLUY_BASE_URL: ${CUTLUY_BASE_URL:-https://cutluy.com}
       INTERNAL_SERVICE_SECRET: ${INTERNAL_SERVICE_SECRET:-stockly_dev_internal_secret}
+      INTEGRATIONS_URL: http://integrations:8095
+      STRIPE_PUBLISHABLE_KEY: ${NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY:-${STRIPE_PUBLISHABLE_KEY:-}}
     depends_on:
       db:
         condition: service_healthy
@@ -147,6 +149,8 @@ services:
       CUTLUY_WEBHOOK_SECRET: ${CUTLUY_WEBHOOK_SECRET:-}
       CUTLUY_BASE_URL: ${CUTLUY_BASE_URL:-https://cutluy.com}
       INTERNAL_SERVICE_SECRET: ${INTERNAL_SERVICE_SECRET:-stockly_dev_internal_secret}
+      INTEGRATIONS_URL: http://integrations:8095
+      STRIPE_PUBLISHABLE_KEY: ${NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY:-${STRIPE_PUBLISHABLE_KEY:-}}
     depends_on:
       orders:
         condition: service_healthy
@@ -159,7 +163,7 @@ services:
       - "8001:8001"
     environment:
       DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-stockly_django_dev_secret}
-      DJANGO_DEBUG: ${DJANGO_DEBUG:-true}
+      DJANGO_DEBUG: ${DJANGO_DEBUG:-false}
       DJANGO_ALLOWED_HOSTS: "*"
       DATABASE_URL: ${DATABASE_URL:-postgres://stockly:stockly_secret@db:5432/stockly?sslmode=disable}
       ORDERS_URL: http://orders:8000
@@ -189,9 +193,12 @@ services:
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
       ORDERS_URL: http://orders:8000
       REPORTS_URL: http://reports:8001
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_ADMIN_CHAT_IDS: ${TELEGRAM_ADMIN_CHAT_IDS:-}
       INTERNAL_SERVICE_SECRET: ${INTERNAL_SERVICE_SECRET:-stockly_dev_internal_secret}
+      INTEGRATIONS_URL: http://integrations:8095
     depends_on:
       inventory:
         condition: service_healthy
@@ -213,6 +220,49 @@ services:
       timeout: 3s
       retries: 10
 
+  integrations:
+    build: ./integrations-go
+    ports:
+      - "8095:8095"
+    environment:
+      PORT: "8095"
+      APP_ENV: ${APP_ENV:-local}
+      DATABASE_URL: ${DATABASE_URL:-postgres://stockly:stockly_secret@db:5432/stockly?sslmode=disable}
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      INTERNAL_SERVICE_SECRET: ${INTERNAL_SERVICE_SECRET:-stockly_dev_internal_secret}
+      INTEGRATIONS_MASTER_KEY: ${INTEGRATIONS_MASTER_KEY:-stockly_dev_integrations_master_key_2026}
+      STRIPE_PUBLISHABLE_KEY: ${NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY:-${STRIPE_PUBLISHABLE_KEY:-}}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      CUTLUY_API_KEY: ${CUTLUY_API_KEY:-}
+      CUTLUY_WEBHOOK_SECRET: ${CUTLUY_WEBHOOK_SECRET:-}
+      CUTLUY_BASE_URL: ${CUTLUY_BASE_URL:-https://cutluy.com}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_BOT_USERNAME: ${NEXT_PUBLIC_TELEGRAM_BOT_USERNAME:-}
+      TELEGRAM_ADMIN_CHAT_IDS: ${TELEGRAM_ADMIN_CHAT_IDS:-}
+      TELEGRAM_WEBHOOK_SECRET: ${TELEGRAM_WEBHOOK_SECRET:-stockly_tg_webhook_secret}
+      MAIL_HOST: ${MAIL_HOST:-smtp.gmail.com}
+      MAIL_PORT: ${MAIL_PORT:-587}
+      MAIL_SCHEME: ${MAIL_SCHEME:-smtp}
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+      MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS:-}
+      MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Stockly}
+      S3_ENDPOINT: ${S3_ENDPOINT:-http://s3:9000}
+      S3_BUCKET: ${S3_BUCKET:-stockly-media}
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-stockly_s3}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-stockly_s3_secret_2026}
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8095/readyz"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   web:
     build:
       context: ./web
@@ -229,6 +279,10 @@ services:
       ORDERS_URL: http://orders:8000
       REPORTS_URL: http://reports:8001
       BOT_URL: http://telegram-bot:8090
+      INTEGRATIONS_URL: http://integrations:8095
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: ${NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY:-}
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_WEBHOOK_SECRET: ${TELEGRAM_WEBHOOK_SECRET:-stockly_tg_webhook_secret}
       INTERNAL_SERVICE_SECRET: ${INTERNAL_SERVICE_SECRET:-stockly_dev_internal_secret}

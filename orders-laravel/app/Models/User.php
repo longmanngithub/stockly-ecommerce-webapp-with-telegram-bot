@@ -35,6 +35,24 @@ class User extends Authenticatable
         'api_token',
     ];
 
+    protected static function booted(): void
+    {
+        static::created(function (User $user): void {
+            $slug = $user->role?->value;
+            if (!$slug) {
+                return;
+            }
+            try {
+                $roleId = Role::where('slug', $slug)->value('id');
+                if ($roleId) {
+                    $user->roles()->syncWithoutDetaching([$roleId]);
+                }
+            } catch (\Throwable) {
+                // Ignore if roles table is not yet populated in isolated schema tests
+            }
+        });
+    }
+
     protected function casts(): array
     {
         return [

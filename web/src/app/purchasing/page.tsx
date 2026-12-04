@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { Check, FileSpreadsheet, Plus, Receipt, RefreshCw, Send, Truck, XCircle } from "lucide-react";
 import { AppShell } from "@/components/shell/AppShell";
 import { ActionMenu } from "@/components/ui/ActionMenu";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { PopoverSelect } from "@/components/ui/PopoverSelect";
 import { SkeletonBox, SkeletonProvider } from "@/components/ui/Skeleton";
 import { SlideDrawer } from "@/components/ui/SlideDrawer";
@@ -76,6 +77,7 @@ export default function PurchasingPage() {
   const [agPrice, setAgPrice] = useState("45");
 
   const [busy, setBusy] = useState(false);
+  const [cancelPOTarget, setCancelPOTarget] = useState<PurchaseOrder | null>(null);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
 
@@ -424,7 +426,7 @@ export default function PurchasingPage() {
                               { label: "Inspect & Chatter", onSelect: () => setSelectedPO(po) },
                               ...(po.state === "purchase" ? [{ label: "Lock PO", onSelect: () => void runAction(() => api.lockPurchaseOrder(po.id, true), `[LOCKED] ${po.name}`) }] : []),
                               ...(po.state === "done" ? [{ label: "Unlock PO", onSelect: () => void runAction(() => api.lockPurchaseOrder(po.id, false), `[UNLOCKED] ${po.name}`) }] : []),
-                              ...(po.state !== "done" && po.state !== "cancel" ? [{ label: "Cancel PO", tone: "danger" as const, onSelect: () => void runAction(() => api.cancelPurchaseOrder(po.id), `[CANCELLED] ${po.name}`) }] : []),
+                              ...(po.state !== "done" && po.state !== "cancel" ? [{ label: "Cancel PO", tone: "danger" as const, onSelect: () => setCancelPOTarget(po) }] : []),
                             ]}
                           />
                         </div>
@@ -679,13 +681,30 @@ export default function PurchasingPage() {
                 <button type="button" onClick={() => { void createBillFromPO(selectedPO); setSelectedPO(null); }} className="nd-btn-secondary h-9 px-3 text-xs">Create Vendor Bill</button>
               )}
               {selectedPO.state !== "done" && selectedPO.state !== "cancel" && (
-                <button type="button" onClick={() => { void runAction(() => api.cancelPurchaseOrder(selectedPO.id), `[CANCELLED] ${selectedPO.name}`); setSelectedPO(null); }} className="nd-btn-destructive h-9 px-3 text-xs"><XCircle className="w-3.5 h-3.5" /> Cancel</button>
+                <button type="button" onClick={() => setCancelPOTarget(selectedPO)} className="nd-btn-destructive h-9 px-3 text-xs"><XCircle className="w-3.5 h-3.5" /> Cancel</button>
               )}
             </div>
             <ChatterPanel resModel="purchase.order" resId={selectedPO.name} />
           </div>
         )}
       </SlideDrawer>
+
+      <ConfirmDialog
+        open={Boolean(cancelPOTarget)}
+        title={`Cancel ${cancelPOTarget?.name || ""}?`}
+        description={`Cancelling purchase order ${cancelPOTarget?.name || ""} closes the vendor RFQ and cancels pending incoming receipts.`}
+        confirmLabel="Cancel PO"
+        variant="destructive"
+        busy={busy}
+        onConfirm={async () => {
+          if (!cancelPOTarget) return;
+          const target = cancelPOTarget;
+          await runAction(() => api.cancelPurchaseOrder(target.id), `[CANCELLED] ${target.name}`);
+          if (selectedPO?.id === target.id) setSelectedPO(null);
+          setCancelPOTarget(null);
+        }}
+        onCancel={() => setCancelPOTarget(null)}
+      />
     </AppShell>
   );
 }

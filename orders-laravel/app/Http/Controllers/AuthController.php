@@ -13,6 +13,7 @@ use App\Models\TelegramLoginRequest;
 use App\Models\User;
 use App\Rules\StrongPassword;
 use App\Services\AuditLogger;
+use App\Services\IntegrationsClient;
 use App\Services\RedisStore;
 use App\Services\SmtpMailer;
 use Illuminate\Http\JsonResponse;
@@ -323,7 +324,7 @@ final class AuthController extends Controller
             'hash' => ['required', 'string', 'size:64'],
         ]);
 
-        $botToken = trim((string) config('services.telegram.token', ''));
+        $botToken = IntegrationsClient::secret('telegram', 'bot_token', (string) config('services.telegram.token', ''));
         if ($botToken === '') {
             return response()->json([
                 'error' => 'telegram_not_configured',
@@ -375,7 +376,7 @@ final class AuthController extends Controller
             'init_data' => ['required', 'string', 'min:10'],
         ]);
 
-        $botToken = trim((string) config('services.telegram.token', ''));
+        $botToken = IntegrationsClient::secret('telegram', 'bot_token', (string) config('services.telegram.token', ''));
         if ($botToken === '') {
             return response()->json([
                 'error' => 'telegram_not_configured',
@@ -525,7 +526,7 @@ final class AuthController extends Controller
             'expires_at' => $expiresAt,
         ]);
 
-        $botUsername = ltrim((string) config('services.telegram.bot_username', ''), '@');
+        $botUsername = ltrim(IntegrationsClient::publicVal('telegram', 'bot_username', (string) config('services.telegram.bot_username', '')), '@');
         if ($botUsername === '') {
             try {
                 $botUsername = ltrim((string) (PlatformSetting::first()?->telegram_bot_username ?? ''), '@');

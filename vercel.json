@@ -1,5 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "regions": ["sin1"],
   "services": {
     "web": {
       "root": "web",
@@ -21,35 +22,61 @@
           "service": "reports",
           "format": "url",
           "env": "REPORTS_URL"
+        },
+        {
+          "type": "service",
+          "service": "integrations",
+          "format": "url",
+          "env": "INTEGRATIONS_URL"
         }
       ]
     },
     "inventory": {
       "root": "inventory-go",
-      "entrypoint": "cmd/api/main.go"
+      "runtime": "container"
+    },
+    "integrations": {
+      "root": "integrations-go",
+      "runtime": "container"
     },
     "orders": {
       "root": "orders-laravel",
-      "runtime": "container"
+      "runtime": "container",
+      "bindings": [
+        {
+          "type": "service",
+          "service": "inventory",
+          "format": "url",
+          "env": "INVENTORY_URL"
+        },
+        {
+          "type": "service",
+          "service": "integrations",
+          "format": "url",
+          "env": "INTEGRATIONS_URL"
+        }
+      ]
     },
     "reports": {
       "root": "reports-django",
-      "entrypoint": "config/wsgi.py"
+      "entrypoint": "config/wsgi.py",
+      "bindings": [
+        {
+          "type": "service",
+          "service": "orders",
+          "format": "url",
+          "env": "ORDERS_URL"
+        },
+        {
+          "type": "service",
+          "service": "inventory",
+          "format": "url",
+          "env": "INVENTORY_URL"
+        }
+      ]
     }
   },
   "rewrites": [
-    {
-      "source": "/api/proxy/inventory/:path(.*)",
-      "destination": { "service": "inventory", "path": "/:path" }
-    },
-    {
-      "source": "/api/proxy/orders/:path(.*)",
-      "destination": { "service": "orders", "path": "/:path" }
-    },
-    {
-      "source": "/api/proxy/reports/:path(.*)",
-      "destination": { "service": "reports", "path": "/:path" }
-    },
     {
       "source": "/(.*)",
       "destination": { "service": "web" }

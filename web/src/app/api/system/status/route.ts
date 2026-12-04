@@ -1,16 +1,17 @@
 import { NextResponse } from "next/server";
-import { getServerSession, isStaffRole } from "@/lib/session";
+import { getServerSession, isStaffSessionUser } from "@/lib/session";
 
 const SERVICES = [
   { key: "inventory", label: "Inventory Engine", url: (process.env.INVENTORY_URL || "http://localhost:8080").replace(/\/$/, "") + "/readyz" },
   { key: "orders", label: "Order Service", url: (process.env.ORDERS_URL || "http://localhost:8000").replace(/\/$/, "") + "/api/readyz" },
   { key: "reports", label: "Analytics Engine", url: (process.env.REPORTS_URL || "http://localhost:8001").replace(/\/$/, "") + "/api/readyz" },
   { key: "bot", label: "Telegram Gateway", url: (process.env.BOT_URL || "http://localhost:8090").replace(/\/$/, "") + "/readyz" },
+  { key: "integrations", label: "Integrations Vault", url: (process.env.INTEGRATIONS_URL || "http://localhost:8095").replace(/\/$/, "") + "/readyz" },
 ];
 
 export async function GET() {
   const session = await getServerSession();
-  if (!session || !isStaffRole(session.user.role)) {
+  if (!session || !isStaffSessionUser(session.user)) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
 

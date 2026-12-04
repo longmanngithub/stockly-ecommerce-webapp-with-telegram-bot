@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { AppShell } from "@/components/shell/AppShell";
 import { BrandLogo } from "@/components/ui/BrandLogo";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import {
   PasswordStrengthField,
   isStrongPassword,
@@ -48,6 +49,8 @@ export default function AccountSettingsPage() {
   const [confirmNewPass, setConfirmNewPass] = useState("");
 
   const [busy, setBusy] = useState(false);
+  const [confirmRevokeOthers, setConfirmRevokeOthers] = useState(false);
+  const [revokeTarget, setRevokeTarget] = useState<SessionInfo | null>(null);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
 
@@ -152,10 +155,27 @@ export default function AccountSettingsPage() {
     setNotice("");
     try {
       const res = await api.revokeOtherSessions();
+      setConfirmRevokeOthers(false);
       setNotice(`[REVOKED] Signed out ${res.revoked_count} other active session(s).`);
       await loadAccount();
     } catch (err) {
       setError(parseApiError(err, "Unable to revoke sessions"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleRevokeSingle(session: SessionInfo) {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await api.revokeSession(session.id);
+      setRevokeTarget(null);
+      setNotice(`[REVOKED] Signed out session "${session.name}".`);
+      await loadAccount();
+    } catch (err) {
+      setError(parseApiError(err, "Unable to revoke session"));
     } finally {
       setBusy(false);
     }
@@ -169,7 +189,7 @@ export default function AccountSettingsPage() {
 
   const content = (
     <SkeletonProvider loading={loading && !user}>
-      <div className="max-w-3xl space-y-8">
+      <div className="w-full space-y-8">
         {notice && (
           <div className="py-2.5 border-b border-[var(--success)]/40 text-xs font-mono text-[var(--success)]">
             {notice}
@@ -329,7 +349,7 @@ export default function AccountSettingsPage() {
               <button
                 type="button"
                 disabled={busy}
-                onClick={handleRevokeOthers}
+                onClick={() => setConfirmRevokeOthers(true)}
                 className="nd-btn-destructive h-9 min-h-[36px] px-3.5 text-[11px]"
               >
                 <ShieldAlert className="w-3.5 h-3.5" />
@@ -358,8 +378,8 @@ export default function AccountSettingsPage() {
                   <button
                     type="button"
                     disabled={busy}
-                    onClick={() => api.revokeSession(s.id).then(loadAccount)}
-                    className="h-8 px-3 rounded-full border border-[var(--border-visible)] text-[var(--accent)] inline-flex items-center gap-1 shrink-0"
+                    onClick={() => setRevokeTarget(s)}
+                    className="h-9 px-3 rounded-full border border-[var(--border-visible)] text-[var(--accent)] inline-flex items-center gap-1 shrink-0"
                   >
                     <Trash2 className="w-3 h-3" /> Revoke
                   </button>
@@ -410,9 +430,53 @@ export default function AccountSettingsPage() {
         >
           {content}
         </main>
+        <ConfirmDialog
+          open={confirmRevokeOthers}
+          title="Sign out all other devices?"
+          description="This immediately revokes every active token and clears Redis session fast-paths on all other browsers and Telegram sessions."
+          confirmLabel="Sign Out Others"
+          variant="destructive"
+          busy={busy}
+          onConfirm={handleRevokeOthers}
+          onCancel={() => setConfirmRevokeOthers(false)}
+        />
+        <ConfirmDialog
+          open={Boolean(revokeTarget)}
+          title={`Revoke session "${revokeTarget?.name || ""}"?`}
+          description="That device will immediately be signed out and required to authenticate again."
+          confirmLabel="Revoke Session"
+          variant="destructive"
+          busy={busy}
+          onConfirm={() => (revokeTarget ? handleRevokeSingle(revokeTarget) : undefined)}
+          onCancel={() => setRevokeTarget(null)}
+        />
       </div>
     );
   }
 
-  return <AppShell title="Account Settings">{content}</AppShell>;
+  return (
+    <AppShell title="Account Settings">
+      {content}
+      <ConfirmDialog
+        open={confirmRevokeOthers}
+        title="Sign out all other devices?"
+        description="This immediately revokes every active token and clears Redis session fast-paths on all other browsers and Telegram sessions."
+        confirmLabel="Sign Out Others"
+        variant="destructive"
+        busy={busy}
+        onConfirm={handleRevokeOthers}
+        onCancel={() => setConfirmRevokeOthers(false)}
+      />
+      <ConfirmDialog
+        open={Boolean(revokeTarget)}
+        title={`Revoke session "${revokeTarget?.name || ""}"?`}
+        description="That device will immediately be signed out and required to authenticate again."
+        confirmLabel="Revoke Session"
+        variant="destructive"
+        busy={busy}
+        onConfirm={() => (revokeTarget ? handleRevokeSingle(revokeTarget) : undefined)}
+        onCancel={() => setRevokeTarget(null)}
+      />
+    </AppShell>
+  );
 }

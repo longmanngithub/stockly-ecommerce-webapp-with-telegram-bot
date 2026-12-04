@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { ArrowUpRight, Download, RefreshCw } from "lucide-react";
@@ -14,6 +14,7 @@ import { ProductThumb } from "@/components/ui/ProductThumb";
 import { SkeletonBox, SkeletonProvider } from "@/components/ui/Skeleton";
 import { SlideDrawer } from "@/components/ui/SlideDrawer";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { useServerEvents } from "@/lib/useServerEvents";
 import {
   api,
   parseApiError,
@@ -99,6 +100,17 @@ export default function DashboardPage() {
   useEffect(() => {
     loadData(period);
   }, [period, loadData]);
+
+  const sseRefreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useServerEvents({
+    events: ["order.confirmed", "order.delivered", "order.cancelled"],
+    onEvent: () => {
+      if (sseRefreshTimer.current) clearTimeout(sseRefreshTimer.current);
+      sseRefreshTimer.current = setTimeout(() => {
+        void loadData(period);
+      }, 500);
+    },
+  });
 
   async function handleSync() {
     setSyncing(true);

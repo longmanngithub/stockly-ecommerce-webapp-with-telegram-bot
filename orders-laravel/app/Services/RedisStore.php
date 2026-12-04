@@ -48,6 +48,24 @@ final class RedisStore
         return $seconds + random_int(0, $jitterMax);
     }
 
+    public static function getString(string $key, string $default = ''): string
+    {
+        if (self::useArrayFallback()) {
+            $val = Cache::get($key);
+            return is_string($val) || is_numeric($val) ? (string) $val : $default;
+        }
+        try {
+            $raw = Redis::connection()->get($key);
+            if ($raw === null || $raw === false || $raw === '') {
+                return $default;
+            }
+            return (string) $raw;
+        } catch (\Throwable) {
+            $val = Cache::get($key);
+            return is_string($val) || is_numeric($val) ? (string) $val : $default;
+        }
+    }
+
     public static function getJson(string $key): ?array
     {
         if (self::useArrayFallback()) {
@@ -144,6 +162,25 @@ final class RedisStore
         } catch (\Throwable) {
             $acquired = Cache::add($key, $token, (int) ceil($ms / 1000));
             return $acquired ? $token : null;
+        }
+    }
+
+    public static function publishEvent(string $type, array $payload = []): void
+    {
+        if (self::useArrayFallback()) {
+            return;
+        }
+        $encoded = json_encode(array_merge($payload, [
+            'type' => $type,
+            'ts' => now()->toIso8601String(),
+        ]));
+        if ($encoded === false) {
+            return;
+        }
+        try {
+            Redis::connection()->publish('stockly:events', $encoded);
+        } catch (\Throwable) {
+            // Live SSE push is best-effort
         }
     }
 

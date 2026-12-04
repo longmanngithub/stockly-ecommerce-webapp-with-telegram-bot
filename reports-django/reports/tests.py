@@ -10,6 +10,7 @@ class ReportsIntegrationTests(TestCase):
     def setUp(self):
         self.client = APIClient()
 
+    @override_settings(DEBUG=True, INTERNAL_SERVICE_SECRET="")
     def test_probes_and_internal_secret_guard(self):
         self.assertEqual(self.client.get("/api/healthz").status_code, 200)
         self.assertEqual(self.client.get("/api/readyz").status_code, 200)
@@ -21,6 +22,7 @@ class ReportsIntegrationTests(TestCase):
                 200,
             )
 
+    @override_settings(DEBUG=True, INTERNAL_SERVICE_SECRET="")
     @patch("reports.services.requests.get")
     def test_sync_orders_idempotent_and_cancellation_updates_daily_sales(self, mock_get):
         now_iso = timezone.now().isoformat()
@@ -118,5 +120,120 @@ class ReportsIntegrationTests(TestCase):
 
         csv_res = self.client.get("/api/reports/export.csv")
         self.assertEqual(csv_res.status_code, 200)
+        self.assertIn("text/csv", csv_res["Content-Type"])
         self.assertIn("SKU-1", csv_res.content.decode())
         self.assertNotIn("SKU-2", csv_res.content.decode())
+
+    @override_settings(DEBUG=False, INTERNAL_SERVICE_SECRET="")
+    def test_fail_closed_in_production_without_internal_secret(self):
+        self.assertEqual(self.client.get("/api/reports/summary").status_code, 403)
+        self.assertEqual(self.client.get("/api/reports/export.csv").status_code, 403)
+        self.assertEqual(self.client.post("/api/reports/sync").status_code, 403)
+
+    @override_settings(DEBUG=True, INTERNAL_SERVICE_SECRET="secret-test")
+    @patch("reports.services.requests.get")
+    def test_all_analytics_endpoints_filters_and_post_sync(self, mock_get):
+        now_iso = timezone.now().isoformat()
+        payload = {
+            "data": [
+                {
+                    "external_id": 201,
+                    "order_ref": "SO00201",
+                    "partner_id": 10,
+                    "partner_name": "Clara Sterling",
+                    "country_code": "UK",
+                    "state": "sale",
+                    "delivery_status": "full",
+                    "amount_untaxed": 349.00,
+                    "amount_tax": 0,
+                    "amount_total": 349.00,
+                    "source": "web",
+                    "created_at": now_iso,
+                    "lines": [
+                        {
+                            "id": 601,
+                            "sku": "SKU-5",
+                            "product_name": "Headphone (1) Pro",
+                            "category_name": "Audio",
+                            "product_uom_qty": 1,
+                            "qty_delivered": 1,
+                            "price_unit": 349.00,
+                            "old_price": 349.00,
+                            "discount": 0,
+                            "price_subtotal": 349.00,
+                            "price_total": 349.00,
+                        }
+                    ],
+                },
+                {
+                    "external_id": 202,
+                    "order_ref": "SO00202",
+                    "partner_id": 11,
+                    "partner_name": "Mateo Ruiz",
+                    "country_code": "ES",
+                    "state": "sale",
+                    "delivery_status": "pending",
+                    "amount_untaxed": 699.00,
+                    "amount_tax": 0,
+                    "amount_total": 699.00,
+                    "source": "telegram",
+                    "created_at": now_iso,
+                    "lines": [
+                        {
+                            "id": 602,
+                            "sku": "SKU-8",
+                            "product_name": "Phone (3)",
+                            "category_name": "Phones",
+                            "product_uom_qty": 1,
+                            "qty_delivered": 0,
+                            "price_unit": 699.00,
+                            "old_price": 699.00,
+                            "discount": 0,
+                            "price_subtotal": 699.00,
+                            "price_total": 699.00,
+                        }
+                    ],
+                },
+            ]
+        }
+
+        resp_mock = Mock()
+        resp_mock.json.return_value = payload
+        resp_mock.raise_for_status.return_value = None
+        mock_get.return_value = resp_mock
+
+        headers = {"HTTP_X_INTERNAL_SECRET": "secret-test"}
+
+        sync_res = self.client.post("/api/reports/sync", **headers)
+        self.assertEqual(sync_res.status_code, 200)
+        self.assertEqual(sync_res.json()["synced_orders"], 2)
+
+        for period in ("all", "weekly", "monthly"):
+            sum_res = self.client.get(f"/api/reports/summary?period={period}", **headers)
+            self.assertEqual(sum_res.status_code, 200)
+            self.assertIsNotNone(sum_res.json()["last_sync"])
+
+        monthly = self.client.get("/api/reports/monthly-orders", **headers)
+        self.assertEqual(monthly.status_code, 200)
+        self.assertIn("data", monthly.json())
+
+        cats = self.client.get("/api/reports/top-categories?period=all", **headers)
+        self.assertEqual(cats.status_code, 200)
+        cat_names = [c["category"] for c in cats.json()["data"]]
+        self.assertIn("Audio", cat_names)
+        self.assertIn("Phones", cat_names)
+
+        countries = self.client.get("/api/reports/sales-by-country?period=all", **headers)
+        self.assertEqual(countries.status_code, 200)
+        country_codes = [c["country"] for c in countries.json()["data"]]
+        self.assertIn("UK", country_codes)
+        self.assertIn("ES", country_codes)
+
+        prods = self.client.get("/api/reports/product-sales", **headers)
+        self.assertEqual(prods.status_code, 200)
+        self.assertGreaterEqual(len(prods.json()["data"]), 2)
+
+        filtered = self.client.get("/api/reports/daily-sales?sku=SKU-5", **headers)
+        self.assertEqual(filtered.status_code, 200)
+        self.assertEqual(len(filtered.json()), 1)
+        self.assertEqual(filtered.json()[0]["sku"], "SKU-5")

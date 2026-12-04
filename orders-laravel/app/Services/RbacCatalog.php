@@ -35,6 +35,7 @@ final class RbacCatalog
         ['key' => 'roles.manage', 'group' => 'users', 'parent' => 'users.read', 'label' => 'Create & Modify RBAC Roles', 'description' => 'Create custom roles, customize permissions, and manage role members.'],
         ['key' => 'audit.read', 'group' => 'system', 'parent' => null, 'label' => 'Inspect Immutable Audit Log', 'description' => 'Review security and operational events in the audit trail.'],
         ['key' => 'settings.manage', 'group' => 'system', 'parent' => null, 'label' => 'Manage Platform Settings & Jobs', 'description' => 'Configure SMTP, company branding, and run background jobs.'],
+        ['key' => 'integrations.manage', 'group' => 'system', 'parent' => 'settings.manage', 'label' => 'Manage API Integrations & Vault', 'description' => 'Configure encrypted Stripe, CutLuy, Telegram, SMTP, and S3 credentials.'],
         ['key' => 'onboarding.manage', 'group' => 'system', 'parent' => 'settings.manage', 'label' => 'Run Super Admin Platform Setup', 'description' => 'Access initial platform bootstrap and configuration wizard.'],
     ];
 

@@ -106,6 +106,8 @@ Route::middleware([AuthenticateEnterpriseRequest::class, 'throttle:120,1'])->gro
     // Customer & Staff Checkout Payments (Stripe Sandbox & CutLuy KHQR USD)
     Route::post('/payments/stripe/checkout', [PaymentController::class, 'createStripeCheckout']);
     Route::get('/payments/stripe/verify', [PaymentController::class, 'verifyStripeSession']);
+    Route::post('/payments/stripe/intent', [PaymentController::class, 'createStripeIntent']);
+    Route::get('/payments/stripe/verify-intent', [PaymentController::class, 'verifyStripeIntent']);
     Route::post('/payments/cutluy/create', [PaymentController::class, 'createCutLuyPayment']);
     Route::get('/payments/status/{orderRef}', [PaymentController::class, 'paymentStatus']);
     Route::get('/payments/cutluy/usage', [PaymentController::class, 'cutLuyUsage'])->middleware('permission:accounting.read');

@@ -165,7 +165,10 @@ export function CommandPalette({
           </button>
         </div>
 
-        <div className="max-h-[65vh] overflow-y-auto overscroll-contain p-3 space-y-4">
+        <div
+          data-scroll-lock-allow="true"
+          className="max-h-[65vh] overflow-y-auto overscroll-contain p-3 space-y-4"
+        >
           {products.length > 0 && (
             <div>
               <div className="px-2 pb-1.5 text-[10px] font-mono uppercase tracking-[0.08em] text-[var(--text-secondary)]">

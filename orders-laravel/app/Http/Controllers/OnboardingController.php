@@ -43,6 +43,12 @@ final class OnboardingController extends Controller
         /** @var User|null $actor */
         $actor = $request->attributes->get('auth_user');
         $settings = PlatformSetting::current();
+        if ($settings->onboarding_completed_at !== null) {
+            return response()->json([
+                'error' => 'onboarding_already_completed',
+                'message' => 'Platform setup has already been completed and can only be run once.',
+            ], 409);
+        }
         $settings->fill([
             'company_name' => $data['company_name'],
             'company_logo_url' => $data['company_logo_url'] ?? $settings->company_logo_url,

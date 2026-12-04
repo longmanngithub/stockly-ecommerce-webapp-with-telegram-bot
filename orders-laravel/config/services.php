@@ -53,7 +53,12 @@ return [
         'url' => env('OPA_URL', ''),
     ],
 
+    'integrations' => [
+        'url' => env('INTEGRATIONS_URL', ''),
+    ],
+
     'stripe' => [
+        'publishable_key' => env('STRIPE_PUBLISHABLE_KEY', env('NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY', '')),
         'secret_key' => env('STRIPE_SECRET_KEY', ''),
         'webhook_secret' => env('STRIPE_WEBHOOK_SECRET', ''),
     ],

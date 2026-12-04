@@ -1,30 +1,110 @@
 # Stockly
 
-Stockly is an enterprise retail inventory, purchasing, sales order, and reporting platform split across three backend services (Go, Laravel, and Django), a Next.js 15 web console and customer storefront, a SeaweedFS S3 object store, and a Telegram bot.
+Stockly is a multi-service enterprise retail inventory, purchasing, sales, billing, and storefront platform featuring a Next.js 15 web console and storefront, isolated backend microservices (Go, Laravel, Django), an isolated AES-256-GCM Integrations & Secrets Vault service, Open Policy Agent (OPA) RBAC evaluation, Redis session/cart/lock acceleration, SeaweedFS S3 object storage, and a grammY Telegram bot + Mini App.
 
-## Architecture and service responsibilities
+## System Architecture
 
-Each backend service owns its own PostgreSQL schema (`inventory`, `orders`, `reports`) and communicates over HTTP with timeouts, network retries, `Idempotency-Key` headers, `X-Internal-Secret` service verification, and propagated `X-Request-ID` trace identifiers.
+```mermaid
+flowchart TB
+  subgraph Clients["Client Channels"]
+    WEB_OPS["Operations Console (Next.js Desktop & Mobile)"]
+    WEB_SHOP["Customer Storefront (/shop · Stripe & KHQR)"]
+    TG_USER["Telegram Bot & Mini App (@StocklyStoreBot)"]
+  end
+
+  subgraph Edge["BFF & Auth Edge Layer"]
+    NEXT_BFF["Next.js 15 Server & BFF Proxy (:3000) · Signed Cookie · RBAC · SSE"]
+  end
+
+  subgraph Services["Core Microservices & Policy Plane"]
+    INV["inventory-go (:8080) · Catalog, Quants, Pickings, POs"]
+    ORD["orders-laravel (:8000) · Auth, RBAC, Sales, Invoices, Payments"]
+    WRK["orders-worker · Redis Queue Worker (Webhooks, Emails, Alerts)"]
+    REP["reports-django (:8001) · Order Sync, KPIs, CSV Export"]
+    BOT["bot-telegram (:8090) · grammY Commands & Deep-Link Login"]
+    INT["integrations-go (:8095) · Isolated AES-256-GCM Secrets Vault"]
+    OPA["Open Policy Agent (:8181) · Coarse + Fine-Grained Rego Policy"]
+  end
+
+  subgraph Data["Schema-Isolated Data, Cache & Storage"]
+    PG[("PostgreSQL 16 (:5432) · inventory / orders / reports / integrations")]
+    REDIS[("Redis 7 (:6379) · Sessions, Cart TTL, Locks, Pub/Sub SSE")]
+    S3[("SeaweedFS S3 / R2 (:9000) · Product & Avatar Media")]
+    DISK[("Local Brand Mount · /api/brand/light & /api/brand/dark")]
+  end
+
+  subgraph External["External Payment & Messaging Gateways"]
+    STRIPE["Stripe Sandbox API (PaymentIntents & Webhooks)"]
+    CUTLUY["CutLuy KHQR USD API (KHQR & HMAC Webhooks)"]
+    GMAIL["Gmail SMTP Relay (STARTTLS / SSL)"]
+    TG_API["Telegram Bot API"]
+  end
+
+  WEB_OPS --> NEXT_BFF
+  WEB_SHOP --> NEXT_BFF
+  TG_USER <-->|"Webhook / Polling"| TG_API
+  TG_API -->|"Signed Webhook"| NEXT_BFF
+  STRIPE -->|"Stripe-Signature"| NEXT_BFF
+  CUTLUY -->|"X-CutLuy-Signature"| NEXT_BFF
+
+  NEXT_BFF -->|"Per-route RBAC + X-Internal-Secret"| INV
+  NEXT_BFF -->|"Per-route RBAC + X-Internal-Secret"| REP
+  NEXT_BFF -->|"Per-route RBAC + X-Internal-Secret"| BOT
+  NEXT_BFF -->|"Super Admin + X-Internal-Secret"| INT
+  NEXT_BFF -->|"Bearer Session Token"| ORD
+  NEXT_BFF --> S3
+  NEXT_BFF --> DISK
+  REDIS -.->|"Pub/Sub SSE"| NEXT_BFF
+
+  ORD <-->|"Policy Eval"| OPA
+  ORD -->|"Stock Reserve / Release"| INV
+  ORD -->|"Runtime Secrets"| INT
+  WRK -->|"Runtime Secrets"| INT
+  BOT -->|"Runtime Secrets"| INT
+
+  INV --> PG
+  ORD --> PG
+  WRK --> PG
+  REP --> PG
+  INT --> PG
+
+  ORD --> REDIS
+  WRK --> REDIS
+  INT -.->|"INCR ver + PUBLISH"| REDIS
+  REDIS -.->|"Hot-Reload"| BOT
+
+  ORD --> STRIPE
+  ORD --> CUTLUY
+  WRK --> GMAIL
+  BOT <--> TG_API
+```
+
+## Service Responsibilities & Ports
+
+Each stateful backend service owns an isolated PostgreSQL schema (`inventory`, `orders`, `reports`, `integrations`) and authenticates service-to-service traffic with constant-time `X-Internal-Secret` headers and propagated `X-Request-ID` trace IDs.
 
 | Service | Port | Responsibilities |
 | --- | --- | --- |
-| `inventory-go` | `8080` | Product catalog with pagination, hierarchical `parent_path` categories, product attributes and variants, units of measure and pack conversion ratios, pricelist rules (`fixed`, `discount`, `markup`, rounding, margin clamps), `SELECT ... FOR UPDATE` multi-location stock quants, internal warehouse moving (`WH/Stock -> WH2/Stock`, bin-to-bin transfers), partial picking validation with backorders, return pickings, putaway rules, push and pull routes, packages, batch pickings, stock valuation layers, landed costs, stock forecasting, lot and serial tracking, scrap orders, suppliers, vendor pricelists, purchase approvals, partial receiving, blanket and tender agreements, auto-replenishment from orderpoints, per-IP rate limiting, and `/metrics` telemetry. |
-| `orders-laravel` | `8000` | Authentication, 9 coarse system roles, custom roles, 27+ fine-grained permissions including accounting and contacts scopes, Super Admin onboarding, platform settings, account sessions, Sign in with Telegram, contacts directory, sales teams, quotations (`draft` and `sent`), quotation templates, optional lines, digital acceptance, quotation duplication, sales orders (`SO00001`), down payment invoicing, customer invoices, vendor bills with three-way matching (`matched`, `partial`, `exception`), partial and full payments, credit notes, taxes, payment terms, journals, currencies, fiscal positions, mail templates, delivery validation, chatter notes, scheduled follow-up activities, scheduled automation jobs, and audit logs. |
-| `reports-django` | `8001` | Periodic and on-demand `sync_orders` upsert from Laravel, database ORM aggregations (`daily-sales`, `summary`, `monthly-orders`, `top-categories`, `sales-by-country`, `product-sales`), date and SKU filtering, throttling, and CSV export. |
-| `bot-telegram` | `8090` | `grammY` bot supporting customer browsing, stock checks, ordering, tracking, cancellation, and `/login` one-time sign-in codes alongside administrator order, inventory, low-stock, supplier, replenishment, and sales commands. |
-| `s3` | `9000` | SeaweedFS S3-compatible object storage used by `/api/uploads` for product photos, company branding logos, and user profile avatars, with an automatic local disk fallback when `S3_ENDPOINT` is unset. |
-| `web` | `3000` | Next.js 15 BFF with signed `HttpOnly` session cookies, CSP and security headers, light and dark modes, Nothing Design v3.0 monochrome layout with Doto display typography, 6-mode workspace views (`List`, `Kanban`, `Card`, `Calendar`, `Pivot`, `Graph`) with CSV export, sticky navigation sidebar, layout-mirroring skeletons, lazy image loading, infinite scroll pagination, slide-over drawers, command palette (`Cmd+K`), and the public `/shop` storefront. |
+| `web` | `3000` | Next.js 15 BFF with signed `HttpOnly` cookies, fine-grained `/api/proxy/*` RBAC checks, magic-byte validated `/api/uploads`, production CSP/HSTS, Nothing Design v3.0 monochrome UI, 1:1 layout-mirroring skeletons, confirmation dialogs, in-app Stripe Payment Element (`@stripe/react-stripe-js`), CutLuy KHQR modal, `/integrations` vault console, and `/shop` storefront. |
+| `orders-laravel` | `8000` | Strong-password + Telegram deep-link approval auth, session deduplication, 9 immutable system roles + custom roles, multi-role assignment, OPA-backed permissions, Super Admin one-time onboarding wizard, staff invitations, sales orders/quotations, invoicing & three-way matched bills, Stripe Sandbox PaymentIntents & Checkout, CutLuy KHQR USD, and audit trail. |
+| `orders-worker` | `—` | Asynchronous Laravel Redis queue worker processing payment webhook jobs (`ProcessPaymentWebhookJob`), Gmail SMTP emails, and Telegram notifications. |
+| `inventory-go` | `8080` | Paginated product catalog, categories, variants & media, tiered pricelists, `SELECT ... FOR UPDATE` multi-warehouse stock quants, pickings/transfers/returns, putaway & routes, lots/scrap, suppliers, purchase orders & agreements, replenishment rules, and `/metrics`. |
+| `reports-django` | `8001` | Idempotent `sync_orders` analytics pipeline, revenue/category/country/daily aggregations, scoped throttling, and CSV export. |
+| `bot-telegram` | `8090` | Unified customer & RBAC-gated operations bot with Telegram Mini App opener, persistent keyboard shortcuts, multi-role permission checks, and deep-link `/login` approval. |
+| `integrations-go` | `8095` | Isolated credential & connector microservice storing Stripe Sandbox, CutLuy KHQR, Telegram Bot, Gmail SMTP, and S3/R2 secrets encrypted with AES-256-GCM (`integrations.provider_configs`), masked UI registry, live connection testers, Redis cache invalidation (`INCR stockly:integrations:ver`), and secret-reveal audit logging. |
+| `opa` | `8181` | Open Policy Agent engine evaluating `infra/opa/policy.rego` for effective permissions union, explicit grants/revokes, and customer ownership ABAC. |
+| `s3` | `9000` | SeaweedFS S3-compatible object storage for product images and avatars (interchangeable with AWS S3 or Cloudflare R2). |
 
-OpenAPI 3.1 specifications live in `openapi/inventory.yaml`, `openapi/orders.yaml`, and `openapi/reports.yaml`.
+OpenAPI 3.1 specifications live in `openapi/inventory.yaml`, `openapi/orders.yaml`, `openapi/reports.yaml`, and `openapi/integrations.yaml`.
 
 ## Prerequisites
 
-- Docker Desktop to run PostgreSQL 16, Redis 7, SeaweedFS S3, all application containers, and Laravel PHP 8.4 tests without local PHP dependencies
+- Docker Desktop to run PostgreSQL 16, Redis 7, OPA, SeaweedFS S3, and all application services
 - Optional for host test runs: Go 1.24+, Python 3.13+, Node.js 22+
 
-## Quick start with Docker Compose
+## Quick Start with Docker Compose
 
-1. Copy `.env.example` to `.env` and fill in optional Telegram or S3 credentials if you use external providers:
+1. Copy `.env.example` to `.env` and set your secrets (`INTEGRATIONS_MASTER_KEY`, `INTERNAL_SERVICE_SECRET`, optional gateway keys):
 
    ```bash
    cp .env.example .env
@@ -38,119 +118,81 @@ OpenAPI 3.1 specifications live in `openapi/inventory.yaml`, `openapi/orders.yam
 
 3. Open the operations console at `http://localhost:3000/login` or browse the storefront at `http://localhost:3000/shop`.
 
-   In local development (`NEXT_PUBLIC_ENABLE_DEMO_LOGIN=true`), `/login` provides quick-fill buttons for the seeded accounts:
+   In local development (`NEXT_PUBLIC_ENABLE_DEMO_LOGIN=true`), `/login` offers quick-fill credentials for seeded test accounts:
    - Super Admin: `superadmin@stockly.io` / `stockly-superadmin-2026`
    - Operations Admin: `admin@stockly.io` / `stockly-admin-2026`
    - Customer: `elena@atelier.us` / `stockly-customer-2026`
 
-   New Super Admin deployments can complete workspace setup at `http://localhost:3000/onboarding` (company profile, S3 logo upload, base currency, warehouse code, and automation defaults).
+   For fresh production deployments, open `http://localhost:3000/onboarding` once to configure the organization workspace. Once completed, the Setup Wizard locks permanently (`409`) and disappears from navigation chrome.
 
-   You can also sign in using the Telegram tab on `/login` by running `/login` in `http://localhost:3000/bot` or inside your Telegram chat to issue a 6-digit code valid for 5 minutes.
-
-4. Readiness, metrics, and UI routes:
-   - Web Console & Workspaces: `http://localhost:3000` (`/catalog`, `/inventory`, `/purchasing`, `/orders`, `/invoicing`, `/contacts`, `/users`, `/settings`, `/onboarding`, `/reports`, `/bot`, `/audit`)
+4. Service readiness & health endpoints:
+   - Web Console & Workspaces: `http://localhost:3000` (`/catalog`, `/inventory`, `/purchasing`, `/orders`, `/invoicing`, `/contacts`, `/staff`, `/customers`, `/rbac`, `/integrations`, `/settings`, `/account`, `/reports`, `/bot`, `/audit`)
    - Customer Storefront: `http://localhost:3000/shop`
-   - Go Inventory Readiness & Prometheus Metrics: `http://localhost:8080/readyz`, `http://localhost:8080/metrics`
-   - Laravel Orders Readiness: `http://localhost:8000/api/readyz`
-   - Django Reports Readiness: `http://localhost:8001/api/readyz`
-   - Telegram Bot Readiness: `http://localhost:8090/readyz`
+   - Go Inventory: `http://localhost:8080/readyz`, `http://localhost:8080/metrics`
+   - Laravel Orders: `http://localhost:8000/api/readyz`
+   - Django Reports: `http://localhost:8001/api/readyz`
+   - Telegram Bot: `http://localhost:8090/readyz`
+   - Integrations Vault: `http://localhost:8095/readyz`
 
-## RBAC, onboarding, settings, and S3 media storage
+## Integrations & Secrets Vault (`/integrations`)
 
-Access control combines 9 coarse system roles (`customer`, `viewer`, `salesman`, `sales_manager`, `inventory_user`, `inventory_manager`, `purchasing_manager`, `admin`, `super_admin`), custom roles, and 27 fine-grained permissions across catalog, inventory, suppliers, purchasing, orders, invoices, reporting, bot operations, user management, settings, and onboarding. Administrators with `users.manage` and `roles.manage` can assign custom roles and apply per-user `grant` or `revoke` overrides at `/users`.
+Third-party API credentials (Stripe Sandbox, CutLuy KHQR, Telegram Bot, Gmail SMTP, and S3 / Cloudflare R2) are isolated in `integrations-go`:
 
-`/settings` lets authenticated users update their profile, upload an S3 avatar, rotate their password, and inspect or revoke active bearer sessions. Super Admins and authorized administrators can also update platform settings and trigger scheduled automation jobs (`auto_replenish`, `expire_quotations`, `sync_analytics`, `cleanup_tokens`) directly from `/settings`.
+- **At-rest encryption**: Credentials are encrypted per provider with AES-256-GCM + provider-scoped AAD using `INTEGRATIONS_MASTER_KEY` (32+ chars required in production).
+- **Masked UI + live propagation**: `/integrations` displays only masked previews (`sk_t••••••••••••1234`), validates Stripe sandbox-only prefixes (`sk_test_` / `pk_test_`), supports one-click live connection tests, logs explicit credential reveals in `integrations.audit_events`, and bumps `stockly:integrations:ver` in Redis so changes take effect immediately without restarting containers.
+- **No direct browser exposure**: Raw `/internal/v1/runtime/*` endpoints are blocked by the Next.js proxy and only callable internally by trusted backend services using `X-Internal-Secret`.
 
-Media uploads flow through `POST /api/uploads` on the Next.js server, which authenticates the caller session, validates image MIME types (`image/jpeg`, `image/png`, `image/webp`, `image/gif` up to 5 MB), creates the configured `S3_BUCKET` if missing, and streams uploads and reads through `/api/uploads/[...key]`. Leave `S3_ENDPOINT` unset to use local disk storage during offline testing, or point `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, and `S3_SECRET_ACCESS_KEY` to AWS S3 or Cloudflare R2 in production.
+## Payments (In-App Stripe Sandbox & CutLuy KHQR)
 
-## Security, authentication, and telemetry
+- **Order settlement gating**: Customer checkout creates an unpaid `draft` order (`payment_state=unpaid`) and retains items in the Redis Shopping Bag until payment actually settles (`payment_intent.succeeded` / `checkout.session.completed` / CutLuy `payment.completed`). Unpaid or failed/expired orders show **Pay KHQR** and **Pay Card** buttons inside `/shop` -> Account -> My Orders so customers can pay or retry anytime.
+- **In-App Stripe Payment Element**: Renders inside `/shop` and Telegram Mini App WebView via Stripe `PaymentIntent` (`POST /api/payments/stripe/intent`) without external redirects that break Telegram WebView sessions.
+- **CutLuy KHQR (Cambodia USD)**: Generates hosted checkout + live KHQR QR codes and verifies `X-CutLuy-Signature` HMAC-SHA256 over raw bytes before JSON parsing.
 
-Browser requests never hold backend secrets or bearer tokens. The Next.js BFF signs an `HttpOnly`, `SameSite=Lax` `stockly_session` cookie containing the user role, effective permissions, and short-lived bearer token, enforces route authorization in middleware and `/api/proxy/*`, and injects `X-Internal-Secret` only on server-side upstream calls to Go and Django. Responses include `Content-Security-Policy`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, and `Permissions-Policy`.
+## Security Architecture
 
-Critical authentication events, permission changes, job runs, and order transitions write entries to `orders.audit_logs`, viewable at `/audit`. Service logs emit structured JSON with propagated request IDs across Go, Laravel, and Django.
+- **Next.js BFF Authorization**: Signed `HttpOnly`, `SameSite=Lax` `stockly_session` cookie (auto-enabling `Secure` on HTTPS), fine-grained RBAC checks per upstream route on `/api/proxy/[service]/[...path]`, fail-closed `X-Internal-Secret` enforcement on Go/Django/Integrations in production, and automatic HSTS + production CSP (without `'unsafe-eval'`).
+- **Uploads Hardening**: `/api/uploads` inspects binary file magic bytes (JPEG/PNG/WebP/GIF only), restricts customers strictly to `avatars/`, and serves objects from `/api/uploads/[...key]` with `X-Content-Type-Options: nosniff` and sandboxed CSP.
+- **RBAC Privilege Hierarchy**: Non-Super-Admins are blocked (`403`) from assigning `super_admin`, modifying Super Admin accounts, inviting Admins, or granting `integrations.manage` / `onboarding.manage`.
+- **Storefront Integrity**: Customer `POST /api/orders` binds strictly to the authenticated user's own `partner_id`, forces `auto_confirm=false` and `payment_state=unpaid`, and strips unauthorized discount/pricelist fields.
 
-## Running automated tests and CI
-
-GitHub Actions runs all service checks in `.github/workflows/ci.yml`. Run the full local test suite with:
+## Running Automated Tests
 
 ```bash
-# 1. Go Inventory (vet, ERP supply chain, handlers, metrics, pagination, rate limit, -race)
+# 1. Integrations Vault Go Service
+cd integrations-go && go test -v ./...
+
+# 2. Go Inventory Service
 cd inventory-go && go vet ./... && go test -v -race ./...
 
-# 2. Laravel Orders (order & quote lifecycle, invoices, RBAC overrides, onboarding, BOLA isolation, Telegram auth)
-docker run --rm -v "$PWD/orders-laravel":/app -w /app php:8.4-cli php artisan test
+# 3. Laravel Orders Service (inside Docker container)
+docker compose exec -T -e APP_ENV=testing -e CACHE_STORE=array -e QUEUE_CONNECTION=sync -e DB_CONNECTION=sqlite -e DB_DATABASE=:memory: orders sh -c "test -f .env || touch .env; php artisan test"
 
-# 3. Django Reporting (sync_orders idempotency, aggregations, internal secret checks, CSV export)
-cd reports-django && .venv/bin/python manage.py test
+# 4. Django Reports Service (inside Docker container)
+docker compose exec -T reports python manage.py test -v 2
 
-# 4. Telegram Bot (Vitest customer, admin, supplier, replenishment, and /login code tests + TypeScript build)
+# 5. Telegram Bot
 cd bot-telegram && npm test && npm run build
 
-# 5. Next.js Frontend (ESLint + TypeScript production build)
-cd web && npm run lint && npm run build
+# 6. Next.js Frontend
+cd web && npm test && npm run lint && npm run build
 ```
 
-## Telegram bot setup and commands
+## Production Deployment (Vercel + Supabase + Upstash — Singapore)
 
-Create a bot with `@BotFather`, configure optional Login Widget support (`/setdomain`), and set these values in `.env`:
+Stockly deploys to **`https://stockly-store.vercel.app`** with every runtime and data store co-located in **Singapore (`sin1` / `ap-southeast-1`)**:
 
-```env
-TELEGRAM_BOT_TOKEN=123456789:your_botfather_token
-TELEGRAM_ADMIN_CHAT_IDS=123456789
-TELEGRAM_WEBHOOK_SECRET=choose_a_long_random_secret
-NEXT_PUBLIC_TELEGRAM_BOT_USERNAME=your_bot_username
-```
+| Layer | Provider | Region | Notes |
+| --- | --- | --- | --- |
+| App & Polyglot Services | Vercel Services (`vercel.json`) | `sin1` (Singapore) | `web` is the sole public ingress; `inventory`, `integrations`, `orders`, and `reports` are private services connected via internal bindings + `X-Internal-Secret`. |
+| Primary Database | Supabase Postgres 17 | `ap-southeast-1` (Singapore) | Isolated schemas (`inventory`, `orders`, `reports`, `integrations`) connected via `DATABASE_URL` / `SUPABASE_DB_URL` (`sslmode=require`). |
+| Object Storage | Supabase Storage (S3 API) | `ap-southeast-1` (Singapore) | `stockly-media` bucket via `S3_ENDPOINT=https://<project-ref>.storage.supabase.co/storage/v1/s3` (`forcePathStyle: true`). |
+| Cache, Carts & Pub/Sub | Upstash Redis (TLS) | `ap-southeast-1` (Singapore) | Provisioned via Vercel Marketplace; all services support `REDIS_URL=rediss://...`. |
+| CI/CD | GitHub Actions + Vercel Git | Auto on `main` | `.github/workflows/ci.yml` runs all 6 test suites; Vercel Git integration builds preview URLs on PRs and deploys `main` to `https://stockly-store.vercel.app`. |
 
-Restart the affected services after changing environment variables:
+### Post-Deploy Setup Checklist
 
-```bash
-docker compose up --build -d telegram-bot orders orders-worker web
-```
-
-If you do not have a live bot token, test commands interactively at `http://localhost:3000/bot`.
-
-### Customer commands
-
-| Command | Behavior |
-| --- | --- |
-| `/products [filter]` | Browse products and current stock |
-| `/stock <SKU>` | Check on-hand, reserved, and free units |
-| `/price <SKU> [qty]` | Evaluate tiered pricelist discounts for a quantity |
-| `/order <SKU> <qty>` | Place an order and reserve stock |
-| `/orders` or `/myorders` | View your Telegram order history |
-| `/track <SO-REF>` | Check order state and delivery progress |
-| `/cancel <SO-REF>` | Cancel an unlocked order and release reserved stock |
-| `/link <email>` | Bind your Telegram chat to a customer record |
-| `/login` | Issue a 6-digit single-use sign-in code for the web portal |
-
-### Administrator commands
-
-Admin commands verify the sender chat ID against `TELEGRAM_ADMIN_CHAT_IDS`.
-
-| Command | Behavior |
-| --- | --- |
-| `/admin_orders` or `/neworders` | View recent sales orders |
-| `/admin_inventory` or `/inventory` | Inspect warehouse quant balances |
-| `/admin_lowstock` or `/lowstock` | List SKUs below minimum orderpoint thresholds |
-| `/suppliers` | List active suppliers and lead times |
-| `/replenish [SKU] [qty]` | Run auto-replenishment across low-stock SKUs or draft a purchase order for one SKU |
-| `/admin_sales` or `/daily` | View daily confirmed sales |
-| `/admin_stats` or `/stats` | View 30-day order, customer, and revenue totals |
-
-Automated Telegram alerts fire when an order is confirmed, when an order is cancelled, or when a SKU drops below its `product_min_qty` threshold.
-
-## Deploying to Vercel, Supabase, and Upstash
-
-Production manifests include Vercel Services (`vercel.json`), Supabase SQL migrations (`infra/supabase/migrations/0001_stockly_schemas.sql`, `0002_enterprise_indexes_and_audit.sql`, `0003_full_erp_rbac_and_purchasing.sql`, `0004_full_erp_inventory_purchase_sales_account.sql`), and Upstash Redis configuration:
-
-1. Apply all migrations in `infra/supabase/migrations/` in numeric order to initialize schemas, purchasing and RBAC tables, composite indexes, audit tables, and Row Level Security policies.
-2. Provision an Upstash Redis database and configure `REDIS_HOST`, `REDIS_PORT`, and `REDIS_PASSWORD` for Laravel queue workers.
-3. Configure an S3 or Cloudflare R2 bucket via `S3_ENDPOINT`, `S3_BUCKET`, `S3_REGION`, `S3_ACCESS_KEY_ID`, and `S3_SECRET_ACCESS_KEY` if storing media in object storage.
-4. Set `DATABASE_URL` or `SUPABASE_DB_URL`, `APP_KEY`, `SESSION_SIGNING_SECRET`, `DJANGO_SECRET_KEY`, `INTERNAL_SERVICE_SECRET`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ADMIN_CHAT_IDS`, `TELEGRAM_WEBHOOK_SECRET`, `NEXT_PUBLIC_TELEGRAM_BOT_USERNAME`, and `NEXT_PUBLIC_ENABLE_DEMO_LOGIN=false` in Vercel, then deploy with `vercel --prod`.
-5. Register your Telegram webhook:
-
-   ```bash
-   curl -X POST "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/setWebhook" \
-     -d "url=https://your-stockly-domain.vercel.app/api/telegram/webhook" \
-     -d "secret_token=$TELEGRAM_WEBHOOK_SECRET"
-   ```
+1. Generate strong random secrets for `APP_KEY`, `DJANGO_SECRET_KEY`, `AUTH_COOKIE_SECRET`, `INTERNAL_SERVICE_SECRET`, `TELEGRAM_WEBHOOK_SECRET`, and `INTEGRATIONS_MASTER_KEY` (32+ chars).
+2. In Supabase Dashboard → **Project Settings → Storage → S3 Access Keys**, generate an S3 Access Key ID & Secret Access Key and add them in `/integrations` (under **S3 / Cloudflare R2**) or as `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` in Vercel env vars.
+3. Open `https://stockly-store.vercel.app/onboarding` once to create the initial Super Admin and organization workspace (permanently locks after completion).
+4. Configure Stripe Sandbox, CutLuy KHQR, Telegram Bot, and Gmail SMTP live inside `/integrations` (zero restart required).
+5. Point Stripe & CutLuy webhooks to `https://stockly-store.vercel.app/api/webhooks/stripe` and `https://stockly-store.vercel.app/api/webhooks/cutluy`, and Telegram webhook to `https://stockly-store.vercel.app/api/telegram/webhook`.

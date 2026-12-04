@@ -39,7 +39,7 @@ func main() {
 	}
 
 	metrics := &httpapi.MetricsCollector{}
-	limiter := httpapi.NewRateLimiter(240, 60)
+	limiter := httpapi.NewRateLimiter(1200, 200)
 	svc := service.NewInventoryService(repo, cfg.LowStockWebhookURL)
 	h := httpapi.NewHandler(svc, cfg.InternalServiceSecret, metrics)
 
@@ -50,7 +50,7 @@ func main() {
 		httpapi.RequestID(
 			httpapi.StructuredLogging(logger, metrics)(
 				httpapi.CORS(cfg.AllowedOrigins)(
-					httpapi.RateLimit(limiter)(mux),
+					httpapi.RateLimitWithInternalSecret(limiter, cfg.InternalServiceSecret)(mux),
 				),
 			),
 		),

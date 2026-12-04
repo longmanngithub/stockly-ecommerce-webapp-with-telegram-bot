@@ -103,10 +103,18 @@ class ProcessPaymentWebhookJob implements ShouldQueue
             case 'payment.scanned':
                 // Scanned only means buyer opened KHQR in their banking app — NEVER fulfil order on scanned.
                 if ($tx->status === 'pending') {
-                    $tx->status = 'scanned';
-                    $tx->save();
-                }
-                break;
+            $tx->status = 'scanned';
+            $tx->save();
+            $order = $tx->saleOrder;
+            RedisStore::publishEvent('payment.updated', [
+                'order_name' => $order?->name,
+                'partner_id' => $order?->partner_id,
+                'provider' => $tx->provider,
+                'status' => 'scanned',
+                'paid' => false,
+            ]);
+        }
+        break;
 
             case 'payment.expired':
                 if ($tx->status !== 'paid') {
@@ -132,9 +140,9 @@ class ProcessPaymentWebhookJob implements ShouldQueue
 
     private function handleStripeEvent(PaymentTransaction $tx, OrderService $orderService): void
     {
-        if ($this->eventType === 'checkout.session.completed') {
+        if ($this->eventType === 'checkout.session.completed' || $this->eventType === 'payment_intent.succeeded') {
             $paymentStatus = strtolower((string) ($this->payload['payment_status'] ?? 'paid'));
-            if ($paymentStatus === 'paid') {
+            if ($paymentStatus === 'paid' || $paymentStatus === 'succeeded') {
                 self::fulfillTransaction($tx, $orderService);
             }
         } elseif ($this->eventType === 'checkout.session.expired' && $tx->status !== 'paid') {
@@ -154,6 +162,15 @@ class ProcessPaymentWebhookJob implements ShouldQueue
         if ($order && $order->payment_state !== 'paid') {
             $order->payment_state = $paymentState;
             $order->save();
+        }
+        if ($order) {
+            RedisStore::publishEvent('payment.updated', [
+                'order_name' => $order->name,
+                'partner_id' => $order->partner_id,
+                'provider' => $tx->provider,
+                'status' => $paymentState,
+                'paid' => false,
+            ]);
         }
     }
 
@@ -197,6 +214,14 @@ class ProcessPaymentWebhookJob implements ShouldQueue
                 'provider' => $tx->provider,
                 'payment_id' => $tx->provider_payment_id,
                 'amount' => $tx->amount,
+            ]);
+
+            RedisStore::publishEvent('payment.updated', [
+                'order_name' => $order->name,
+                'partner_id' => $order->partner_id,
+                'provider' => $tx->provider,
+                'status' => 'paid',
+                'paid' => true,
             ]);
         } finally {
             RedisStore::releaseLock($lockKey, $lockToken);

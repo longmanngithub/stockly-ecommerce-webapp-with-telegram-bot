@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import QRCode from "qrcode";
@@ -37,8 +38,10 @@ import {
 } from "lucide-react";
 import { SlideDrawer } from "@/components/ui/SlideDrawer";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { StripePaymentModal, type StripeModalState } from "@/components/shop/StripePaymentModal";
 import { useInfiniteScroll } from "@/hooks/useInfiniteScroll";
 import { acquireScrollLock, releaseScrollLock } from "@/lib/scrollLock";
+import { useServerEvents } from "@/lib/useServerEvents";
 import {
   api,
   isStaffUser,
@@ -379,6 +382,7 @@ export default function ShopPage() {
     paid?: boolean;
   } | null>(null);
   const [checkingPayment, setCheckingPayment] = useState(false);
+  const [stripeModal, setStripeModal] = useState<StripeModalState | null>(null);
 
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
@@ -458,10 +462,10 @@ export default function ShopPage() {
   }, [loadAccountAndOrders]);
 
   useEffect(() => {
-    if (!mobileMenuOpen && !filterModalOpen && !cutluyModal) return;
+    if (!mobileMenuOpen && !filterModalOpen && !cutluyModal && !stripeModal) return;
     acquireScrollLock();
     return () => releaseScrollLock();
-  }, [mobileMenuOpen, filterModalOpen, cutluyModal]);
+  }, [mobileMenuOpen, filterModalOpen, cutluyModal, stripeModal]);
 
   // Verify Stripe Sandbox return redirect (?payment=stripe&session_id=...&order=...)
   const stripeVerifyRanRef = useRef(false);
@@ -505,7 +509,54 @@ export default function ShopPage() {
     }
   }, [fetchShopPage, loadAccountAndOrders]);
 
-  // Gently poll local backend payment status while CutLuy QR modal is open (updated instantly by webhook)
+  // Support Telegram Bot deep-link `/shop?pay=SO00042&method=stripe|cutluy` to launch in-app payment modal immediately
+  const deepLinkPayRanRef = useRef(false);
+  useEffect(() => {
+    if (deepLinkPayRanRef.current || !authLoaded || !user) return;
+    const params = new URLSearchParams(window.location.search);
+    const payOrder = params.get("pay")?.trim();
+    if (!payOrder) return;
+    const methodParam = params.get("method")?.trim().toLowerCase() === "cutluy" ? "cutluy" : "stripe";
+    deepLinkPayRanRef.current = true;
+    window.history.replaceState({}, "", "/shop");
+    const matched = orders.find((o) => o.name === payOrder);
+    void initiateOrderPayment(payOrder, methodParam, matched?.amount_total ?? 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authLoaded, user, orders]);
+
+  // Real-time SSE push for payment status (CutLuy/Stripe webhooks) & order confirmations
+  useServerEvents({
+    enabled: Boolean(user),
+    events: ["payment.updated", "order.confirmed"],
+    onEvent: (evt) => {
+      if (evt.type === "payment.updated") {
+        const orderName = String(evt.order_name || "");
+        const nextStatus = String(evt.status || "");
+        const isPaid = Boolean(evt.paid) || nextStatus === "paid";
+
+        setCutluyModal((prev) =>
+          prev && prev.orderName === orderName
+            ? { ...prev, status: nextStatus || prev.status, paid: isPaid || prev.paid }
+            : prev
+        );
+        if (isPaid) {
+          setStripeModal((prev) =>
+            prev && prev.orderName === orderName ? { ...prev, paid: true } : prev
+          );
+          setBag([]);
+          api.clearCart().catch(() => {});
+          setNotice(`[PAID & CONFIRMED] Payment verified for ${orderName} and stock reserved.`);
+          void Promise.all([fetchShopPage(1, false), loadAccountAndOrders()]);
+        } else if (nextStatus === "scanned") {
+          setNotice("KHQR scanned in your banking app — please finish confirming the transfer.");
+        }
+      } else if (evt.type === "order.confirmed") {
+        void Promise.all([fetchShopPage(1, false), loadAccountAndOrders()]);
+      }
+    },
+  });
+
+  // 15s fallback safety poll while CutLuy QR modal is open (primary updates arrive via SSE)
   useEffect(() => {
     if (!cutluyModal || cutluyModal.paid) return;
     const orderName = cutluyModal.orderName;
@@ -526,7 +577,7 @@ export default function ShopPage() {
       } catch {
         // Ignore transient status check errors
       }
-    }, 4000);
+    }, 15_000);
     return () => clearInterval(timer);
   }, [cutluyModal, fetchShopPage, loadAccountAndOrders]);
 
@@ -732,6 +783,56 @@ export default function ShopPage() {
     }
   }, [allProducts]);
 
+  async function initiateOrderPayment(orderName: string, method: "cutluy" | "stripe", fallbackAmount = 0) {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      if (method === "stripe") {
+        const stripeRes = await api.createStripeIntent(orderName);
+        setBagOpen(false);
+        setAccountOpen(false);
+        setStripeModal({
+          orderName: stripeRes.order_name || orderName,
+          paymentId: stripeRes.payment_id,
+          clientSecret: stripeRes.client_secret,
+          publishableKey: stripeRes.publishable_key,
+          amount: stripeRes.amount || fallbackAmount,
+          paid: stripeRes.status === "paid",
+        });
+        await loadAccountAndOrders();
+        return;
+      }
+
+      const clRes = await api.createCutLuyPayment(orderName);
+      let qrDataUrl: string | undefined;
+      if (clRes.qr_string) {
+        qrDataUrl = await QRCode.toDataURL(clRes.qr_string, { width: 260, margin: 2 });
+      }
+      if (clRes.status === "paid") {
+        setBag([]);
+        api.clearCart().catch(() => {});
+      }
+      setBagOpen(false);
+      setAccountOpen(false);
+      setCutluyModal({
+        orderName,
+        paymentId: clRes.payment_id,
+        amount: clRes.amount || fallbackAmount,
+        status: clRes.status || "pending",
+        checkoutUrl: clRes.checkout_url,
+        qrString: clRes.qr_string,
+        qrDataUrl,
+        paid: clRes.status === "paid",
+      });
+      await loadAccountAndOrders();
+    } catch (err) {
+      setError(parseApiError(err, "Unable to initialize payment"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function checkoutBag() {
     if (!user) {
       router.push("/login?next=/shop");
@@ -750,38 +851,7 @@ export default function ShopPage() {
         payment_state: "unpaid",
         source: "web",
       });
-
-      if (paymentMethod === "stripe") {
-        const stripeRes = await api.createStripeCheckout(created.name);
-        if (stripeRes.checkout_url) {
-          window.location.href = stripeRes.checkout_url;
-          return;
-        }
-        throw new Error("Stripe Checkout URL was not returned.");
-      }
-
-      const clRes = await api.createCutLuyPayment(created.name);
-      let qrDataUrl: string | undefined;
-      if (clRes.qr_string) {
-        qrDataUrl = await QRCode.toDataURL(clRes.qr_string, { width: 260, margin: 2 });
-      }
-      // Keep items in the Shopping Bag until payment actually settles
-      if (clRes.status === "paid") {
-        setBag([]);
-        api.clearCart().catch(() => {});
-      }
-      setBagOpen(false);
-      setCutluyModal({
-        orderName: created.name,
-        paymentId: clRes.payment_id,
-        amount: clRes.amount || created.amount_total,
-        status: clRes.status || "pending",
-        checkoutUrl: clRes.checkout_url,
-        qrString: clRes.qr_string,
-        qrDataUrl,
-        paid: clRes.status === "paid",
-      });
-      await loadAccountAndOrders();
+      await initiateOrderPayment(created.name, paymentMethod, created.amount_total);
     } catch (err) {
       setError(parseApiError(err, "Checkout payment failed"));
     } finally {
@@ -834,6 +904,15 @@ export default function ShopPage() {
     } finally {
       setBusy(false);
     }
+  }
+
+  function openManagementConsole() {
+    setMobileMenuOpen(false);
+    setMobileSubMenu(null);
+    setMobileSearch("");
+    setAccountOpen(false);
+    setBagOpen(false);
+    window.location.assign("/");
   }
 
   async function handleLogout() {
@@ -935,14 +1014,16 @@ export default function ShopPage() {
 
           <div className="flex items-center gap-1.5">
             {isStaff && (
-              <Link
-                href="/"
-                title="Operations Console"
-                aria-label="Operations Console"
-                className="h-8 w-8 rounded-[4px] flex items-center justify-center text-[#404040] hover:text-black hover:bg-black/5 transition-colors"
+              <button
+                type="button"
+                onClick={openManagementConsole}
+                title="Open Management Console"
+                aria-label="Open Management Console"
+                className="h-9 px-2.5 rounded-[4px] bg-black text-white hover:bg-black/85 active:scale-95 transition-all duration-150 inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.04em] shrink-0"
               >
-                <LayoutDashboard className="w-4 h-4" />
-              </Link>
+                <LayoutDashboard className="w-3.5 h-3.5" />
+                <span>ERP</span>
+              </button>
             )}
 
             <button
@@ -1156,13 +1237,27 @@ export default function ShopPage() {
 
           return (
             <div
+              data-scroll-lock-allow="true"
               style={{
                 maxHeight: "calc(100svh - var(--app-safe-top, 0px) - var(--app-safe-bottom, 0px) - 120px)",
                 minHeight: "calc(100svh - var(--app-safe-top, 0px) - var(--app-safe-bottom, 0px) - 120px)",
               }}
-              className="md:hidden rounded-[4px] bg-[#E4E4E4]/95 backdrop-blur-md text-black p-4 border border-black/5 overflow-y-auto flex flex-col justify-between anim-popover-in"
+              className="md:hidden rounded-[4px] bg-[#E4E4E4]/95 backdrop-blur-md text-black p-4 border border-black/5 overflow-y-auto overscroll-contain flex flex-col justify-between anim-popover-in"
             >
               <div>
+                {isStaff && (
+                  <button
+                    type="button"
+                    onClick={openManagementConsole}
+                    className="mb-3 w-full h-11 px-4 rounded-[4px] bg-black text-white font-mono text-xs uppercase tracking-[0.06em] flex items-center justify-between gap-2"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <LayoutDashboard className="w-4 h-4" />
+                      <span>Management Console</span>
+                    </span>
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                )}
                 <div className="mb-4 px-3 py-2 rounded-[4px] bg-[#F3F3F3] border border-black/10 focus-within:border-black/40 flex items-center gap-2 transition-colors">
                   <Search className="w-3.5 h-3.5 text-black/60 shrink-0" />
                   <input
@@ -1344,9 +1439,13 @@ export default function ShopPage() {
                   MY ORDERS ({orders.length})
                 </button>
                 {isStaff && (
-                  <Link href="/" className="hover:text-black">
-                    CONSOLE
-                  </Link>
+                  <button
+                    type="button"
+                    onClick={openManagementConsole}
+                    className="font-semibold text-black hover:underline uppercase"
+                  >
+                    OPEN CONSOLE →
+                  </button>
                 )}
               </div>
             </div>
@@ -1867,9 +1966,11 @@ export default function ShopPage() {
       </footer>
 
       {/* 1:1 nothing.tech FILTER & SORT Modal */}
-      {filterModalOpen && (
+      {filterModalOpen &&
+        typeof document !== "undefined" &&
+        createPortal(
         <div
-          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 anim-fade-in"
+          className="fixed inset-0 z-[60] bg-black/50 flex items-center justify-center p-4 anim-fade-in"
           onClick={() => setFilterModalOpen(false)}
         >
           <div
@@ -1998,7 +2099,8 @@ export default function ShopPage() {
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* Product Quick-View & Buy Drawer */}
@@ -2417,20 +2519,35 @@ export default function ShopPage() {
           </div>
         ) : (
           <div className="space-y-5">
-            <div className="flex items-center justify-between pb-3 border-b border-[var(--border)]">
-              <div className="flex items-center gap-2">
-                <StatusBadge value={user.role} />
-                <Link href="/account" className="font-mono text-xs underline text-[var(--text-secondary)]">
-                  Account Settings
-                </Link>
+            <div className="space-y-3 pb-3 border-b border-[var(--border)]">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <StatusBadge value={user.role} />
+                  <Link href="/account" className="font-mono text-xs underline text-[var(--text-secondary)]">
+                    Account Settings
+                  </Link>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="inline-flex items-center gap-1.5 font-mono text-xs uppercase text-[var(--accent)]"
+                >
+                  <LogOut className="w-3.5 h-3.5" /> Sign Out
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={handleLogout}
-                className="inline-flex items-center gap-1.5 font-mono text-xs uppercase text-[var(--accent)]"
-              >
-                <LogOut className="w-3.5 h-3.5" /> Sign Out
-              </button>
+              {isStaff && (
+                <button
+                  type="button"
+                  onClick={openManagementConsole}
+                  className="w-full h-11 px-4 rounded-[6px] bg-[var(--surface-invert)] text-[var(--text-on-invert)] font-mono text-xs uppercase tracking-[0.06em] flex items-center justify-between gap-2 hover:opacity-90 transition-opacity"
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <LayoutDashboard className="w-4 h-4" />
+                    <span>Open Management Console</span>
+                  </span>
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              )}
             </div>
 
             {orders.length === 0 ? (
@@ -2461,17 +2578,41 @@ export default function ShopPage() {
                         .map((l) => `${l.product_name} x${l.product_uom_qty}`)
                         .join(" · ")}
                     </div>
-                    {o.state !== "cancel" &&
-                      o.delivery_status !== "delivered" &&
-                      o.delivery_status !== "full" && (
-                        <button
-                          type="button"
-                          onClick={() => setCancelTarget(o)}
-                          className="h-8 px-3 rounded-[4px] border border-[var(--accent)] text-[var(--accent)] font-mono text-[11px] uppercase"
-                        >
-                          Cancel Order
-                        </button>
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      {o.state !== "cancel" && o.payment_state !== "paid" && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => initiateOrderPayment(o.name, "cutluy", o.amount_total)}
+                            className="h-9 px-3 rounded-[4px] bg-black text-white font-mono text-[11px] uppercase inline-flex items-center gap-1.5"
+                          >
+                            <QrCode className="w-3.5 h-3.5" />
+                            Pay KHQR
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => initiateOrderPayment(o.name, "stripe", o.amount_total)}
+                            className="h-9 px-3 rounded-[4px] border border-[var(--border-visible)] text-[var(--text-display)] font-mono text-[11px] uppercase inline-flex items-center gap-1.5 hover:border-black"
+                          >
+                            <CreditCard className="w-3.5 h-3.5" />
+                            Pay Card
+                          </button>
+                        </>
                       )}
+                      {o.state !== "cancel" &&
+                        o.delivery_status !== "delivered" &&
+                        o.delivery_status !== "full" && (
+                          <button
+                            type="button"
+                            onClick={() => setCancelTarget(o)}
+                            className="h-9 px-3 rounded-[4px] border border-[var(--accent)] text-[var(--accent)] font-mono text-[11px] uppercase"
+                          >
+                            Cancel Order
+                          </button>
+                        )}
+                    </div>
                   </div>
                 ))}
               </div>
@@ -2513,9 +2654,11 @@ export default function ShopPage() {
       </SlideDrawer>
 
       {/* CutLuy KHQR Payment Verification Modal */}
-      {cutluyModal && (
+      {cutluyModal &&
+        typeof document !== "undefined" &&
+        createPortal(
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          className="fixed inset-0 z-[60] flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
           aria-label="CutLuy KHQR Payment"
@@ -2524,7 +2667,10 @@ export default function ShopPage() {
             className="fixed inset-0 bg-black/60 backdrop-blur-xs touch-none"
             onClick={() => setCutluyModal(null)}
           />
-          <div className="relative z-10 w-full max-w-sm rounded-[12px] border border-[var(--border-visible)] bg-[var(--surface)] p-6 space-y-4 text-center overscroll-contain">
+          <div
+            data-scroll-lock-allow="true"
+            className="relative z-10 w-full max-w-sm rounded-[12px] border border-[var(--border-visible)] bg-[var(--surface)] p-6 space-y-4 text-center overscroll-contain max-h-[90vh] overflow-y-auto"
+          >
             <div className="flex items-start justify-between gap-2 text-left">
               <div>
                 <div className="label-tech">CutLuy KHQR · USD</div>
@@ -2580,7 +2726,7 @@ export default function ShopPage() {
                     type="button"
                     disabled={checkingPayment}
                     onClick={verifyCutLuyManual}
-                    className="w-full h-11 rounded-[4px] bg-black text-white font-mono text-xs uppercase tracking-[0.06em] inline-flex items-center justify-center gap-2"
+                    className="w-full h-11 rounded-[4px] bg-[var(--surface-invert)] text-[var(--text-on-invert)] font-mono text-xs uppercase tracking-[0.06em] inline-flex items-center justify-center gap-2 hover:opacity-90"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${checkingPayment ? "animate-spin" : ""}`} />
                     {checkingPayment ? "CHECKING..." : "VERIFY PAYMENT STATUS"}
@@ -2600,8 +2746,21 @@ export default function ShopPage() {
               </>
             )}
           </div>
-        </div>
+        </div>,
+        document.body
       )}
+
+      {/* In-App Stripe Sandbox Payment Element Modal (works inside Telegram Mini App) */}
+      <StripePaymentModal
+        modal={stripeModal}
+        onClose={() => setStripeModal(null)}
+        onPaid={async (orderName) => {
+          setBag([]);
+          api.clearCart().catch(() => {});
+          setNotice(`[PAID & CONFIRMED] Stripe Sandbox payment verified for ${orderName} and stock reserved.`);
+          await Promise.all([fetchShopPage(1, false), loadAccountAndOrders()]);
+        }}
+      />
 
       {/* Unused lucide check guard */}
       <span className="sr-only" aria-hidden="true">

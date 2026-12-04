@@ -170,3 +170,59 @@ func TestRateLimiterEnforcesLimit(t *testing.T) {
 		t.Fatalf("expected 429 with Retry-After, got %d", rec3.Code)
 	}
 }
+
+func TestRateLimitWithInternalSecretBypassAndForwardedIPs(t *testing.T) {
+	limiter := httpapi.NewRateLimiter(60, 1)
+	wrapped := httpapi.RateLimitWithInternalSecret(limiter, "internal-bypass-key")(
+		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		}),
+	)
+
+	// Valid internal secret bypasses rate limiting indefinitely
+	for i := 0; i < 10; i++ {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/stock/quants", nil)
+		req.RemoteAddr = "172.18.0.5:4321"
+		req.Header.Set("X-Internal-Secret", "internal-bypass-key")
+		rec := httptest.NewRecorder()
+		wrapped.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("internal request %d = %d, want 200", i, rec.Code)
+		}
+	}
+
+	// Wrong secret is still rate-limited after burst=1
+	for i := 0; i < 2; i++ {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/stock/quants", nil)
+		req.RemoteAddr = "172.18.0.5:4321"
+		req.Header.Set("X-Forwarded-For", "198.51.100.1")
+		req.Header.Set("X-Internal-Secret", "wrong-secret")
+		rec := httptest.NewRecorder()
+		wrapped.ServeHTTP(rec, req)
+		if i == 0 && rec.Code != http.StatusOK {
+			t.Fatalf("first public request = %d, want 200", rec.Code)
+		}
+		if i == 1 && rec.Code != http.StatusTooManyRequests {
+			t.Fatalf("second public request = %d, want 429", rec.Code)
+		}
+	}
+
+	// Different X-Forwarded-For client behind same proxy gets a fresh bucket
+	otherClient := httptest.NewRequest(http.MethodGet, "/api/v1/stock/quants", nil)
+	otherClient.RemoteAddr = "172.18.0.5:4321"
+	otherClient.Header.Set("X-Forwarded-For", "198.51.100.2, 10.0.0.1")
+	otherRec := httptest.NewRecorder()
+	wrapped.ServeHTTP(otherRec, otherClient)
+	if otherRec.Code != http.StatusOK {
+		t.Fatalf("second X-Forwarded-For client = %d, want 200", otherRec.Code)
+	}
+
+	// Health probes always bypass rate limit
+	healthReq := httptest.NewRequest(http.MethodGet, "/readyz", nil)
+	healthReq.Header.Set("X-Forwarded-For", "198.51.100.1")
+	healthRec := httptest.NewRecorder()
+	wrapped.ServeHTTP(healthRec, healthReq)
+	if healthRec.Code != http.StatusOK {
+		t.Fatalf("/readyz = %d, want 200", healthRec.Code)
+	}
+}

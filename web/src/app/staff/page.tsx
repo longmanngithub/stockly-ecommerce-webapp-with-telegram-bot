@@ -4,13 +4,14 @@ import React, { useCallback, useEffect, useState } from "react";
 import { Check, Copy, MailPlus, Plus, Search, Shield, Trash2, UserPlus } from "lucide-react";
 import { AppShell } from "@/components/shell/AppShell";
 import { ActionMenu } from "@/components/ui/ActionMenu";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import {
   PasswordStrengthField,
   isStrongPassword,
 } from "@/components/ui/PasswordStrengthField";
 import { PhotoUploader } from "@/components/ui/PhotoUploader";
 import { PopoverSelect } from "@/components/ui/PopoverSelect";
-import { SkeletonBox, SkeletonProvider } from "@/components/ui/Skeleton";
+import { SkeletonBox, SkeletonProvider, useSkeletonRows } from "@/components/ui/Skeleton";
 import { SlideDrawer } from "@/components/ui/SlideDrawer";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { useInfiniteScroll } from "@/hooks/useInfiniteScroll";
@@ -65,6 +66,8 @@ export default function StaffPage() {
   >({});
 
   const [busy, setBusy] = useState(false);
+  const [revokeInviteTarget, setRevokeInviteTarget] = useState<StaffInvitationItem | null>(null);
+  const [toggleUserTarget, setToggleUserTarget] = useState<ManagedUser | null>(null);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
 
@@ -175,6 +178,7 @@ export default function StaffPage() {
     setError("");
     try {
       await api.revokeStaffInvitation(id);
+      setRevokeInviteTarget(null);
       setNotice("[REVOKED] Staff invitation deleted.");
       await loadMetadata();
     } catch (err) {
@@ -264,6 +268,7 @@ export default function StaffPage() {
     setError("");
     try {
       await api.updateUser(u.id, { is_active: !u.is_active });
+      setToggleUserTarget(null);
       setNotice(`[SAVED] ${u.email} ${u.is_active ? "suspended" : "reactivated"}`);
       await fetchStaffPage(1, false);
     } catch (err) {
@@ -272,6 +277,12 @@ export default function StaffPage() {
       setBusy(false);
     }
   }
+
+  const staffRows = useSkeletonRows(loading, staff, [
+    { id: 1, name: "Platform Super Admin", email: "superadmin@stockly.io", role: "super_admin", is_active: true, permissions: [], overrides: [], created_at: "" },
+    { id: 2, name: "Operations Admin", email: "admin@stockly.io", role: "admin", is_active: true, permissions: [], overrides: [], created_at: "" },
+    { id: 3, name: "Warehouse Lead", email: "warehouse@stockly.io", role: "inventory_manager", is_active: true, permissions: [], overrides: [], created_at: "" },
+  ]);
 
   const permsByGroup = permissions.reduce<Record<string, PermissionDef[]>>((acc, p) => {
     if (!acc[p.group]) acc[p.group] = [];
@@ -386,9 +397,9 @@ export default function StaffPage() {
                       <button
                         type="button"
                         disabled={busy}
-                        onClick={() => handleRevokeInvite(inv.id)}
+                        onClick={() => setRevokeInviteTarget(inv)}
                         aria-label="Revoke invitation"
-                        className="h-7 w-7 rounded-full border border-[var(--border)] flex items-center justify-center text-[var(--accent)] hover:border-[var(--accent)]"
+                        className="h-9 w-9 rounded-full border border-[var(--border)] flex items-center justify-center text-[var(--accent)] hover:border-[var(--accent)]"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -412,7 +423,7 @@ export default function StaffPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border)] text-sm">
-                {staff.map((u) => {
+                {staffRows.map((u) => {
                   const assigned = u.roles && u.roles.length > 0 ? u.roles : [];
                   return (
                     <tr key={u.id}>
@@ -487,7 +498,7 @@ export default function StaffPage() {
                             {
                               label: u.is_active ? "Suspend Account" : "Reactivate",
                               tone: u.is_active ? "danger" : "default",
-                              onSelect: () => toggleUserActive(u),
+                              onSelect: () => setToggleUserTarget(u),
                             },
                           ]}
                         />
@@ -824,6 +835,38 @@ export default function StaffPage() {
           </button>
         </form>
       </SlideDrawer>
+
+      <ConfirmDialog
+        open={Boolean(revokeInviteTarget)}
+        title={`Revoke invite for ${revokeInviteTarget?.name || ""}?`}
+        description={`This invalidates the onboarding link sent to ${revokeInviteTarget?.email || "this recipient"} immediately.`}
+        confirmLabel="Revoke Invite"
+        variant="destructive"
+        busy={busy}
+        onConfirm={() =>
+          revokeInviteTarget ? handleRevokeInvite(revokeInviteTarget.id) : undefined
+        }
+        onCancel={() => setRevokeInviteTarget(null)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(toggleUserTarget)}
+        title={
+          toggleUserTarget?.is_active
+            ? `Suspend ${toggleUserTarget.name}?`
+            : `Reactivate ${toggleUserTarget?.name || ""}?`
+        }
+        description={
+          toggleUserTarget?.is_active
+            ? `${toggleUserTarget.email} will be signed out and blocked from accessing operations until reactivated.`
+            : `${toggleUserTarget?.email || "This staff account"} will regain access according to its assigned RBAC roles.`
+        }
+        confirmLabel={toggleUserTarget?.is_active ? "Suspend Account" : "Reactivate Account"}
+        variant={toggleUserTarget?.is_active ? "destructive" : "primary"}
+        busy={busy}
+        onConfirm={() => (toggleUserTarget ? toggleUserActive(toggleUserTarget) : undefined)}
+        onCancel={() => setToggleUserTarget(null)}
+      />
     </AppShell>
   );
 }

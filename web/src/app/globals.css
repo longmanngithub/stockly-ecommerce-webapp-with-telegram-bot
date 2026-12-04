@@ -231,14 +231,15 @@ body {
 
 @keyframes nd-skel-pulse {
   0%, 100% {
-    opacity: 0.45;
+    opacity: 0.42;
   }
   50% {
     opacity: 0.85;
   }
 }
 
-[data-skeleton="true"] {
+[data-skeleton="true"],
+[data-skeleton-leaf="true"] {
   position: relative;
   color: transparent !important;
   background-color: var(--bar-empty) !important;
@@ -246,10 +247,52 @@ body {
   border-radius: 6px;
   user-select: none;
   pointer-events: none;
-  animation: nd-skel-pulse 1.5s ease-in-out infinite;
+  animation: nd-skel-pulse 1.45s ease-in-out infinite;
 }
 
-[data-skeleton="true"] * {
+[data-skeleton="true"] *,
+[data-skeleton-leaf="true"] * {
+  visibility: hidden !important;
+}
+
+/* 1:1 Layout-Mirroring Skeletons: preserve outer card/grid/table borders while pulsing leaf content nodes */
+[data-skeleton-root="true"] {
+  pointer-events: none;
+  user-select: none;
+}
+
+[data-skeleton-root="true"] img,
+[data-skeleton-root="true"] svg,
+[data-skeleton-root="true"] input,
+[data-skeleton-root="true"] textarea,
+[data-skeleton-root="true"] select,
+[data-skeleton-root="true"] button,
+[data-skeleton-root="true"] code,
+[data-skeleton-root="true"] h1,
+[data-skeleton-root="true"] h2,
+[data-skeleton-root="true"] h3,
+[data-skeleton-root="true"] p,
+[data-skeleton-root="true"] th,
+[data-skeleton-root="true"] td > *,
+[data-skeleton-root="true"] .label-tech,
+[data-skeleton-root="true"] [class*="font-doto"],
+[data-skeleton-root="true"] [class*="rounded-full"],
+[data-skeleton-root="true"] span:not(:has(*)) {
+  color: transparent !important;
+  background-color: var(--bar-empty) !important;
+  border-color: var(--border) !important;
+  box-shadow: none !important;
+  animation: nd-skel-pulse 1.45s ease-in-out infinite;
+}
+
+[data-skeleton-root="true"] img,
+[data-skeleton-root="true"] svg {
+  opacity: 0.16 !important;
+}
+
+[data-skeleton-root="true"] button *,
+[data-skeleton-root="true"] input::placeholder {
+  color: transparent !important;
   visibility: hidden !important;
 }
 
@@ -305,11 +348,9 @@ body {
 @keyframes nd-page-enter {
   from {
     opacity: 0;
-    transform: translateY(8px);
   }
   to {
     opacity: 1;
-    transform: none;
   }
 }
 
@@ -365,7 +406,7 @@ body {
 }
 
 .anim-page-enter {
-  animation: nd-page-enter 260ms var(--ease-out-expo) both;
+  animation: nd-page-enter 220ms var(--ease-out-expo) backwards;
 }
 
 .anim-slide-from-right {

@@ -1,0 +1,282 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Enums\OrderStatus;
+use App\Enums\UserRole;
+use App\Models\Partner;
+use App\Models\PaymentTransaction;
+use App\Models\SaleOrder;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Tests\TestCase;
+
+class ComprehensiveCoverageTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private function createStaffToken(UserRole $role = UserRole::Admin, string $email = 'staff@stockly.io'): string
+    {
+        $partner = Partner::create([
+            'name' => 'Staff User',
+            'email' => $email,
+            'country_code' => 'US',
+            'segment' => 'men',
+        ]);
+        User::create([
+            'name' => 'Staff User',
+            'email' => $email,
+            'password' => 'StrongStaff#2026!',
+            'role' => $role,
+            'partner_id' => $partner->id,
+            'is_active' => true,
+        ]);
+
+        $res = $this->postJson('/api/auth/login', [
+            'email' => $email,
+            'password' => 'StrongStaff#2026!',
+        ])->assertOk();
+
+        return (string) $res->json('token');
+    }
+
+    public function test_send_quotation_delivers_itemized_email_and_telegram_with_delivery_status(): void
+    {
+        Http::fake([
+            '*/products/SKU-1' => Http::response(['sku' => 'SKU-1', 'name' => 'Phone (3a) Pro', 'price' => 459.00, 'category_name' => 'Phones'], 200),
+            '*/api/v1/products/SKU-1/price*' => Http::response(['unit_price' => 459.00, 'discount_pct' => 0], 200),
+            'https://api.telegram.org/*' => Http::response(['ok' => true, 'result' => ['message_id' => 99]], 200),
+        ]);
+        config()->set('services.telegram.token', '123456:TEST_BOT_TOKEN');
+        config()->set('mail.default', 'array');
+
+        $staffToken = $this->createStaffToken(UserRole::SalesManager, 'sales@stockly.io');
+
+        $buyerPartner = Partner::create([
+            'name' => 'Sora Sok',
+            'email' => 'sora@example.com',
+            'telegram_chat_id' => '555111222',
+            'country_code' => 'KH',
+            'segment' => 'women',
+        ]);
+
+        $created = $this->postJson('/api/orders', [
+            'partner_id' => $buyerPartner->id,
+            'sku' => 'SKU-1',
+            'quantity' => 2,
+            'auto_confirm' => false,
+            'payment_state' => 'unpaid',
+        ], ['Authorization' => "Bearer {$staffToken}"])->assertCreated();
+
+        $orderRef = (string) $created->json('name');
+
+        // Send quotation from draft -> sent
+        $sent = $this->postJson("/api/orders/{$orderRef}/send-quotation", [], [
+            'Authorization' => "Bearer {$staffToken}",
+        ])->assertOk();
+
+        $sent->assertJsonPath('state', 'sent');
+        $sent->assertJsonPath('delivery.email_status', 'sent');
+        $sent->assertJsonPath('delivery.email_recipient', 'sora@example.com');
+        $sent->assertJsonPath('delivery.telegram_status', 'sent');
+        $sent->assertJsonPath('delivery.telegram_chat_id', '555111222');
+
+        // Verify itemized quotation email & Telegram message were logged
+        $this->assertDatabaseHas('mail_messages', [
+            'channel' => 'email',
+            'recipient' => 'sora@example.com',
+            'status' => 'sent',
+        ]);
+        $this->assertDatabaseHas('mail_messages', [
+            'channel' => 'telegram',
+            'recipient' => '555111222',
+            'status' => 'sent',
+        ]);
+
+        // Resending from sent state is allowed
+        $this->postJson("/api/orders/{$orderRef}/send-quotation", [], [
+            'Authorization' => "Bearer {$staffToken}",
+        ])->assertOk();
+
+        // Confirmed/cancelled orders cannot be sent as quotations
+        $order = SaleOrder::where('name', $orderRef)->firstOrFail();
+        $order->state = OrderStatus::Cancel;
+        $order->save();
+
+        $this->postJson("/api/orders/{$orderRef}/send-quotation", [], [
+            'Authorization' => "Bearer {$staffToken}",
+        ])->assertStatus(422);
+    }
+
+    public function test_bot_internal_payment_status_enforces_telegram_chat_id_ownership(): void
+    {
+        config()->set('services.internal_secret', 'test-internal-secret');
+
+        $partnerA = Partner::create([
+            'name' => 'Buyer A',
+            'email' => 'buyera@example.com',
+            'telegram_chat_id' => '111000111',
+            'country_code' => 'US',
+            'segment' => 'men',
+        ]);
+
+        $order = SaleOrder::create([
+            'name' => 'SO09001',
+            'partner_id' => $partnerA->id,
+            'state' => OrderStatus::Draft,
+            'delivery_status' => 'pending',
+            'payment_state' => 'unpaid',
+            'amount_untaxed' => 99.00,
+            'amount_tax' => 0,
+            'amount_total' => 99.00,
+            'source' => 'telegram',
+        ]);
+
+        // Matching telegram_chat_id succeeds
+        $this->getJson("/api/payments/status/{$order->name}?telegram_chat_id=111000111", [
+            'X-Internal-Secret' => 'test-internal-secret',
+        ])->assertOk()->assertJsonPath('order_name', 'SO09001');
+
+        // Different telegram_chat_id is blocked (BOLA protection)
+        $this->getJson("/api/payments/status/{$order->name}?telegram_chat_id=999888777", [
+            'X-Internal-Secret' => 'test-internal-secret',
+        ])->assertStatus(403);
+    }
+
+    public function test_cutluy_webhook_replay_invalid_hmac_scanned_and_expired_handling(): void
+    {
+        config()->set('services.cutluy.webhook_secret', 'whsec_cutluy_test_123');
+
+        $partner = Partner::create([
+            'name' => 'KHQR Buyer',
+            'email' => 'khqr@example.com',
+            'country_code' => 'KH',
+            'segment' => 'women',
+        ]);
+        $order = SaleOrder::create([
+            'name' => 'SO09002',
+            'partner_id' => $partner->id,
+            'state' => OrderStatus::Draft,
+            'delivery_status' => 'pending',
+            'payment_state' => 'pending',
+            'amount_untaxed' => 49.00,
+            'amount_tax' => 0,
+            'amount_total' => 49.00,
+            'source' => 'web',
+        ]);
+        PaymentTransaction::create([
+            'sale_order_id' => $order->id,
+            'provider' => 'cutluy',
+            'provider_payment_id' => 'CL_PAY_002',
+            'idempotency_key' => 'idem_cl_002',
+            'status' => 'pending',
+            'amount' => 49.00,
+            'currency' => 'USD',
+        ]);
+
+        $raw = json_encode(['id' => 'CL_PAY_002', 'reference_id' => 'SO09002', 'status' => 'scanned']);
+
+        // 1. Invalid HMAC rejected with 401
+        $this->call('POST', '/api/webhooks/cutluy', [], [], [], [
+            'CONTENT_TYPE' => 'application/json',
+            'HTTP_X_CUTLUY_EVENT' => 'payment.scanned',
+            'HTTP_X_CUTLUY_SIGNATURE' => 't=' . time() . ',v1=' . str_repeat('a', 64),
+        ], $raw)->assertStatus(401);
+
+        // 2. Stale timestamp (>5 minutes) rejected with 401
+        $oldTs = (string) (time() - 400);
+        $oldSig = hash_hmac('sha256', "{$oldTs}.{$raw}", 'whsec_cutluy_test_123');
+        $this->call('POST', '/api/webhooks/cutluy', [], [], [], [
+            'CONTENT_TYPE' => 'application/json',
+            'HTTP_X_CUTLUY_EVENT' => 'payment.scanned',
+            'HTTP_X_CUTLUY_SIGNATURE' => "t={$oldTs},v1={$oldSig}",
+        ], $raw)->assertStatus(401);
+
+        // 3. Valid `payment.scanned` updates tx status to scanned and NEVER confirms order
+        $nowTs = (string) time();
+        $sig = hash_hmac('sha256', "{$nowTs}.{$raw}", 'whsec_cutluy_test_123');
+        $this->call('POST', '/api/webhooks/cutluy', [], [], [], [
+            'CONTENT_TYPE' => 'application/json',
+            'HTTP_X_CUTLUY_EVENT' => 'payment.scanned',
+            'HTTP_X_CUTLUY_SIGNATURE' => "t={$nowTs},v1={$sig}",
+        ], $raw)->assertOk();
+
+        $order->refresh();
+        $this->assertEquals(OrderStatus::Draft, $order->state);
+        $this->assertNotEquals('paid', $order->payment_state);
+        $this->assertDatabaseHas('payment_transactions', [
+            'provider_payment_id' => 'CL_PAY_002',
+            'status' => 'scanned',
+        ]);
+
+        // 4. Valid `payment.expired` marks order payment_state=expired while staying draft
+        $expRaw = json_encode(['id' => 'CL_PAY_002', 'reference_id' => 'SO09002', 'status' => 'expired']);
+        $expSig = hash_hmac('sha256', "{$nowTs}.{$expRaw}", 'whsec_cutluy_test_123');
+        $this->call('POST', '/api/webhooks/cutluy', [], [], [], [
+            'CONTENT_TYPE' => 'application/json',
+            'HTTP_X_CUTLUY_EVENT' => 'payment.expired',
+            'HTTP_X_CUTLUY_SIGNATURE' => "t={$nowTs},v1={$expSig}",
+        ], $expRaw)->assertOk();
+
+        $order->refresh();
+        $this->assertEquals(OrderStatus::Draft, $order->state);
+        $this->assertEquals('expired', $order->payment_state);
+    }
+
+    public function test_strong_password_policy_and_token_only_password_reset(): void
+    {
+        // Weak password rejected on registration
+        $this->postJson('/api/auth/register', [
+            'name' => 'Weak User',
+            'email' => 'weak@example.com',
+            'password' => 'password123',
+            'password_confirmation' => 'password123',
+        ])->assertStatus(422);
+
+        // Valid strong registration succeeds
+        $reg = $this->postJson('/api/auth/register', [
+            'name' => 'Elena Vance',
+            'email' => 'elena.reset@example.com',
+            'password' => 'K9#mP2!xQ7vL26',
+            'password_confirmation' => 'K9#mP2!xQ7vL26',
+        ])->assertCreated();
+        $oldToken = (string) $reg->json('token');
+
+        // Create a reset token directly and verify token-only verify + reset flow
+        $plainReset = bin2hex(random_bytes(32));
+        DB::table('password_reset_tokens')->insert([
+            'email' => 'elena.reset@example.com',
+            'token' => hash('sha256', $plainReset),
+            'created_at' => now(),
+        ]);
+
+        $this->getJson('/api/auth/reset-password/verify?token=' . $plainReset)
+            ->assertOk()
+            ->assertJsonPath('valid', true);
+
+        // Reset password using ONLY token + new strong password (no email field required)
+        $this->postJson('/api/auth/reset-password', [
+            'token' => $plainReset,
+            'password' => 'BrandNewPass#2026!',
+            'password_confirmation' => 'BrandNewPass#2026!',
+        ])->assertOk();
+
+        // Previous session token must now be revoked
+        $this->getJson('/api/auth/me', ['Authorization' => "Bearer {$oldToken}"])->assertStatus(401);
+
+        // Reusing single-use token must fail
+        $this->postJson('/api/auth/reset-password', [
+            'token' => $plainReset,
+            'password' => 'AnotherStrong#2026!',
+            'password_confirmation' => 'AnotherStrong#2026!',
+        ])->assertStatus(422);
+
+        // New password works for login
+        $this->postJson('/api/auth/login', [
+            'email' => 'elena.reset@example.com',
+            'password' => 'BrandNewPass#2026!',
+        ])->assertOk();
+    }
+}

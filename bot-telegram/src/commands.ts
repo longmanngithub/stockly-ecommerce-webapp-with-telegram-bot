@@ -8,6 +8,7 @@ import {
   formatLowStockAlerts,
   formatOrderConfirmedCard,
   formatOrderListCard,
+  formatOrderPaymentCard,
   formatOrderTrackCard,
   formatPriceCard,
   formatProductCard,
@@ -44,6 +45,7 @@ export interface CommandReply {
   plainText?: string;
   parseMode?: "HTML";
   photoUrl?: string;
+  qrString?: string;
   editInPlace?: boolean;
   buttons?: Array<Array<CommandButton>>;
   keyboardMode?: "customer" | "admin_ops" | "admin_shop";
@@ -179,7 +181,7 @@ async function buildProductCardReply(
 
 function permissionDeniedReply(permission: string): CommandReply {
   return finalizeReply({
-    text: `⛔ <b>PERMISSION DENIED</b>\nYour account is missing the required permission: <code>${escHtml(permission)}</code>.\nAsk a Super Administrator or Admin to grant access.`,
+    text: `🔒 <b>Access Restricted</b>\n\nYour current role does not include <code>${escHtml(permission)}</code>.\nAsk a Super Administrator to update your permissions.`,
   });
 }
 
@@ -220,8 +222,8 @@ export async function handleBotCommand(
       return finalizeReply({
         editInPlace: true,
         text: approve
-          ? `🟢 <b>WEB SIGN-IN APPROVED</b>\n━━━━━━━━━━━━━━\nSigned in as <b>${escHtml(res.user_name || ctx.firstName || "User")}</b> (<code>${escHtml((res.role || "customer").toUpperCase())}</code>).\n\nYou can return to your browser now — it will finish signing in automatically.`
-          : "🔴 <b>WEB SIGN-IN DENIED</b>\n━━━━━━━━━━━━━━\nThis browser sign-in request was rejected.",
+          ? `✅ <b>Sign-In Approved</b>\n\nSigned in as <b>${escHtml(res.user_name || ctx.firstName || "User")}</b>.\nYou can return to your browser now — it will finish signing in automatically.`
+          : "❌ <b>Sign-In Declined</b>\n\nThis web sign-in request was rejected.",
       });
     }
 
@@ -247,13 +249,13 @@ export async function handleBotCommand(
         editInPlace: true,
         keyboardMode: "admin_ops",
         text: [
-          "🟢 <b>STAFF INVITATION ACCEPTED</b>",
-          "━━━━━━━━━━━━━━",
+          "✅ <b>Staff Invitation Accepted</b>",
+          "",
           `Welcome aboard, <b>${escHtml(res.user.name)}</b>!`,
           `Account: <code>${escHtml(res.user.email)}</code>`,
-          `Assigned role(s): <b>${escHtml(res.user.roles.join(", ") || res.user.role)}</b>`,
+          `Role(s): <b>${escHtml(res.user.roles.join(", ") || res.user.role)}</b>`,
           "",
-          "Send /start to load your personalized Operations keyboard.",
+          "Send /start to refresh your Store Operations menu.",
         ].join("\n"),
       });
     }
@@ -266,9 +268,126 @@ export async function handleBotCommand(
       });
     }
 
+    if (trimmed.startsWith("pay:cutluy:")) {
+      const orderRef = trimmed.slice("pay:cutluy:".length).trim().toUpperCase();
+      if (!orderRef || !client.createCutLuyPayment) {
+        return finalizeReply({ text: "⚠️ CutLuy KHQR payment is currently unavailable." });
+      }
+      const res = await client.createCutLuyPayment(orderRef, ctx.chatId);
+      const buttons: Array<Array<CommandButton>> = [];
+      if (res.checkout_url) {
+        buttons.push([{ label: "🌐 Open CutLuy Checkout", url: res.checkout_url }]);
+      }
+      buttons.push([{ label: "🔄 Verify Payment Status", callbackData: `pay:check:${orderRef}` }]);
+      const stripeMiniApp = buildWebAppUrl(ctx, `/shop?pay=${encodeURIComponent(orderRef)}&method=stripe`);
+      buttons.push([
+        stripeMiniApp
+          ? { label: "💳 Pay with Stripe", webAppUrl: stripeMiniApp }
+          : { label: "💳 Pay with Stripe", callbackData: `pay:stripe:${orderRef}` },
+        { label: `❌ Cancel ${orderRef}`, callbackData: `/cancel ${orderRef}` },
+      ]);
+      return finalizeReply({
+        qrString: res.qr_string || undefined,
+        text: [
+          `📱 <b>CutLuy KHQR · ${escHtml(orderRef)}</b>`,
+          "",
+          `<b>Amount Due:</b> ${money(res.amount)} USD`,
+          `<b>Status:</b> 🟡 ${escHtml((res.status || "pending").toUpperCase())}`,
+          "",
+          "Scan the KHQR code above with your banking app, then tap <b>Verify Payment Status</b> once transferred.",
+        ].join("\n"),
+        buttons,
+      });
+    }
+
+    if (trimmed.startsWith("pay:stripe:")) {
+      const orderRef = trimmed.slice("pay:stripe:".length).trim().toUpperCase();
+      if (!orderRef) {
+        return finalizeReply({ text: "⚠️ Missing order reference." });
+      }
+      const stripeMiniApp = buildWebAppUrl(ctx, `/shop?pay=${encodeURIComponent(orderRef)}&method=stripe`);
+      let checkoutUrl: string | null | undefined = null;
+      let amount = 0;
+
+      if (client.createStripeCheckout) {
+        try {
+          const res = await client.createStripeCheckout(orderRef, ctx.chatId);
+          checkoutUrl = res.checkout_url;
+          amount = res.amount;
+        } catch (err) {
+          if (!stripeMiniApp) throw err;
+        }
+      }
+
+      const buttons: Array<Array<CommandButton>> = [];
+      if (stripeMiniApp) {
+        buttons.push([{ label: "💳 Pay In-App (Stripe Sandbox)", webAppUrl: stripeMiniApp }]);
+      }
+      if (checkoutUrl) {
+        buttons.push([{ label: "🌐 Open Stripe Checkout", url: checkoutUrl }]);
+      }
+      buttons.push([{ label: "🔄 Verify Payment Status", callbackData: `pay:check:${orderRef}` }]);
+      buttons.push([
+        { label: "📱 Switch to CutLuy KHQR", callbackData: `pay:cutluy:${orderRef}` },
+        { label: `❌ Cancel ${orderRef}`, callbackData: `/cancel ${orderRef}` },
+      ]);
+
+      const amountLine = amount > 0 ? `<b>Amount Due:</b> ${money(amount)} USD\n` : "";
+      return finalizeReply({
+        text: [
+          `💳 <b>Stripe Sandbox · ${escHtml(orderRef)}</b>`,
+          "",
+          `${amountLine}Tap below to complete your card payment. Once confirmed, your order will be verified automatically.`,
+        ].join("\n"),
+        buttons,
+      });
+    }
+
+    if (trimmed.startsWith("pay:check:")) {
+      const orderRef = trimmed.slice("pay:check:".length).trim().toUpperCase();
+      if (!orderRef || !client.getPaymentStatus) {
+        return finalizeReply({ text: "⚠️ Unable to check payment status right now." });
+      }
+      const status = await client.getPaymentStatus(orderRef, ctx.chatId, true);
+      if (status.paid) {
+        const shopUrl = buildWebAppUrl(ctx, "/shop");
+        const buttons: Array<Array<CommandButton>> = [
+          [
+            { label: `📍 Track ${orderRef}`, callbackData: `/track ${orderRef}` },
+            { label: "🧾 My Orders", callbackData: "/orders" },
+          ],
+        ];
+        if (shopUrl) buttons.push([{ label: "🛍 Open Shop", webAppUrl: shopUrl }]);
+        return finalizeReply({
+          text: [
+            `✅ <b>Payment Confirmed · ${escHtml(orderRef)}</b>`,
+            "",
+            "Your payment has been received and warehouse stock is reserved.",
+          ].join("\n"),
+          buttons,
+        });
+      }
+
+      const statusNote =
+        status.status === "scanned"
+          ? "📱 QR scanned in your banking app — please finish confirming the transfer, then tap Check Again."
+          : `Current status: <b>${escHtml(status.status.toUpperCase())}</b>. Complete your payment below, then tap Check Again.`;
+
+      return finalizeReply({
+        text: [`🟡 <b>Payment Pending · ${escHtml(orderRef)}</b>`, "", statusNote].join("\n"),
+        buttons: [
+          [{ label: "🔄 Check Again", callbackData: `pay:check:${orderRef}` }],
+          [
+            { label: "📱 Pay KHQR", callbackData: `pay:cutluy:${orderRef}` },
+            { label: "💳 Pay Card", callbackData: `pay:stripe:${orderRef}` },
+          ],
+        ],
+      });
+    }
+
     if (trimmed === "cb:prompt_search") {
       return finalizeReply({
-        text: "🔍 <b>SEARCH CATALOG</b>\nSend a product name, category, or SKU (for example: <code>Phone</code>, <code>Ear</code>, <code>CMF</code>, or <code>SKU-1</code>):",
+        text: "🔍 <b>Search Catalog</b>\n\nSend a product name, category, or SKU (for example: <code>Phone</code>, <code>Ear</code>, <code>CMF</code>, or <code>SKU-1</code>):",
         setPending: { action: "search" },
         buttons: [[{ label: "❌ Cancel", callbackData: "cb:cancel_prompt" }]],
       });
@@ -276,7 +395,7 @@ export async function handleBotCommand(
 
     if (trimmed === "cb:prompt_link") {
       return finalizeReply({
-        text: "🔗 <b>LINK WEB ACCOUNT</b>\nReply with your registered Stockly email address to merge your web order history with this Telegram chat:",
+        text: "🔗 <b>Link Web Account</b>\n\nReply with your Stockly email address to sync your web orders with this Telegram chat:",
         setPending: { action: "link" },
         buttons: [[{ label: "❌ Cancel", callbackData: "cb:cancel_prompt" }]],
       });
@@ -343,16 +462,14 @@ export async function handleBotCommand(
           const display = ctx.firstName || ctx.username || `Telegram ${ctx.chatId}`;
           return finalizeReply({
             text: [
-              "🔐 <b>SIGN-IN APPROVAL REQUEST</b>",
-              "━━━━━━━━━━━━━━",
-              `Someone requested to sign in to <b>Stockly Web</b> using your Telegram account (<b>${escHtml(display)}</b>).`,
+              "🔐 <b>Approve Web Sign-In?</b>",
               "",
-              "Do you want to approve this login?",
+              `Someone is signing in to <b>Stockly</b> with your Telegram account (<b>${escHtml(display)}</b>).`,
             ].join("\n"),
             buttons: [
               [
                 { label: "✅ Approve Sign-In", callbackData: `tgauth:approve:${loginToken}` },
-                { label: "❌ Deny", callbackData: `tgauth:deny:${loginToken}` },
+                { label: "❌ Decline", callbackData: `tgauth:deny:${loginToken}` },
               ],
             ],
             keyboardMode,
@@ -362,14 +479,14 @@ export async function handleBotCommand(
           const inviteToken = startParam.slice("invite_".length);
           return finalizeReply({
             text: [
-              "🪪 <b>STOCKLY STAFF INVITATION</b>",
-              "━━━━━━━━━━━━━━",
-              "You were invited to join the Stockly Store Management team.",
-              "Tap below to bind your Telegram account and activate your assigned staff role(s).",
+              "🪪 <b>Team Invitation</b>",
+              "",
+              "You’ve been invited to join the Stockly store team.",
+              "Tap below to link your Telegram account and activate your role.",
             ].join("\n"),
             buttons: [
               [
-                { label: "✅ Accept Staff Invite", callbackData: `tginvite:accept:${inviteToken}` },
+                { label: "✅ Accept Invite", callbackData: `tginvite:accept:${inviteToken}` },
                 { label: "❌ Decline", callbackData: `tginvite:decline:${inviteToken}` },
               ],
             ],
@@ -389,40 +506,28 @@ export async function handleBotCommand(
           if (erpUrl) heroRow.push({ label: "📊 Open ERP Console", webAppUrl: erpUrl });
           if (shopUrl) heroRow.push({ label: "🛍 Preview Shop", webAppUrl: shopUrl });
           if (heroRow.length > 0) buttons.push(heroRow);
-
-          const opsRow1: Array<CommandButton> = [];
-          if (hasBotPermission(ctx, "orders.read")) opsRow1.push({ label: "📋 Recent Orders", callbackData: "/admin_orders" });
-          if (hasBotPermission(ctx, "inventory.read")) opsRow1.push({ label: "⚠️ Low Stock", callbackData: "/admin_lowstock" });
-          if (opsRow1.length > 0) buttons.push(opsRow1);
-
-          const opsRow2: Array<CommandButton> = [];
-          if (hasBotPermission(ctx, "reports.read")) opsRow2.push({ label: "📊 KPI Stats", callbackData: "/admin_stats" });
-          opsRow2.push({ label: "🛍 Switch to Shop", callbackData: "/mode shop" });
-          buttons.push(opsRow2);
         } else {
           if (shopUrl) {
             buttons.push([{ label: "🛍 Open Stockly Shop", webAppUrl: shopUrl }]);
           }
-          buttons.push([
-            { label: "📦 Browse Catalog", callbackData: "cat:view:0:" },
-            { label: "🧾 My Orders", callbackData: "/orders" },
-          ]);
-          buttons.push([
-            { label: "🔍 Search", callbackData: "cb:prompt_search" },
-            { label: "👤 Account", callbackData: "/account" },
-          ]);
           if (isStaff) {
             buttons.push([{ label: "⚙️ Switch to Operations Mode", callbackData: "/mode ops" }]);
           }
         }
+
+        const rolesText =
+          ctx.identity?.role_names && ctx.identity.role_names.length > 0
+            ? ctx.identity.role_names.join(" · ")
+            : null;
 
         return finalizeReply({
           text: formatWelcomeCard({
             isStaff,
             mode: currentMode,
             name: ctx.identity?.name || ctx.firstName || ctx.username,
+            rolesText,
           }),
-          buttons,
+          buttons: buttons.length > 0 ? buttons : undefined,
           keyboardMode,
           setPending: null,
         });
@@ -431,7 +536,7 @@ export async function handleBotCommand(
       case "/mode": {
         if (!isStaff) {
           return finalizeReply({
-            text: "🛍 <b>SHOP MODE ACTIVE</b>\nYour account is configured for storefront shopping.",
+            text: "🛍 <b>Shop Mode</b>\n\nYour account is configured for storefront shopping.",
             keyboardMode: "customer",
           });
         }
@@ -443,14 +548,9 @@ export async function handleBotCommand(
         return finalizeReply({
           text:
             nextMode === "ops"
-              ? "⚙️ <b>OPERATIONS MODE ENABLED</b>\nPersistent keyboard & menu updated for Store Management."
-              : "🛍 <b>STOREFRONT PREVIEW ENABLED</b>\nPersistent keyboard & menu switched to Customer Shop.",
+              ? "⚙️ <b>Operations Mode Active</b>\n\nStore management shortcuts are now active below."
+              : "🛍 <b>Shop Preview Active</b>\n\nCustomer shopping shortcuts are now active below.",
           keyboardMode: nextKb,
-          buttons: [
-            nextMode === "ops"
-              ? [{ label: "📊 Operations Menu", callbackData: "/admin" }, { label: "🛍 Switch to Shop", callbackData: "/mode shop" }]
-              : [{ label: "📦 Browse Catalog", callbackData: "cat:view:0:" }, { label: "⚙️ Operations Mode", callbackData: "/mode ops" }],
-          ],
         });
       }
 
@@ -460,7 +560,7 @@ export async function handleBotCommand(
           return buildProductCardReply(q, 0, false, ctx, client);
         }
         return finalizeReply({
-          text: "🔍 <b>SEARCH CATALOG</b>\nSend a product name, category, or SKU (for example: <code>Phone</code>, <code>Ear</code>, <code>CMF</code>, or <code>SKU-1</code>):",
+          text: "🔍 <b>Search Catalog</b>\n\nSend a product name, category, or SKU (for example: <code>Phone</code>, <code>Ear</code>, or <code>SKU-1</code>):",
           setPending: { action: "search" },
           buttons: [[{ label: "❌ Cancel", callbackData: "cb:cancel_prompt" }]],
         });
@@ -473,7 +573,7 @@ export async function handleBotCommand(
         ]);
         orderBtns.push([{ label: "❌ Cancel", callbackData: "cb:cancel_prompt" }]);
         return finalizeReply({
-          text: "📍 <b>TRACK ORDER</b>\nTap a recent order below or reply with an order reference (e.g. <code>SO00042</code>):",
+          text: "📍 <b>Track Order</b>\n\nTap a recent order below or reply with an order number (e.g. <code>SO00042</code>):",
           setPending: { action: "track" },
           buttons: orderBtns,
         });
@@ -509,10 +609,10 @@ export async function handleBotCommand(
         const loginUrl = buildWebAppUrl(ctx, "/login");
         return finalizeReply({
           text: [
-            "🔑 <b>WEB SIGN-IN CODE</b>",
-            "━━━━━━━━━━━━━━",
-            `Code: <code>${escHtml(res.code)}</code>`,
-            "<i>Use Sign in with Telegram on the web login page for instant approval without typing a code.</i>",
+            "🔑 <b>Web Sign-In Code</b>",
+            "",
+            `Your one-time code: <code>${escHtml(res.code)}</code>`,
+            "<i>Or use Sign in with Telegram on the login page for 1-tap approval.</i>",
           ].join("\n"),
           buttons: loginUrl ? [[{ label: "🔐 Open Sign-In Page", webAppUrl: loginUrl }]] : undefined,
         });
@@ -522,13 +622,13 @@ export async function handleBotCommand(
         const email = args[0];
         if (!email || !email.includes("@")) {
           return finalizeReply({
-            text: "Usage: <code>/link &lt;email&gt;</code>",
+            text: "Please send your email address, or type <code>/link you@example.com</code>.",
             setPending: { action: "link" },
           });
         }
         const res = await client.linkTelegram(email, ctx.chatId, ctx.username);
         return finalizeReply({
-          text: `🟢 <b>ACCOUNT LINKED</b>\n━━━━━━━━━━━━━━\nTelegram chat <code>${escHtml(ctx.chatId)}</code> is now linked to <b>${escHtml(res.partner.name)}</b> (<code>${escHtml(res.partner.email)}</code>).`,
+          text: `✅ <b>Account Linked</b>\n\nThis chat is now connected to <b>${escHtml(res.partner.name)}</b> (<code>${escHtml(res.partner.email)}</code>).`,
           setPending: null,
         });
       }
@@ -586,13 +686,35 @@ export async function handleBotCommand(
           username: ctx.username,
           customerName: ctx.firstName || ctx.username || `Telegram ${ctx.chatId}`,
         });
+        const isPaid = order.payment_state === "paid" || (order.state === "sale" && !order.payment_state);
+        const shopUrl = buildWebAppUrl(ctx, "/shop");
+
+        if (!isPaid) {
+          const stripeMiniApp = buildWebAppUrl(ctx, `/shop?pay=${encodeURIComponent(order.name)}&method=stripe`);
+          const buttons: Array<Array<CommandButton>> = [
+            [
+              { label: "📱 Pay with CutLuy KHQR", callbackData: `pay:cutluy:${order.name}` },
+              stripeMiniApp
+                ? { label: "💳 Pay with Stripe", webAppUrl: stripeMiniApp }
+                : { label: "💳 Pay with Stripe", callbackData: `pay:stripe:${order.name}` },
+            ],
+            [
+              { label: `📍 Track ${order.name}`, callbackData: `/track ${order.name}` },
+              { label: `❌ Cancel ${order.name}`, callbackData: `/cancel ${order.name}` },
+            ],
+          ];
+          return finalizeReply({
+            text: formatOrderPaymentCard(order),
+            buttons,
+          });
+        }
+
         const buttons: Array<Array<CommandButton>> = [
           [
             { label: `📍 Track ${order.name}`, callbackData: `/track ${order.name}` },
             { label: `❌ Cancel ${order.name}`, callbackData: `/cancel ${order.name}` },
           ],
         ];
-        const shopUrl = buildWebAppUrl(ctx, "/shop");
         if (shopUrl) buttons.push([{ label: "🛍 Open Orders in Shop", webAppUrl: shopUrl }]);
         return finalizeReply({
           text: formatOrderConfirmedCard(order),
@@ -606,7 +728,7 @@ export async function handleBotCommand(
         if (orders.length === 0) {
           const shopUrl = buildWebAppUrl(ctx, "/shop");
           return finalizeReply({
-            text: "🧾 <b>YOUR ORDERS</b>\n━━━━━━━━━━━━━━\nNo orders found for this Telegram chat yet. Browse the catalog to place your first order.",
+            text: "🧾 <b>Your Orders</b>\n\nYou haven’t placed any orders yet. Browse the catalog to get started.",
             buttons: [
               [
                 { label: "📦 Browse Catalog", callbackData: "cat:view:0:" },
@@ -628,13 +750,23 @@ export async function handleBotCommand(
         const ref = args[0]?.toUpperCase();
         if (!ref) return finalizeReply({ text: "Usage: <code>/track &lt;SO-REF&gt;</code>" });
         const o = await client.getOrder(ref);
+        const trackBtns: Array<Array<CommandButton>> = [];
+        if (o.state !== "cancel" && o.payment_state && o.payment_state !== "paid") {
+          const stripeMiniApp = buildWebAppUrl(ctx, `/shop?pay=${encodeURIComponent(o.name)}&method=stripe`);
+          trackBtns.push([
+            { label: "📱 Pay KHQR", callbackData: `pay:cutluy:${o.name}` },
+            stripeMiniApp
+              ? { label: "💳 Pay Card", webAppUrl: stripeMiniApp }
+              : { label: "💳 Pay Card", callbackData: `pay:stripe:${o.name}` },
+          ]);
+        }
+        if (o.state !== "cancel") {
+          trackBtns.push([{ label: `❌ Cancel ${o.name}`, callbackData: `/cancel ${o.name}` }]);
+        }
         return finalizeReply({
           text: formatOrderTrackCard(o),
           setPending: null,
-          buttons:
-            o.state !== "cancel"
-              ? [[{ label: `❌ Cancel ${o.name}`, callbackData: `/cancel ${o.name}` }]]
-              : undefined,
+          buttons: trackBtns.length > 0 ? trackBtns : undefined,
         });
       }
 
@@ -643,7 +775,7 @@ export async function handleBotCommand(
         if (!ref) return finalizeReply({ text: "Usage: <code>/cancel &lt;SO-REF&gt;</code>" });
         const o = await client.cancelOrder(ref);
         return finalizeReply({
-          text: `🔴 <b>CANCELLED</b>  <code>${escHtml(o.name)}</code>\n━━━━━━━━━━━━━━\nState: <b>${escHtml(o.state.toUpperCase())}</b>\nReserved stock has been released back to inventory.`,
+          text: `<b>Order Cancelled · ${escHtml(o.name)}</b>\n\nStatus: ${escHtml(o.state.toUpperCase())}\nYour items have been released back to stock.`,
         });
       }
 
@@ -663,7 +795,14 @@ export async function handleBotCommand(
       case "/replenish": {
         if (!isStaff) {
           return finalizeReply({
-            text: `⛔ <b>FORBIDDEN</b>\nChat <code>${escHtml(ctx.chatId)}</code> does not hold a staff role. Staff accounts must be invited by a Super Administrator or Admin.`,
+            text: "🔒 <b>Store Team Only</b>\n\nThis section is reserved for store staff members.\nUse the shortcuts below to browse products or view your orders.",
+            buttons: [
+              [
+                { label: "📦 Browse Catalog", callbackData: "cat:view:0:" },
+                { label: "🧾 My Orders", callbackData: "/orders" },
+              ],
+            ],
+            keyboardMode: "customer",
           });
         }
 
@@ -683,9 +822,9 @@ export async function handleBotCommand(
           return finalizeReply({
             text:
               res.items_ordered > 0
-                ? `🔄 <b>AUTO-REPLENISHMENT COMPLETE</b> (${res.items_ordered} SKUs)\n━━━━━━━━━━━━━━\n${pos.join("\n")}`
-                : "🟢 <b>ORDERPOINTS HEALTHY</b>\nNo low-stock orderpoints require replenishment.",
-            buttons: erpPurchasing ? [[{ label: "📊 Open Purchasing in ERP", webAppUrl: erpPurchasing }]] : undefined,
+                ? `🔄 <b>Replenishment Created (${res.items_ordered} SKUs)</b>\n\n${pos.join("\n")}`
+                : "🟢 <b>Stock Levels Healthy</b>\n\nNo low-stock orderpoints require replenishment right now.",
+            buttons: erpPurchasing ? [[{ label: "📊 Open Purchasing", webAppUrl: erpPurchasing }]] : undefined,
           });
         }
 
@@ -715,7 +854,7 @@ export async function handleBotCommand(
           buttons.push(row4);
 
           return finalizeReply({
-            text: "⚙️ <b>STORE MANAGEMENT CONSOLE</b>\n━━━━━━━━━━━━━━\nActions below are filtered by your assigned RBAC permissions:",
+            text: "⚙️ <b>Store Operations</b>\n\nChoose an action below (filtered by your assigned permissions):",
             buttons,
             keyboardMode: "admin_ops",
           });

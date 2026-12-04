@@ -1,19 +1,20 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   ChevronDown,
   ChevronRight,
   Lock,
   Plus,
   Search,
-  ShieldCheck,
   Trash2,
   UserPlus,
   X,
 } from "lucide-react";
 import { AppShell } from "@/components/shell/AppShell";
-import { SkeletonBox, SkeletonProvider } from "@/components/ui/Skeleton";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { SkeletonBox, SkeletonProvider, useSkeletonRows } from "@/components/ui/Skeleton";
 import { SlideDrawer } from "@/components/ui/SlideDrawer";
 import { ToggleSwitch } from "@/components/ui/ToggleSwitch";
 import { acquireScrollLock, releaseScrollLock } from "@/lib/scrollLock";
@@ -131,6 +132,8 @@ export default function RbacPage() {
   const [candidateSearch, setCandidateSearch] = useState("");
 
   const [busy, setBusy] = useState(false);
+  const [confirmDeleteRole, setConfirmDeleteRole] = useState(false);
+  const [removeMemberTarget, setRemoveMemberTarget] = useState<{ id: number; name: string } | null>(null);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
 
@@ -357,6 +360,7 @@ export default function RbacPage() {
       const remaining = roles.filter((r) => r.id !== selectedRole.id);
       setRoles(remaining);
       setSelectedId(remaining[0]?.id ?? null);
+      setConfirmDeleteRole(false);
       setNotice(`[DELETED] Removed custom role "${selectedRole.name}".`);
     } catch (err) {
       setError(parseApiError(err, "Unable to delete role"));
@@ -388,6 +392,7 @@ export default function RbacPage() {
     try {
       const updated = await api.removeRoleMember(selectedRole.id, userId);
       setRoles((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+      setRemoveMemberTarget(null);
       setNotice(`[UPDATED] Member removed from "${selectedRole.name}".`);
     } catch (err) {
       setError(parseApiError(err, "Unable to remove member"));
@@ -395,6 +400,21 @@ export default function RbacPage() {
       setBusy(false);
     }
   }
+
+  function discardChanges() {
+    if (!selectedRole) return;
+    setDraftName(selectedRole.name);
+    setDraftDesc(selectedRole.description || "");
+    setDraftColor(selectedRole.color || "#2563EB");
+    setDraftPerms([...selectedRole.permissions]);
+  }
+
+  const displayRoles = useSkeletonRows(loading, roles, [
+    { id: 1, slug: "super_admin", name: "Super Administrator", color: "#EA580C", is_system: true, permissions: [], members_count: 1 },
+    { id: 2, slug: "admin", name: "Operations Administrator", color: "#D71921", is_system: true, permissions: [], members_count: 1 },
+    { id: 3, slug: "sales_manager", name: "Sales Manager", color: "#2563EB", is_system: true, permissions: [], members_count: 0 },
+    { id: 4, slug: "inventory_manager", name: "Warehouse Manager", color: "#10B981", is_system: true, permissions: [], members_count: 0 },
+  ]);
 
   const allCollapsed =
     moduleGroups.length > 0 && moduleGroups.every((m) => collapsedModules[m.group]);
@@ -414,34 +434,20 @@ export default function RbacPage() {
     <AppShell title="Roles & Permissions">
       <SkeletonProvider loading={loading && roles.length === 0}>
         <div className="space-y-6">
-          {/* Layer 3 Instrument Bar + Primary Actions */}
-          <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[var(--border)]">
-            <div className="inline-flex items-center gap-2 text-[11px] font-mono uppercase tracking-[0.08em] text-[var(--text-secondary)]">
-              <ShieldCheck className="w-4 h-4 text-[var(--success)]" />
-              <span>OPA // Coarse &amp; Fine-Grain Policy Matrix</span>
-            </div>
-            <div className="flex items-center gap-2">
-              {selectedRole && !selectedRole.is_system && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={handleDeleteRole}
-                  className="nd-btn-destructive h-11 px-4 text-xs"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  Delete Role
-                </button>
-              )}
+          {/* Top Action Bar (only rendered when custom role can be deleted) */}
+          {selectedRole && !selectedRole.is_system && (
+            <div className="flex flex-wrap items-center justify-end gap-3 pb-4 border-b border-[var(--border)]">
               <button
                 type="button"
-                disabled={busy || !hasChanges}
-                onClick={handleSaveChanges}
-                className="nd-btn-primary h-11 px-5 text-xs disabled:opacity-40 disabled:cursor-not-allowed"
+                disabled={busy}
+                onClick={() => setConfirmDeleteRole(true)}
+                className="nd-btn-destructive h-10 min-h-[40px] px-4 text-xs"
               >
-                {busy ? "[SAVING...]" : "Save Changes"}
+                <Trash2 className="w-3.5 h-3.5" />
+                Delete Role
               </button>
             </div>
-          </div>
+          )}
 
           {notice && (
             <div
@@ -472,7 +478,7 @@ export default function RbacPage() {
               </div>
 
               <div className="space-y-1">
-                {roles.map((r) => {
+                {displayRoles.map((r) => {
                   const active = r.id === selectedRole?.id;
                   return (
                     <button
@@ -964,8 +970,8 @@ export default function RbacPage() {
                               <button
                                 type="button"
                                 disabled={busy}
-                                onClick={() => handleRemoveMember(m.id)}
-                                className="min-h-[36px] px-3 rounded-full border border-[var(--border-visible)] text-xs font-mono text-[var(--accent)] hover:border-[var(--accent)] shrink-0"
+                                onClick={() => setRemoveMemberTarget({ id: m.id, name: m.name })}
+                                className="min-h-[40px] px-3 rounded-full border border-[var(--border-visible)] text-xs font-mono text-[var(--accent)] hover:border-[var(--accent)] shrink-0"
                               >
                                 Remove
                               </button>
@@ -983,20 +989,23 @@ export default function RbacPage() {
       </SkeletonProvider>
 
       {/* Flat Nothing Create Role Modal */}
-      {createOpen && (
+      {createOpen &&
+        typeof document !== "undefined" &&
+        createPortal(
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          className="fixed inset-0 z-[60] flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
           aria-label="Create a new role"
         >
           <div
-            className="fixed inset-0 bg-black/65 touch-none"
+            className="fixed inset-0 bg-black/65 touch-none anim-fade-in"
             onClick={() => setCreateOpen(false)}
           />
           <form
             onSubmit={handleCreateRole}
-            className="relative z-10 w-full max-w-md rounded-[12px] border border-[var(--border-visible)] bg-[var(--surface)] p-6 space-y-4 overscroll-contain anim-popover-in"
+            data-scroll-lock-allow="true"
+            className="relative z-10 w-full max-w-md max-h-[90vh] overflow-y-auto rounded-[12px] border border-[var(--border-visible)] bg-[var(--surface)] p-6 space-y-4 overscroll-contain anim-modal-in"
           >
             <div className="flex items-start justify-between gap-3">
               <div>
@@ -1075,7 +1084,8 @@ export default function RbacPage() {
               </button>
             </div>
           </form>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* Assign Member Drawer */}
@@ -1128,6 +1138,67 @@ export default function RbacPage() {
           </div>
         </div>
       </SlideDrawer>
+
+      {/* Floating Unsaved Policy Action Pill */}
+      {hasChanges &&
+        selectedRole &&
+        typeof document !== "undefined" &&
+        createPortal(
+        <div
+          style={{ bottom: "calc(1.25rem + var(--app-safe-bottom, 0px))" }}
+          className="fixed left-1/2 -translate-x-1/2 z-40 w-[calc(100%-2rem)] max-w-lg rounded-full border border-[var(--border-visible)] bg-[var(--surface)] px-4 py-2.5 flex items-center justify-between gap-3 anim-toast-in mb-14 md:mb-0"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="w-2 h-2 rounded-full bg-[var(--accent)] shrink-0 animate-pulse" />
+            <span className="text-xs font-mono text-[var(--text-display)] truncate">
+              Unsaved changes · {selectedRole.name}
+            </span>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={discardChanges}
+              className="nd-btn-secondary h-9 min-h-[36px] px-3.5 text-[11px]"
+            >
+              Discard
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={handleSaveChanges}
+              className="nd-btn-primary h-9 min-h-[36px] px-4 text-[11px]"
+            >
+              {busy ? "Saving..." : "Save Changes"}
+            </button>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      <ConfirmDialog
+        open={confirmDeleteRole}
+        title={`Delete ${selectedRole?.name || "role"}?`}
+        description="Deleting this custom role immediately detaches all assigned users and triggers a live OPA policy refresh."
+        confirmLabel="Delete Role"
+        variant="destructive"
+        busy={busy}
+        onConfirm={handleDeleteRole}
+        onCancel={() => setConfirmDeleteRole(false)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(removeMemberTarget)}
+        title={`Remove ${removeMemberTarget?.name || "member"}?`}
+        description={`${removeMemberTarget?.name || "This user"} will immediately lose permissions inherited from ${selectedRole?.name || "this role"}.`}
+        confirmLabel="Remove Member"
+        variant="destructive"
+        busy={busy}
+        onConfirm={() =>
+          removeMemberTarget ? handleRemoveMember(removeMemberTarget.id) : undefined
+        }
+        onCancel={() => setRemoveMemberTarget(null)}
+      />
     </AppShell>
   );
 }

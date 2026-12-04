@@ -120,12 +120,52 @@ class SmtpMailer
             return [
                 'mailer' => 'array',
                 'host' => 'array',
-                'from_address' => (string) config('mail.from.address', 'noreply@stockly.local'),
-                'from_name' => (string) config('mail.from.name', 'Stockly'),
+                'from_address' => trim((string) config('mail.from.address', '')) ?: 'noreply@stockly.local',
+                'from_name' => trim((string) config('mail.from.name', '')) ?: 'Stockly',
             ];
         }
 
         try {
+            $vaultSmtp = IntegrationsClient::get('gmail_smtp');
+            if (($vaultSmtp['source'] ?? 'env') === 'vault') {
+                if (!($vaultSmtp['enabled'] ?? false)) {
+                    return null;
+                }
+            }
+            if (
+                ($vaultSmtp['enabled'] ?? false) &&
+                !empty($vaultSmtp['public_config']['username']) &&
+                !empty($vaultSmtp['secrets']['password'])
+            ) {
+                $host = trim((string) ($vaultSmtp['public_config']['host'] ?? 'smtp.gmail.com')) ?: 'smtp.gmail.com';
+                $port = (int) ($vaultSmtp['public_config']['port'] ?? 587) ?: 587;
+                $enc = strtolower(trim((string) ($vaultSmtp['public_config']['encryption'] ?? 'tls')));
+                $scheme = $enc === 'ssl' || $port === 465 ? 'smtps' : 'smtp';
+                $username = trim((string) $vaultSmtp['public_config']['username']);
+                $password = (string) $vaultSmtp['secrets']['password'];
+                $fromAddr = trim((string) ($vaultSmtp['public_config']['from_address'] ?? '')) ?: $username;
+                $fromName = trim((string) ($vaultSmtp['public_config']['from_name'] ?? '')) ?: 'Stockly';
+
+                Config::set('mail.mailers.gmail_runtime', [
+                    'transport' => 'smtp',
+                    'scheme' => $scheme,
+                    'host' => $host,
+                    'port' => $port,
+                    'username' => $username,
+                    'password' => $password,
+                    'timeout' => 15,
+                    'local_domain' => parse_url((string) config('app.url', 'http://localhost'), PHP_URL_HOST) ?: 'localhost',
+                ]);
+                Mail::purge('gmail_runtime');
+
+                return [
+                    'mailer' => 'gmail_runtime',
+                    'host' => $host,
+                    'from_address' => $fromAddr,
+                    'from_name' => $fromName,
+                ];
+            }
+
             $settings = PlatformSetting::first();
             if ($settings && $settings->smtp_enabled && !empty($settings->smtp_username) && !empty($settings->smtp_password_enc)) {
                 $password = Crypt::decryptString($settings->smtp_password_enc);

@@ -1,11 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getServerSession, isStaffRole } from "@/lib/session";
+import { invalidateIntegrationCache } from "@/lib/integrations";
+import { getServerSession, isStaffSessionUser, type SessionPayload } from "@/lib/session";
 
 const SERVICE_URLS: Record<string, string> = {
   inventory: (process.env.INVENTORY_URL || "http://localhost:8080").replace(/\/$/, ""),
   orders: (process.env.ORDERS_URL || "http://localhost:8000").replace(/\/$/, ""),
   reports: (process.env.REPORTS_URL || "http://localhost:8001").replace(/\/$/, ""),
   bot: (process.env.BOT_URL || "http://localhost:8090").replace(/\/$/, ""),
+  integrations: (process.env.INTEGRATIONS_URL || "http://localhost:8095").replace(/\/$/, ""),
 };
 
 const ALLOWED_PREFIXES: Record<string, string[]> = {
@@ -13,7 +15,72 @@ const ALLOWED_PREFIXES: Record<string, string[]> = {
   orders: ["api/"],
   reports: ["api/"],
   bot: ["health", "healthz", "readyz", "simulate"],
+  integrations: ["api/v1/integrations"],
 };
+
+function hasPerm(user: SessionPayload["user"] | undefined, perm: string): boolean {
+  if (!user) return false;
+  if (user.role === "super_admin" || user.roles?.some((r) => r.slug === "super_admin")) {
+    return true;
+  }
+  return Boolean(user.permissions?.includes(perm));
+}
+
+function requiredPermissionForProxy(
+  service: string,
+  method: string,
+  joinedPath: string
+): string | null {
+  const upperMethod = method.toUpperCase();
+  const isRead = upperMethod === "GET" || upperMethod === "HEAD";
+
+  if (service === "integrations") {
+    return "integrations.manage";
+  }
+  if (service === "reports") {
+    return !isRead && joinedPath.includes("sync") ? "reports.sync" : "reports.read";
+  }
+  if (service === "bot") {
+    return "bot.manage";
+  }
+  if (service === "inventory") {
+    if (
+      isRead &&
+      (joinedPath.startsWith("products/") ||
+        joinedPath.startsWith("api/v1/products") ||
+        joinedPath.startsWith("api/v1/categories") ||
+        joinedPath.startsWith("api/v1/pricelists"))
+    ) {
+      return null;
+    }
+
+    if (joinedPath.startsWith("api/v1/purchase-orders")) {
+      if (isRead) return "suppliers.read";
+      if (joinedPath.includes("/receive") || joinedPath.includes("/replenish")) {
+        return "purchasing.receive";
+      }
+      return "suppliers.write";
+    }
+    if (joinedPath.startsWith("api/v1/suppliers") || joinedPath.startsWith("api/v1/vendor-pricelists")) {
+      return isRead ? "suppliers.read" : "suppliers.write";
+    }
+    if (joinedPath.includes("/replenish")) {
+      return "purchasing.receive";
+    }
+    if (
+      joinedPath.startsWith("api/v1/products") ||
+      joinedPath.startsWith("api/v1/categories") ||
+      joinedPath.startsWith("api/v1/attributes") ||
+      joinedPath.startsWith("api/v1/pricelists") ||
+      joinedPath.startsWith("api/v1/uoms")
+    ) {
+      return isRead ? "catalog.read" : "catalog.write";
+    }
+    return isRead ? "inventory.read" : "inventory.write";
+  }
+
+  return null;
+}
 
 async function handleProxy(
   req: NextRequest,
@@ -42,32 +109,28 @@ async function handleProxy(
   }
 
   const joinedPath = rawSegments.join("/");
+  if (joinedPath.startsWith("internal/")) {
+    return NextResponse.json({ error: "forbidden_path" }, { status: 403 });
+  }
+
   const allowed = ALLOWED_PREFIXES[service] || [];
   if (!allowed.some((prefix) => joinedPath === prefix || joinedPath.startsWith(prefix))) {
     return NextResponse.json({ error: "forbidden_path" }, { status: 403 });
   }
 
   const session = await getServerSession();
-  const isStaff = isStaffRole(session?.user?.role);
+  const isStaff = isStaffSessionUser(session?.user);
+  const reqPerm = requiredPermissionForProxy(service, req.method, joinedPath);
 
-  // Enforce server-side authorization boundary in BFF:
-  // - Read-only inventory catalog is public for /shop browsing
-  // - Orders endpoints require a valid session cookie
-  // - Reports, inventory mutations, and bot simulator require staff role
-  const isInventoryPublicRead =
-    service === "inventory" &&
-    (req.method === "GET" || req.method === "HEAD") &&
-    (joinedPath.startsWith("products/") ||
-      joinedPath.startsWith("api/v1/products") ||
-      joinedPath.startsWith("api/v1/categories") ||
-      joinedPath.startsWith("api/v1/pricelists"));
-
-  if (service === "reports" || service === "bot" || (service === "inventory" && !isInventoryPublicRead)) {
+  if (reqPerm) {
     if (!session) {
       return NextResponse.json({ error: "unauthenticated", message: "Sign in required." }, { status: 401 });
     }
-    if (!isStaff) {
-      return NextResponse.json({ error: "forbidden", message: "Staff access required." }, { status: 403 });
+    if (!isStaff || !hasPerm(session.user, reqPerm)) {
+      return NextResponse.json(
+        { error: "forbidden", message: `Missing required permission (${reqPerm}).` },
+        { status: 403 }
+      );
     }
   }
 
@@ -84,9 +147,15 @@ async function handleProxy(
   if (reqId) headers.set("x-request-id", reqId);
   const idemKey = req.headers.get("idempotency-key");
   if (idemKey) headers.set("idempotency-key", idemKey);
+  const fwdFor = req.headers.get("x-forwarded-for");
+  if (fwdFor) headers.set("x-forwarded-for", fwdFor);
 
   if (session?.token) {
     headers.set("authorization", `Bearer ${session.token}`);
+  }
+  if (session?.user) {
+    headers.set("x-actor-email", session.user.email);
+    headers.set("x-actor-role", session.user.role);
   }
 
   const internalSecret = (process.env.INTERNAL_SERVICE_SECRET || "").trim();
@@ -116,6 +185,9 @@ async function handleProxy(
     if (upstreamDisp) respHeaders.set("content-disposition", upstreamDisp);
 
     const buf = await upstream.arrayBuffer();
+    if (service === "integrations" && req.method !== "GET" && req.method !== "HEAD" && upstream.ok) {
+      invalidateIntegrationCache();
+    }
     return new NextResponse(buf, {
       status: upstream.status,
       headers: respHeaders,

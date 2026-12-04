@@ -61,6 +61,7 @@ class RbacUserAndOnboardingTest extends TestCase
     public function test_super_admin_custom_role_and_onboarding_workflow(): void
     {
         $this->seed();
+        \App\Models\PlatformSetting::query()->update(['onboarding_completed_at' => null]);
         Http::fake(['*' => Http::response(['id' => 10, 'code' => 'EU1', 'name' => 'Berlin Hub'], 201)]);
 
         $superToken = $this->postJson('/api/auth/login', [
@@ -94,6 +95,13 @@ class RbacUserAndOnboardingTest extends TestCase
             ->assertStatus(200)
             ->assertJsonPath('completed', true)
             ->assertJsonPath('settings.company_name', 'Stockly Enterprise Studio');
+
+        // One-time guard: re-running onboarding after completion returns 409
+        $this->withToken($superToken)->postJson('/api/onboarding/complete', [
+            'company_name' => 'Stockly Retry',
+            'currency' => 'USD',
+            'country_code' => 'US',
+        ])->assertStatus(409)->assertJsonPath('error', 'onboarding_already_completed');
 
         // Create custom role
         $roleRes = $this->withToken($superToken)->postJson('/api/roles', [

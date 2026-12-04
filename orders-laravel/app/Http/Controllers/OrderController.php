@@ -20,11 +20,16 @@ final class OrderController extends Controller
         $authUser = $request->attributes->get('auth_user');
         $isInternal = $request->attributes->get('is_internal_service') === true;
 
-        // Customer BOLA/IDOR isolation: customers only ever see their own partner's orders
+        // Customer BOLA/IDOR isolation & permission enforcement for staff
         if (!$isInternal && $authUser && !$authUser->isStaff()) {
             $query->where('partner_id', (int) ($authUser->partner_id ?? 0));
-        } elseif ($partnerId = $request->query('partner_id')) {
-            $query->where('partner_id', (int) $partnerId);
+        } else {
+            if (!$isInternal && $authUser && !$authUser->hasPermission('orders.read')) {
+                return response()->json(['error' => 'forbidden', 'message' => 'Missing orders.read permission.'], 403);
+            }
+            if ($partnerId = $request->query('partner_id')) {
+                $query->where('partner_id', (int) $partnerId);
+            }
         }
 
         if ($status = $request->query('status')) {
@@ -94,9 +99,29 @@ final class OrderController extends Controller
         $authUser = $request->attributes->get('auth_user');
         $isInternal = $request->attributes->get('is_internal_service') === true;
 
-        // If authenticated as customer, bind order to their own partner_id
-        if (!$isInternal && $authUser && $authUser->role === UserRole::Customer && $authUser->partner_id) {
+        // Strict customer isolation & payment integrity: non-staff buyers cannot forge discounts,
+        // override another customer's partner_id, or mark an order paid/confirmed before settlement.
+        if (!$isInternal && $authUser && !$authUser->isStaff()) {
+            if (!$authUser->partner_id) {
+                $partner = \App\Models\Partner::firstOrCreate(
+                    ['email' => strtolower($authUser->email)],
+                    ['name' => $authUser->name, 'country_code' => 'US']
+                );
+                $authUser->partner_id = $partner->id;
+                $authUser->save();
+            }
             $payload['partner_id'] = $authUser->partner_id;
+            $payload['auto_confirm'] = false;
+            $payload['payment_state'] = 'unpaid';
+            unset($payload['pricelist_id'], $payload['sales_team_id'], $payload['fiscal_position_id'], $payload['invoicing_policy']);
+            if (!empty($payload['lines']) && is_array($payload['lines'])) {
+                $payload['lines'] = array_map(function (array $line) {
+                    $line['discount'] = 0;
+                    return $line;
+                }, $payload['lines']);
+            }
+        } elseif (!$isInternal && $authUser && !$authUser->hasPermission('orders.write')) {
+            return response()->json(['error' => 'forbidden', 'message' => 'Missing orders.write permission.'], 403);
         }
 
         $order = $svc->place(
@@ -246,8 +271,9 @@ final class OrderController extends Controller
     public function sendQuotation(string $idOrRef, Request $request): JsonResponse
     {
         $order = $this->findOrder($idOrRef);
+        $order->loadMissing(['partner', 'lines']);
         if ($order->state !== \App\Enums\OrderStatus::Draft && $order->state !== \App\Enums\OrderStatus::Sent) {
-            return response()->json(['error' => 'invalid_state', 'message' => 'Only draft quotations can be sent.'], 422);
+            return response()->json(['error' => 'invalid_state', 'message' => 'Only draft or sent quotations can be sent.'], 422);
         }
         $order->state = \App\Enums\OrderStatus::Sent;
         if (!$order->validity_date) {
@@ -255,16 +281,91 @@ final class OrderController extends Controller
         }
         $order->save();
 
-        \App\Services\SmtpMailer::send(
-            $order->partner?->email ?? '',
-            "Quotation {$order->name} Sent",
-            "Quotation {$order->name} totaling \${$order->amount_total} was emailed to {$order->partner?->name}. Valid until {$order->validity_date?->toDateString()}.",
+        $recipientEmail = trim((string) ($request->input('recipient_email') ?: ($order->partner?->email ?? '')));
+        $customerName = $order->partner?->name ?: 'Customer';
+        $validUntil = $order->validity_date?->toDateString() ?? now()->addDays(14)->toDateString();
+        $frontendBase = rtrim((string) config('app.frontend_url', 'http://localhost:3000'), '/');
+        $payLink = "{$frontendBase}/shop?pay=" . urlencode($order->name) . '&method=stripe';
+
+        $itemLinesText = $order->lines->map(function ($line): string {
+            $qty = rtrim(rtrim(number_format((float) $line->product_uom_qty, 2, '.', ''), '0'), '.');
+            $unit = number_format((float) $line->price_unit, 2);
+            $total = number_format((float) $line->price_total, 2);
+            return "- {$line->product_name} ({$line->sku}) × {$qty} @ \${$unit} = \${$total}";
+        })->implode("\n");
+
+        $emailBody = "Hello {$customerName},\n\n"
+            . "Here is your Stockly quotation {$order->name} (valid until {$validUntil}):\n\n"
+            . ($itemLinesText !== '' ? "{$itemLinesText}\n\n" : '')
+            . 'Subtotal: $' . number_format((float) $order->amount_untaxed, 2) . " USD\n"
+            . 'Tax: $' . number_format((float) $order->amount_tax, 2) . " USD\n"
+            . 'Total Due: $' . number_format((float) $order->amount_total, 2) . " USD\n\n"
+            . "Review & complete payment online:\n{$payLink}\n\n"
+            . "Thank you,\nStockly Sales Team";
+
+        $emailMsg = \App\Services\SmtpMailer::send(
+            $recipientEmail,
+            "Stockly Quotation {$order->name} (\$" . number_format((float) $order->amount_total, 2) . " USD)",
+            $emailBody,
             'sale.order',
             $order->id,
         );
-        \App\Services\AuditLogger::record('order.quotation_sent', 'sale_order', $order->name, [], $request->attributes->get('auth_user'), $request);
 
-        return response()->json($this->serializeOrder($order->fresh(['partner', 'lines', 'messages']), includeMessages: true));
+        $telegramStatus = 'skipped';
+        $chatId = trim((string) ($order->partner?->telegram_chat_id ?? ''));
+        if ($chatId !== '') {
+            $tgLines = $order->lines->take(8)->map(function ($line): string {
+                $qty = rtrim(rtrim(number_format((float) $line->product_uom_qty, 2, '.', ''), '0'), '.');
+                return '• ' . e($line->product_name) . " × {$qty} — <b>\$" . number_format((float) $line->price_total, 2) . '</b>';
+            })->implode("\n");
+
+            $tgText = "📄 <b>Quotation · " . e($order->name) . "</b>\n\n"
+                . ($tgLines !== '' ? "{$tgLines}\n\n" : '')
+                . '<b>Total Due:</b> $' . number_format((float) $order->amount_total, 2) . " USD\n"
+                . "<b>Valid Until:</b> {$validUntil}\n\n"
+                . 'Choose a payment option below to confirm your order.';
+
+            $stripeBtn = \App\Services\TelegramNotifier::buildWebAppButton('💳 Pay with Stripe', '/shop?pay=' . urlencode($order->name) . '&method=stripe')
+                ?? ['text' => '💳 Pay with Stripe', 'callback_data' => "pay:stripe:{$order->name}"];
+
+            $tgButtons = [
+                [
+                    ['text' => '📱 Pay with CutLuy KHQR', 'callback_data' => "pay:cutluy:{$order->name}"],
+                    $stripeBtn,
+                ],
+                [
+                    ['text' => "📍 View {$order->name}", 'callback_data' => "/track {$order->name}"],
+                ],
+            ];
+
+            app(\App\Services\TelegramNotifier::class)->send(
+                $chatId,
+                "Quotation {$order->name} Sent",
+                $tgText,
+                $order->id,
+                $tgButtons
+            );
+            $lastTg = \App\Models\MailMessage::where('res_id', $order->id)
+                ->where('channel', 'telegram')
+                ->latest('id')
+                ->first();
+            $telegramStatus = $lastTg?->status ?? 'logged';
+        }
+
+        \App\Services\AuditLogger::record('order.quotation_sent', 'sale_order', $order->name, [
+            'email_status' => $emailMsg->status,
+            'telegram_status' => $telegramStatus,
+        ], $request->attributes->get('auth_user'), $request);
+
+        $serialized = $this->serializeOrder($order->fresh(['partner', 'lines', 'messages']), includeMessages: true);
+        $serialized['delivery'] = [
+            'email_status' => $emailMsg->status,
+            'email_recipient' => $recipientEmail !== '' ? $recipientEmail : null,
+            'telegram_status' => $telegramStatus,
+            'telegram_chat_id' => $chatId !== '' ? $chatId : null,
+        ];
+
+        return response()->json($serialized);
     }
 
     public function addNote(string $idOrRef, Request $request): JsonResponse

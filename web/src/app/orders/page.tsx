@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Check,
   Copy,
@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { AppShell } from "@/components/shell/AppShell";
 import { ActionMenu } from "@/components/ui/ActionMenu";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { PopoverSelect } from "@/components/ui/PopoverSelect";
 import { SkeletonBox, SkeletonProvider } from "@/components/ui/Skeleton";
 import { SlideDrawer } from "@/components/ui/SlideDrawer";
@@ -28,6 +29,7 @@ import { KanbanBoard } from "@/components/views/KanbanBoard";
 import { PivotTable } from "@/components/views/PivotTable";
 import { ViewToolbar, exportRowsToCsv, type ViewMode } from "@/components/views/ViewToolbar";
 import { useInfiniteScroll } from "@/hooks/useInfiniteScroll";
+import { useServerEvents } from "@/lib/useServerEvents";
 import {
   api,
   parseApiError,
@@ -93,6 +95,7 @@ export default function OrdersPage() {
   const [teamTarget, setTeamTarget] = useState("100000");
 
   const [busy, setBusy] = useState(false);
+  const [cancelOrderTarget, setCancelOrderTarget] = useState<SaleOrder | null>(null);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
 
@@ -153,6 +156,17 @@ export default function OrdersPage() {
     void loadDeps();
   }, [loadDeps]);
 
+  const sseRefreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useServerEvents({
+    events: ["order.confirmed", "order.delivered", "order.cancelled", "payment.updated"],
+    onEvent: () => {
+      if (sseRefreshTimer.current) clearTimeout(sseRefreshTimer.current);
+      sseRefreshTimer.current = setTimeout(() => {
+        void fetchOrdersPage(1, false);
+      }, 400);
+    },
+  });
+
   const sentinelRef = useInfiniteScroll({
     hasMore: tab === "orders" && viewMode === "list" && hasMore,
     loading: loading || loadingMore,
@@ -178,6 +192,41 @@ export default function OrdersPage() {
       if (detailName) await refreshSelected(detailName);
     } catch (err) {
       setError(parseApiError(err, "Order action failed"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSendQuote(orderName: string) {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const res = await api.sendQuotation(orderName);
+      const d = res.delivery;
+      const deliveredVia: string[] = [];
+      if (d?.email_status === "sent") {
+        deliveredVia.push(`Email (${d.email_recipient || "customer"})`);
+      }
+      if (d?.telegram_status === "sent") {
+        deliveredVia.push("Telegram");
+      }
+
+      if (deliveredVia.length > 0) {
+        setNotice(`[SENT] Quotation ${orderName} delivered via ${deliveredVia.join(" & ")}.`);
+      } else if (d?.email_status === "failed") {
+        setError(
+          `Quotation ${orderName} marked Sent, but SMTP email delivery failed. Check Gmail SMTP credentials in Integrations.`
+        );
+      } else {
+        setError(
+          `Quotation ${orderName} marked Sent, but no external channel delivered it (configure Gmail SMTP in Integrations or link the customer's Telegram chat).`
+        );
+      }
+      await fetchOrdersPage(1, false);
+      if (selected?.name === orderName) await refreshSelected(orderName);
+    } catch (err) {
+      setError(parseApiError(err, "Unable to send quotation"));
     } finally {
       setBusy(false);
     }
@@ -390,7 +439,7 @@ export default function OrdersPage() {
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="font-mono text-sm font-bold text-[var(--text-display)] tabular-nums">${o.amount_total.toFixed(2)}</span>
                           {o.state === "draft" && (
-                            <button type="button" disabled={busy} onClick={() => void runAction(() => api.sendQuotation(o.name), `[SENT] Quotation ${o.name} sent`)} className="nd-btn-secondary h-9 min-h-[36px] px-3 text-[11px]">
+                            <button type="button" disabled={busy} onClick={() => void handleSendQuote(o.name)} className="nd-btn-secondary h-9 min-h-[36px] px-3 text-[11px]">
                               <Send className="w-3.5 h-3.5" /> Send Quote
                             </button>
                           )}
@@ -408,6 +457,9 @@ export default function OrdersPage() {
                             label={`Actions for ${o.name}`}
                             items={[
                               { label: "Inspect, Activities & Chatter", onSelect: () => { setSelected(o); void refreshSelected(o.name); } },
+                              ...(o.state === "sent"
+                                ? [{ label: "Resend Quotation", onSelect: () => void handleSendQuote(o.name) }]
+                                : []),
                               ...(o.state === "draft" || o.state === "sent"
                                 ? [{ label: "Digital Accept / Sign", onSelect: () => { setSignerName(o.partner_name); setAcceptTarget(o); } }]
                                 : []),
@@ -416,7 +468,7 @@ export default function OrdersPage() {
                                 : []),
                               { label: "Duplicate Quote", onSelect: () => void runAction(() => api.duplicateOrder(o.name), `[CLONED] Duplicated ${o.name}`) },
                               ...(!o.locked && o.state !== "cancel"
-                                ? [{ label: "Cancel Order", tone: "danger" as const, onSelect: () => void runAction(() => api.cancelOrder(o.name), `[CANCELLED] ${o.name}`) }]
+                                ? [{ label: "Cancel Order", tone: "danger" as const, onSelect: () => setCancelOrderTarget(o) }]
                                 : []),
                             ]}
                           />
@@ -615,13 +667,29 @@ export default function OrdersPage() {
                 <span className="text-xs font-mono text-[var(--text-secondary)] flex items-center gap-1"><Unlock className="w-3.5 h-3.5" /> Locked</span>
               )}
               {selected.state !== "cancel" && (
-                <button type="button" onClick={() => void runAction(() => api.cancelOrder(selected.name), `[CANCELLED] ${selected.name}`, selected.name)} className="nd-btn-destructive h-9 px-3 text-xs"><XCircle className="w-3.5 h-3.5" /> Cancel</button>
+                <button type="button" onClick={() => setCancelOrderTarget(selected)} className="nd-btn-destructive h-9 px-3 text-xs"><XCircle className="w-3.5 h-3.5" /> Cancel</button>
               )}
             </div>
             <ChatterPanel resModel="sale.order" resId={selected.name} messages={selected.messages} onOrderNoteAdded={() => void refreshSelected(selected.name)} />
           </div>
         )}
       </SlideDrawer>
+
+      <ConfirmDialog
+        open={Boolean(cancelOrderTarget)}
+        title={`Cancel ${cancelOrderTarget?.name || ""}?`}
+        description={`Cancelling ${cancelOrderTarget?.name || "this sales order"} releases any reserved warehouse inventory and voids open fulfillment moves.`}
+        confirmLabel="Confirm Cancel"
+        variant="destructive"
+        busy={busy}
+        onConfirm={async () => {
+          if (!cancelOrderTarget) return;
+          const targetName = cancelOrderTarget.name;
+          await runAction(() => api.cancelOrder(targetName), `[CANCELLED] ${targetName}`, selected?.name === targetName ? targetName : undefined);
+          setCancelOrderTarget(null);
+        }}
+        onCancel={() => setCancelOrderTarget(null)}
+      />
     </AppShell>
   );
 }

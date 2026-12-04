@@ -129,6 +129,137 @@ final class PaymentController extends Controller
         ]);
     }
 
+    public function createStripeIntent(Request $request, StripePaymentService $stripe): JsonResponse
+    {
+        $data = $request->validate([
+            'order_ref' => ['required', 'string'],
+        ]);
+
+        $order = $this->findAuthorizedOrder($data['order_ref'], $request);
+        if (!$order) {
+            return response()->json(['error' => 'forbidden'], 403);
+        }
+        if ($order->payment_state === 'paid') {
+            return response()->json(['error' => 'already_paid', 'message' => 'This order is already paid.'], 422);
+        }
+
+        // Reuse an active pending PaymentIntent for this order when possible so modal retries remain idempotent
+        $latestIntentTx = PaymentTransaction::where('sale_order_id', $order->id)
+            ->where('provider', 'stripe')
+            ->where('provider_payment_id', 'like', 'pi_%')
+            ->latest('id')
+            ->first();
+
+        if (
+            $latestIntentTx &&
+            !in_array($latestIntentTx->status, ['paid', 'expired', 'failed'], true) &&
+            !empty($latestIntentTx->metadata['client_secret'])
+        ) {
+            return response()->json([
+                'payment_id' => $latestIntentTx->provider_payment_id,
+                'client_secret' => $latestIntentTx->metadata['client_secret'],
+                'publishable_key' => $stripe->publishableKey(),
+                'status' => $latestIntentTx->status,
+                'order_name' => $order->name,
+                'amount' => $latestIntentTx->amount,
+                'currency' => $latestIntentTx->currency,
+            ]);
+        }
+
+        $attemptCount = PaymentTransaction::where('sale_order_id', $order->id)
+            ->where('provider', 'stripe')
+            ->count();
+        $idempotencyKey = "stripe_pi_{$order->name}_" . substr(sha1((string) $order->updated_at . $order->amount_total), 0, 10) . "_{$attemptCount}";
+
+        $intent = $stripe->createPaymentIntent($order, $idempotencyKey);
+
+        $tx = PaymentTransaction::updateOrCreate(
+            ['idempotency_key' => $idempotencyKey],
+            [
+                'sale_order_id' => $order->id,
+                'provider' => 'stripe',
+                'provider_payment_id' => $intent['id'],
+                'status' => $intent['status'],
+                'amount' => $order->amount_total,
+                'currency' => 'USD',
+                'metadata' => [
+                    'order_name' => $order->name,
+                    'client_secret' => $intent['client_secret'],
+                ],
+            ]
+        );
+
+        $order->payment_state = 'pending';
+        $order->save();
+
+        return response()->json([
+            'payment_id' => $tx->provider_payment_id,
+            'client_secret' => $intent['client_secret'],
+            'publishable_key' => $intent['publishable_key'],
+            'status' => $tx->status,
+            'order_name' => $order->name,
+            'amount' => $tx->amount,
+            'currency' => $tx->currency,
+        ], 201);
+    }
+
+    public function verifyStripeIntent(Request $request, StripePaymentService $stripe, OrderService $orderService): JsonResponse
+    {
+        $data = $request->validate([
+            'payment_intent_id' => ['required', 'string', 'max:160'],
+            'order_ref' => ['nullable', 'string'],
+        ]);
+
+        $tx = PaymentTransaction::where('provider', 'stripe')
+            ->where('provider_payment_id', $data['payment_intent_id'])
+            ->first();
+
+        $orderRef = $data['order_ref'] ?? ($tx?->saleOrder?->name);
+        if (!$orderRef) {
+            return response()->json(['error' => 'not_found', 'message' => 'Payment intent not found.'], 404);
+        }
+
+        $order = $this->findAuthorizedOrder($orderRef, $request);
+        if (!$order) {
+            return response()->json(['error' => 'forbidden'], 403);
+        }
+
+        $intent = $stripe->retrievePaymentIntent($data['payment_intent_id']);
+        $paid = $intent->status === 'succeeded';
+
+        if ($paid && $tx) {
+            $lockKey = "stockly:lock:order_pay:{$order->id}";
+            $lockToken = RedisStore::acquireLock($lockKey, 15000);
+            try {
+                DB::transaction(function () use ($tx, $orderService): void {
+                    $locked = PaymentTransaction::lockForUpdate()->find($tx->id);
+                    if ($locked) {
+                        ProcessPaymentWebhookJob::fulfillTransaction($locked, $orderService);
+                    }
+                });
+                $order->refresh();
+            } finally {
+                RedisStore::releaseLock($lockKey, $lockToken);
+            }
+        } elseif ($intent->status === 'canceled' && $tx && $tx->status !== 'paid') {
+            $tx->status = 'failed';
+            $tx->save();
+            if ($order->payment_state !== 'paid') {
+                $order->payment_state = 'failed';
+                $order->save();
+            }
+        }
+
+        return response()->json([
+            'order_name' => $order->name,
+            'order_state' => $order->state->value,
+            'payment_state' => $order->payment_state,
+            'provider' => 'stripe',
+            'status' => $paid ? 'paid' : ($intent->status ?? 'pending'),
+            'paid' => $order->payment_state === 'paid',
+        ]);
+    }
+
     public function createCutLuyPayment(Request $request, CutLuyPaymentService $cutluy): JsonResponse
     {
         $data = $request->validate([
@@ -143,19 +274,26 @@ final class PaymentController extends Controller
             return response()->json(['error' => 'already_paid', 'message' => 'This order is already paid.'], 422);
         }
 
-        $idempotencyKey = "cutluy_{$order->name}_" . substr(sha1((string) $order->updated_at . $order->amount_total), 0, 12);
-        $existing = PaymentTransaction::where('idempotency_key', $idempotencyKey)->first();
-        if ($existing && $existing->status !== 'expired' && $existing->status !== 'failed') {
+        $latestCutLuy = PaymentTransaction::where('sale_order_id', $order->id)
+            ->where('provider', 'cutluy')
+            ->latest('id')
+            ->first();
+        if ($latestCutLuy && !in_array($latestCutLuy->status, ['paid', 'expired', 'failed'], true)) {
             return response()->json([
-                'payment_id' => $existing->provider_payment_id,
-                'status' => $existing->status,
-                'amount' => $existing->amount,
+                'payment_id' => $latestCutLuy->provider_payment_id,
+                'status' => $latestCutLuy->status,
+                'amount' => $latestCutLuy->amount,
                 'currency' => 'USD',
-                'checkout_url' => $existing->checkout_url,
-                'qr_string' => $existing->qr_string,
+                'checkout_url' => $latestCutLuy->checkout_url,
+                'qr_string' => $latestCutLuy->qr_string,
                 'order_name' => $order->name,
             ]);
         }
+
+        $attemptCount = PaymentTransaction::where('sale_order_id', $order->id)
+            ->where('provider', 'cutluy')
+            ->count();
+        $idempotencyKey = "cutluy_{$order->name}_" . substr(sha1((string) $order->updated_at . $order->amount_total), 0, 10) . "_{$attemptCount}";
 
         try {
             $res = $cutluy->createPayment(
@@ -267,11 +405,21 @@ final class PaymentController extends Controller
                     }
                 } elseif (in_array($remoteStatus, ['scanned', 'expired', 'failed'], true)) {
                     // Never fulfil order on `scanned`
+                    $prevStatus = $tx->status;
                     $tx->status = $remoteStatus;
                     $tx->save();
                     if ($remoteStatus !== 'scanned' && $order->payment_state !== 'paid') {
                         $order->payment_state = $remoteStatus;
                         $order->save();
+                    }
+                    if ($prevStatus !== $remoteStatus) {
+                        RedisStore::publishEvent('payment.updated', [
+                            'order_name' => $order->name,
+                            'partner_id' => $order->partner_id,
+                            'provider' => $tx->provider,
+                            'status' => $remoteStatus,
+                            'paid' => false,
+                        ]);
                     }
                 }
             } catch (CutLuyApiException $e) {
@@ -355,7 +503,9 @@ final class PaymentController extends Controller
         $obj = $event->data->object ?? null;
         $sessionId = isset($obj->id) ? (string) $obj->id : null;
         $orderRef = isset($obj->metadata['order_name']) ? (string) $obj->metadata['order_name'] : null;
-        $paymentStatus = isset($obj->payment_status) ? (string) $obj->payment_status : 'paid';
+        $paymentStatus = isset($obj->payment_status)
+            ? (string) $obj->payment_status
+            : (isset($obj->status) && $obj->status === 'succeeded' ? 'paid' : 'paid');
 
         ProcessPaymentWebhookJob::dispatch(
             'stripe',
@@ -384,6 +534,14 @@ final class PaymentController extends Controller
         if ($user && !$user->isStaff()) {
             if (!$user->partner_id || (int) $order->partner_id !== (int) $user->partner_id) {
                 return null;
+            }
+        } elseif ($request->attributes->get('is_internal_service') === true) {
+            $reqChatId = trim((string) ($request->input('telegram_chat_id') ?? $request->query('telegram_chat_id', '')));
+            if ($reqChatId !== '') {
+                $orderChatId = trim((string) ($order->partner?->telegram_chat_id ?? ''));
+                if ($orderChatId === '' || $orderChatId !== $reqChatId) {
+                    return null;
+                }
             }
         }
 

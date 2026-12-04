@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -129,13 +130,21 @@ func CORS(allowedOrigins []string) func(http.Handler) http.Handler {
 
 func RequireInternalSecret(secret string, next http.HandlerFunc) http.HandlerFunc {
 	trimmed := strings.TrimSpace(secret)
+	appEnv := strings.ToLower(strings.TrimSpace(os.Getenv("APP_ENV")))
+	isProd := appEnv == "production" || appEnv == "prod"
 	return func(w http.ResponseWriter, r *http.Request) {
-		if trimmed != "" {
-			provided := strings.TrimSpace(r.Header.Get("X-Internal-Secret"))
-			if subtle.ConstantTimeCompare([]byte(provided), []byte(trimmed)) != 1 {
-				writeError(w, r, http.StatusUnauthorized, "unauthorized", "missing or invalid internal service secret")
+		if trimmed == "" {
+			if isProd {
+				writeError(w, r, http.StatusServiceUnavailable, "secret_not_configured", "internal service secret is not configured")
 				return
 			}
+			next(w, r)
+			return
+		}
+		provided := strings.TrimSpace(r.Header.Get("X-Internal-Secret"))
+		if subtle.ConstantTimeCompare([]byte(provided), []byte(trimmed)) != 1 {
+			writeError(w, r, http.StatusUnauthorized, "unauthorized", "missing or invalid internal service secret")
+			return
 		}
 		next(w, r)
 	}
@@ -199,11 +208,23 @@ func (rl *RateLimiter) Allow(ip string) (bool, int) {
 }
 
 func RateLimit(rl *RateLimiter) func(http.Handler) http.Handler {
+	return RateLimitWithInternalSecret(rl, "")
+}
+
+func RateLimitWithInternalSecret(rl *RateLimiter, internalSecret string) func(http.Handler) http.Handler {
+	trimmedSecret := strings.TrimSpace(internalSecret)
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path == "/health" || r.URL.Path == "/healthz" || r.URL.Path == "/readyz" || r.URL.Path == "/metrics" {
 				next.ServeHTTP(w, r)
 				return
+			}
+			if trimmedSecret != "" {
+				provided := strings.TrimSpace(r.Header.Get("X-Internal-Secret"))
+				if len(provided) == len(trimmedSecret) && subtle.ConstantTimeCompare([]byte(provided), []byte(trimmedSecret)) == 1 {
+					next.ServeHTTP(w, r)
+					return
+				}
 			}
 			allowed, remaining := rl.Allow(clientIP(r))
 			w.Header().Set("X-RateLimit-Limit", strconv.Itoa(int(rl.burst)))

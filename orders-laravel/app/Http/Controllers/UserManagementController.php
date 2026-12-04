@@ -63,6 +63,8 @@ final class UserManagementController extends Controller
 
     public function store(Request $request): JsonResponse
     {
+        /** @var User|null $actor */
+        $actor = $request->attributes->get('auth_user');
         $roles = array_map(fn (UserRole $r) => $r->value, UserRole::cases());
         $data = $request->validate([
             'name' => ['required', 'string', 'max:120'],
@@ -83,8 +85,20 @@ final class UserManagementController extends Controller
             'permission_overrides.*.effect' => ['required', 'string', Rule::in(['grant', 'revoke'])],
         ]);
 
-        $user = DB::transaction(function () use ($data) {
-            $roleIds = $this->resolveRequestedRoleIds($data);
+        $roleIds = $this->resolveRequestedRoleIds($data);
+        $targetsSuperAdmin = ($data['role'] ?? null) === UserRole::SuperAdmin->value
+            || Role::whereIn('id', $roleIds)->where('slug', UserRole::SuperAdmin->value)->exists();
+        $grantsPrivilegedOverride = collect($data['permission_overrides'] ?? [])
+            ->contains(fn ($ov) => ($ov['effect'] ?? '') === 'grant' && in_array($ov['key'] ?? '', ['integrations.manage', 'onboarding.manage'], true));
+
+        if (($targetsSuperAdmin || $grantsPrivilegedOverride) && $actor && $actor->highestPriorityRoleSlug() !== 'super_admin') {
+            return response()->json([
+                'error' => 'insufficient_privilege',
+                'message' => 'Only a Super Administrator can assign Super Admin roles or system vault privileges.',
+            ], 403);
+        }
+
+        $user = DB::transaction(function () use ($data, $roleIds) {
             $primaryEnum = $this->derivePrimaryRoleEnum($roleIds, $data['role'] ?? 'viewer');
             $customRoleId = $data['custom_role_id'] ?? $this->findFirstCustomRoleId($roleIds);
 
@@ -118,6 +132,8 @@ final class UserManagementController extends Controller
 
     public function update(int $id, Request $request): JsonResponse
     {
+        /** @var User|null $actor */
+        $actor = $request->attributes->get('auth_user');
         $user = User::with('roles')->findOrFail($id);
         $roles = array_map(fn (UserRole $r) => $r->value, UserRole::cases());
 
@@ -139,6 +155,20 @@ final class UserManagementController extends Controller
             'permission_overrides.*.key' => ['required', 'string'],
             'permission_overrides.*.effect' => ['required', 'string', Rule::in(['grant', 'revoke'])],
         ]);
+
+        $actorIsSuper = !$actor || $actor->highestPriorityRoleSlug() === 'super_admin';
+        $targetIsSuper = $user->highestPriorityRoleSlug() === 'super_admin';
+        $assignsSuper = ($data['role'] ?? null) === UserRole::SuperAdmin->value
+            || (!empty($data['role_ids']) && Role::whereIn('id', $data['role_ids'])->where('slug', UserRole::SuperAdmin->value)->exists());
+        $grantsPrivilegedOverride = collect($data['permission_overrides'] ?? [])
+            ->contains(fn ($ov) => ($ov['effect'] ?? '') === 'grant' && in_array($ov['key'] ?? '', ['integrations.manage', 'onboarding.manage'], true));
+
+        if (!$actorIsSuper && ($targetIsSuper || $assignsSuper || $grantsPrivilegedOverride)) {
+            return response()->json([
+                'error' => 'insufficient_privilege',
+                'message' => 'Only a Super Administrator can modify Super Admin accounts or grant system vault privileges.',
+            ], 403);
+        }
 
         DB::transaction(function () use ($user, $data): void {
             if (isset($data['name'])) {
@@ -199,6 +229,9 @@ final class UserManagementController extends Controller
 
         if ($actor && $actor->id === $target->id) {
             return response()->json(['error' => 'invalid_operation', 'message' => 'Cannot deactivate your own account.'], 422);
+        }
+        if ($target->highestPriorityRoleSlug() === 'super_admin' && $actor && $actor->highestPriorityRoleSlug() !== 'super_admin') {
+            return response()->json(['error' => 'insufficient_privilege', 'message' => 'Only a Super Administrator can deactivate a Super Admin account.'], 403);
         }
 
         $target->is_active = false;

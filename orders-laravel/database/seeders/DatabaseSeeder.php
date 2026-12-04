@@ -50,7 +50,11 @@ class DatabaseSeeder extends Seeder
         }
 
         // Default Platform Settings & Scheduled Jobs
-        PlatformSetting::current();
+        $settings = PlatformSetting::current();
+        if (!$settings->onboarding_completed_at) {
+            $settings->onboarding_completed_at = now();
+            $settings->save();
+        }
         foreach ([
             ['code' => 'auto_replenish', 'name' => 'Auto-Replenishment Orderpoints Scanner', 'interval_minutes' => 60],
             ['code' => 'expire_quotations', 'name' => 'Expire Overdue Draft Quotations', 'interval_minutes' => 1440],
@@ -114,7 +118,7 @@ class DatabaseSeeder extends Seeder
         ]);
 
         $elenaPartner = Partner::where('email', 'elena@atelier.us')->first();
-        User::firstOrCreate(
+        $superAdmin = User::firstOrCreate(
             ['email' => 'superadmin@stockly.io'],
             [
                 'name' => 'Platform Super Admin',
@@ -123,7 +127,7 @@ class DatabaseSeeder extends Seeder
                 'is_active' => true,
             ]
         );
-        User::firstOrCreate(
+        $adminUser = User::firstOrCreate(
             ['email' => 'admin@stockly.io'],
             [
                 'name' => 'Stockly Admin',
@@ -134,7 +138,7 @@ class DatabaseSeeder extends Seeder
             ]
         );
         if ($elenaPartner) {
-            User::firstOrCreate(
+            $elenaUser = User::firstOrCreate(
                 ['email' => 'elena@atelier.us'],
                 [
                     'name' => 'Elena Vance',
@@ -144,7 +148,19 @@ class DatabaseSeeder extends Seeder
                     'is_active' => true,
                 ]
             );
+            $elenaUser->invalidateRbacCache();
         }
+
+        // Backfill user_roles pivot for every seeded or pre-existing user missing their primary role
+        $roleIdBySlug = Role::pluck('id', 'slug');
+        foreach (User::with('roles')->get() as $u) {
+            $slug = $u->role?->value;
+            if ($slug && isset($roleIdBySlug[$slug]) && !$u->roles->contains('id', $roleIdBySlug[$slug])) {
+                $u->roles()->syncWithoutDetaching([$roleIdBySlug[$slug]]);
+            }
+            $u->invalidateRbacCache();
+        }
+        unset($superAdmin, $adminUser);
 
         if (SaleOrder::count() > 0) {
             return;
@@ -171,7 +187,7 @@ class DatabaseSeeder extends Seeder
             $partners[] = Partner::firstOrCreate(['email' => $p['email']], $p);
         }
 
-        User::firstOrCreate(
+        $seededAdmin = User::firstOrCreate(
             ['email' => 'admin@stockly.io'],
             [
                 'name' => 'Stockly Admin',
@@ -180,8 +196,11 @@ class DatabaseSeeder extends Seeder
                 'partner_id' => $partners[0]->id,
             ]
         );
+        if ($adminRoleId = Role::where('slug', 'admin')->value('id')) {
+            $seededAdmin->roles()->syncWithoutDetaching([$adminRoleId]);
+        }
 
-        User::firstOrCreate(
+        $seededElena = User::firstOrCreate(
             ['email' => 'elena@atelier.us'],
             [
                 'name' => 'Elena Vance',
@@ -190,6 +209,9 @@ class DatabaseSeeder extends Seeder
                 'partner_id' => $partners[0]->id,
             ]
         );
+        if ($custRoleId = Role::where('slug', 'customer')->value('id')) {
+            $seededElena->roles()->syncWithoutDetaching([$custRoleId]);
+        }
 
         $catalog = [
             ['sku' => 'SKU-1', 'name' => 'Phone (4a) Pro', 'cat' => 'Phones', 'price' => 579.00, 'old' => 629.00, 'disc' => 8],

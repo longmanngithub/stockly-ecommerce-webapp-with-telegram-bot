@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { Check, CreditCard, Plus, Receipt, RotateCcw } from "lucide-react";
 import { AppShell } from "@/components/shell/AppShell";
 import { ActionMenu } from "@/components/ui/ActionMenu";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { PopoverSelect } from "@/components/ui/PopoverSelect";
 import { SkeletonBox, SkeletonProvider } from "@/components/ui/Skeleton";
 import { SlideDrawer } from "@/components/ui/SlideDrawer";
@@ -70,6 +71,7 @@ export default function InvoicingPage() {
   const [taxRate, setTaxRate] = useState("8.5");
 
   const [busy, setBusy] = useState(false);
+  const [creditNoteTarget, setCreditNoteTarget] = useState<Invoice | null>(null);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
 
@@ -441,7 +443,7 @@ export default function InvoicingPage() {
                             label={`Actions for ${inv.name}`}
                             items={[
                               { label: "Inspect Entry", onSelect: () => setSelected(inv) },
-                              ...(inv.state !== "cancel" ? [{ label: "Create Credit Note", onSelect: () => void handleCreditNote(inv) }] : []),
+                              ...(inv.state !== "cancel" ? [{ label: "Create Credit Note", onSelect: () => setCreditNoteTarget(inv) }] : []),
                             ]}
                           />
                         </div>
@@ -656,7 +658,7 @@ export default function InvoicingPage() {
                 <button type="button" onClick={() => { setSelected(null); openPaymentDrawer(selected); }} className="nd-btn-primary h-10 px-4 text-xs">Register Payment</button>
               )}
               {selected.state !== "cancel" && (
-                <button type="button" onClick={() => { void handleCreditNote(selected); setSelected(null); }} className="nd-btn-secondary h-10 px-4 text-xs">
+                <button type="button" onClick={() => setCreditNoteTarget(selected)} className="nd-btn-secondary h-10 px-4 text-xs">
                   <RotateCcw className="w-3.5 h-3.5" /> Credit Note / Refund
                 </button>
               )}
@@ -664,6 +666,23 @@ export default function InvoicingPage() {
           </div>
         )}
       </SlideDrawer>
+
+      <ConfirmDialog
+        open={Boolean(creditNoteTarget)}
+        title={`Issue credit note for ${creditNoteTarget?.name || ""}?`}
+        description={`Creates a reversing credit note entry against ${creditNoteTarget?.name || "this invoice"} (${creditNoteTarget?.partner_name || "partner"}) for $${creditNoteTarget?.amount_total.toFixed(2) || "0.00"}.`}
+        confirmLabel="Create Credit Note"
+        variant="destructive"
+        busy={busy}
+        onConfirm={async () => {
+          if (!creditNoteTarget) return;
+          const target = creditNoteTarget;
+          await handleCreditNote(target);
+          if (selected?.id === target.id) setSelected(null);
+          setCreditNoteTarget(null);
+        }}
+        onCancel={() => setCreditNoteTarget(null)}
+      />
     </AppShell>
   );
 }

@@ -41,6 +41,7 @@ export interface OrderDTO {
   country_code: string;
   state: string;
   delivery_status: string;
+  payment_state?: string;
   amount_total: number;
   picking_ref?: string;
   created_at?: string;
@@ -51,6 +52,34 @@ export interface OrderDTO {
     price_unit: number;
     price_total: number;
   }>;
+}
+
+export interface CutLuyPaymentDTO {
+  payment_id: string;
+  status: string;
+  amount: number;
+  currency: string;
+  checkout_url?: string | null;
+  qr_string?: string | null;
+  order_name: string;
+}
+
+export interface StripeCheckoutDTO {
+  payment_id: string;
+  status: string;
+  checkout_url?: string | null;
+  order_name: string;
+  amount: number;
+  currency: string;
+}
+
+export interface PaymentStatusDTO {
+  order_name: string;
+  order_state: string;
+  payment_state: string;
+  provider?: string | null;
+  status: string;
+  paid: boolean;
 }
 
 export interface OrderpointDTO {
@@ -110,6 +139,9 @@ export interface StocklyClient {
     username?: string,
     name?: string
   ): Promise<{ accepted: boolean; user: { id: number; name: string; email: string; role: string; roles: string[] } }>;
+  createCutLuyPayment?(orderRef: string, chatId: string): Promise<CutLuyPaymentDTO>;
+  createStripeCheckout?(orderRef: string, chatId: string): Promise<StripeCheckoutDTO>;
+  getPaymentStatus?(orderRef: string, chatId: string, refresh?: boolean): Promise<PaymentStatusDTO>;
 }
 
 async function fetchJson<T>(url: string, init?: RequestInit, internalSecret?: string): Promise<T> {
@@ -195,6 +227,8 @@ export function createHttpStocklyClient(urls?: {
           sku,
           quantity,
           source: "telegram",
+          auto_confirm: false,
+          payment_state: "unpaid",
           telegram_chat_id: chatId,
           telegram_username: username,
           customer_name: customerName,
@@ -262,6 +296,25 @@ export function createHttpStocklyClient(urls?: {
           telegram_name: name,
         }),
       });
+    },
+    createCutLuyPayment(orderRef: string, chatId: string) {
+      return call<CutLuyPaymentDTO>(`${ordersUrl}/api/payments/cutluy/create`, {
+        method: "POST",
+        body: JSON.stringify({ order_ref: orderRef, telegram_chat_id: chatId }),
+      });
+    },
+    createStripeCheckout(orderRef: string, chatId: string) {
+      return call<StripeCheckoutDTO>(`${ordersUrl}/api/payments/stripe/checkout`, {
+        method: "POST",
+        body: JSON.stringify({ order_ref: orderRef, telegram_chat_id: chatId }),
+      });
+    },
+    getPaymentStatus(orderRef: string, chatId: string, refresh = false) {
+      const qs = new URLSearchParams({ telegram_chat_id: chatId });
+      if (refresh) qs.set("refresh", "1");
+      return call<PaymentStatusDTO>(
+        `${ordersUrl}/api/payments/status/${encodeURIComponent(orderRef)}?${qs.toString()}`
+      );
     },
   };
 }
