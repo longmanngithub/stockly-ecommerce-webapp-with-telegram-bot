@@ -4,6 +4,7 @@
   "services": {
     "web": {
       "root": "web",
+      "framework": "nextjs",
       "bindings": [
         {
           "type": "service",
