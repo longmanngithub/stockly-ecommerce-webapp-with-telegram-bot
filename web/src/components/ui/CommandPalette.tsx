@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { Search, ArrowRight, Package, ShoppingCart, X } from "lucide-react";
 import { api, type Product, type SaleOrder } from "@/lib/api";
@@ -17,6 +18,43 @@ export function CommandPalette({
   const [products, setProducts] = useState<Product[]>([]);
   const [orders, setOrders] = useState<SaleOrder[]>([]);
   const [loading, setLoading] = useState(false);
+  const [rendered, setRendered] = useState(false);
+  const [visible, setVisible] = useState(false);
+  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    if (closeTimerRef.current) {
+      clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+
+    if (open) {
+      let raf2 = 0;
+      const raf1 = requestAnimationFrame(() => {
+        setRendered(true);
+        raf2 = requestAnimationFrame(() => setVisible(true));
+      });
+      return () => {
+        cancelAnimationFrame(raf1);
+        if (raf2) cancelAnimationFrame(raf2);
+      };
+    }
+
+    const raf = requestAnimationFrame(() => {
+      setVisible(false);
+    });
+    closeTimerRef.current = setTimeout(() => {
+      setRendered(false);
+    }, 220);
+
+    return () => {
+      cancelAnimationFrame(raf);
+      if (closeTimerRef.current) {
+        clearTimeout(closeTimerRef.current);
+        closeTimerRef.current = null;
+      }
+    };
+  }, [open]);
 
   useEffect(() => {
     if (!open) {
@@ -55,7 +93,7 @@ export function CommandPalette({
     };
   }, [open, query]);
 
-  if (!open) return null;
+  if (!rendered || typeof document === "undefined") return null;
 
   const navItems = [
     { label: "Overview Dashboard", href: "/" },
@@ -82,16 +120,27 @@ export function CommandPalette({
     router.push(href);
   }
 
-  return (
+  return createPortal(
     <div
       className="fixed inset-0 z-50 flex items-start justify-center pt-12 md:pt-20 px-4"
       role="dialog"
       aria-modal="true"
       aria-label="Global Search"
     >
-      <div className="fixed inset-0 bg-black/55" onClick={onClose} />
+      <div
+        className={`fixed inset-0 bg-black/55 transition-opacity duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+          visible ? "opacity-100" : "opacity-0"
+        }`}
+        onClick={onClose}
+      />
 
-      <div className="relative z-10 w-full max-w-xl rounded-[16px] border border-[var(--border-visible)] bg-[var(--surface)] overflow-hidden">
+      <div
+        className={`relative z-10 w-full max-w-xl rounded-[16px] border border-[var(--border-visible)] bg-[var(--surface)] overflow-hidden transition-all duration-220 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+          visible
+            ? "opacity-100 translate-y-0 scale-100"
+            : "opacity-0 -translate-y-3 scale-[0.97]"
+        }`}
+      >
         <div className="px-4 py-3 border-b border-[var(--border)] flex items-center gap-3">
           <Search className="w-4 h-4 text-[var(--text-secondary)] shrink-0" />
           <input
@@ -202,6 +251,7 @@ export function CommandPalette({
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

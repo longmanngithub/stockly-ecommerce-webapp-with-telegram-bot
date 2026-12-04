@@ -120,7 +120,7 @@ export function ViewToolbar({
                   onClick={() => onViewModeChange(m)}
                   aria-pressed={active}
                   title={MODE_META[m].label}
-                  className={`h-8 px-2.5 rounded-full inline-flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-[0.04em] transition-colors ${
+                  className={`h-8 px-2.5 rounded-full inline-flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-[0.04em] transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] active:scale-95 ${
                     active
                       ? "bg-[var(--surface-invert)] text-[var(--text-on-invert)]"
                       : "text-[var(--text-secondary)] hover:text-[var(--text-display)]"
@@ -144,7 +144,7 @@ export function ViewToolbar({
                 key={f.value || "__all"}
                 type="button"
                 onClick={() => onFilterChange(f.value)}
-                className={`h-8 px-3 rounded-full text-[11px] font-mono uppercase tracking-[0.06em] whitespace-nowrap ${
+                className={`h-8 px-3 rounded-full text-[11px] font-mono uppercase tracking-[0.06em] whitespace-nowrap transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] active:scale-95 ${
                   active
                     ? "bg-[var(--surface-invert)] text-[var(--text-on-invert)]"
                     : "border border-[var(--border-visible)] text-[var(--text-secondary)] hover:text-[var(--text-display)]"

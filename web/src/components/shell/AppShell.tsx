@@ -29,6 +29,7 @@ import {
   Truck,
   User,
   Users,
+  X,
 } from "lucide-react";
 import { api, type AuthUser, type SystemStatusResponse } from "@/lib/api";
 import { CommandPalette } from "@/components/ui/CommandPalette";
@@ -82,6 +83,8 @@ export function AppShell({
   const [moreOpen, setMoreOpen] = useState(false);
   const [statusOpen, setStatusOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
+  const [statusQuery, setStatusQuery] = useState("");
+  const [accountQuery, setAccountQuery] = useState("");
   const [user, setUser] = useState<AuthUser | null>(null);
   const [sysStatus, setSysStatus] = useState<SystemStatusResponse | null>(null);
   const [sysLoading, setSysLoading] = useState(false);
@@ -135,15 +138,19 @@ export function AppShell({
     function onDocClick(e: MouseEvent) {
       if (statusRef.current && !statusRef.current.contains(e.target as Node)) {
         setStatusOpen(false);
+        setStatusQuery("");
       }
       if (accountRef.current && !accountRef.current.contains(e.target as Node)) {
         setAccountOpen(false);
+        setAccountQuery("");
       }
     }
     function onEsc(e: KeyboardEvent) {
       if (e.key === "Escape") {
         setStatusOpen(false);
         setAccountOpen(false);
+        setStatusQuery("");
+        setAccountQuery("");
       }
     }
     document.addEventListener("mousedown", onDocClick);
@@ -217,7 +224,7 @@ export function AppShell({
     <div className="min-h-screen flex bg-[var(--black)] text-[var(--text-primary)]">
       {/* Desktop Sticky Sidebar — clean non-overlapping header in both expanded and collapsed modes */}
       <aside
-        className={`hidden md:flex sticky top-0 h-screen shrink-0 flex-col justify-between border-r border-[var(--border)] bg-[var(--black)] transition-[width] duration-150 ${
+        className={`hidden md:flex sticky top-0 h-screen shrink-0 flex-col justify-between border-r border-[var(--border)] bg-[var(--black)] transition-[width] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] ${
           collapsed ? "w-[74px]" : "w-[232px]"
         }`}
       >
@@ -279,7 +286,7 @@ export function AppShell({
                         title={collapsed ? item.label : undefined}
                         className={`flex items-center ${
                           collapsed ? "justify-center px-0" : "gap-3 px-3"
-                        } h-10 rounded-full text-sm transition-colors ${
+                        } h-10 rounded-full text-sm transition-all duration-150 ease-[cubic-bezier(0.16,1,0.3,1)] active:scale-[0.98] ${
                           active
                             ? "bg-[var(--surface-invert)] text-[var(--text-on-invert)] font-medium"
                             : "text-[var(--text-secondary)] hover:text-[var(--text-display)] hover:bg-[var(--surface)]"
@@ -396,10 +403,15 @@ export function AppShell({
             <div ref={statusRef} className="relative hidden sm:block">
               <button
                 type="button"
-                onClick={() => setStatusOpen((s) => !s)}
+                onClick={() => {
+                  setStatusOpen((s) => {
+                    if (s) setStatusQuery("");
+                    return !s;
+                  });
+                }}
                 aria-expanded={statusOpen}
                 aria-label="System health status"
-                className="h-10 px-3 rounded-full border border-[var(--border-visible)] text-xs font-mono text-[var(--text-primary)] flex items-center gap-2 hover:border-[var(--text-display)]"
+                className="h-10 px-3 rounded-full border border-[var(--border-visible)] text-xs font-mono text-[var(--text-primary)] flex items-center gap-2 hover:border-[var(--text-display)] active:scale-95 transition-all duration-150"
               >
                 <span
                   className={`w-2 h-2 rounded-full ${
@@ -414,37 +426,74 @@ export function AppShell({
               </button>
 
               {statusOpen && (
-                <div className="absolute right-0 mt-2 w-72 rounded-[14px] border border-[var(--border-visible)] bg-[var(--surface)] p-4 space-y-3 z-50">
+                <div className="absolute right-0 mt-2 w-72 rounded-[14px] border border-[var(--border-visible)] bg-[var(--surface)] p-4 space-y-3 z-50 anim-popover-in">
                   <div className="flex items-center justify-between">
                     <span className="label-tech">Service Readiness</span>
                     <button
                       type="button"
                       onClick={refreshStatus}
                       aria-label="Refresh health status"
-                      className="h-7 w-7 rounded-full border border-[var(--border)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-display)]"
+                      className="h-7 w-7 rounded-full border border-[var(--border)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-display)] transition-colors"
                     >
                       <RefreshCw className={`w-3.5 h-3.5 ${sysLoading ? "animate-spin" : ""}`} />
                     </button>
                   </div>
-                  <div className="space-y-1.5">
-                    {(sysStatus?.services || []).map((svc) => (
-                      <div
-                        key={svc.key}
-                        className="px-3 py-2 rounded-[8px] border border-[var(--border)] flex items-center justify-between gap-2 text-xs"
+                  <div className="px-2.5 py-1.5 rounded-[8px] border border-[var(--border)] bg-[var(--surface-raised)] flex items-center gap-2">
+                    <Search className="w-3.5 h-3.5 text-[var(--text-secondary)] shrink-0" />
+                    <input
+                      type="text"
+                      value={statusQuery}
+                      onChange={(e) => setStatusQuery(e.target.value)}
+                      placeholder="Filter services..."
+                      aria-label="Filter service health"
+                      className="w-full min-w-0 bg-transparent text-xs font-mono text-[var(--text-display)] placeholder:text-[var(--text-disabled)] focus:outline-none"
+                    />
+                    {statusQuery && (
+                      <button
+                        type="button"
+                        aria-label="Clear service filter"
+                        onClick={() => setStatusQuery("")}
+                        className="text-[var(--text-secondary)] hover:text-[var(--text-display)]"
                       >
-                        <div className="flex items-center gap-2">
-                          <span
-                            className={`w-2 h-2 rounded-full ${
-                              svc.healthy ? "bg-[var(--success)]" : "bg-[var(--accent)]"
-                            }`}
-                          />
-                          <span className="text-[var(--text-display)]">{svc.label}</span>
+                        <X className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+                  <div className="space-y-1.5 max-h-60 overflow-y-auto">
+                    {(() => {
+                      const q = statusQuery.trim().toLowerCase();
+                      const filteredServices = (sysStatus?.services || []).filter(
+                        (svc) =>
+                          !q ||
+                          svc.label.toLowerCase().includes(q) ||
+                          svc.key.toLowerCase().includes(q)
+                      );
+                      if (filteredServices.length === 0) {
+                        return (
+                          <div className="px-3 py-3 text-[11px] font-mono text-[var(--text-secondary)] text-center">
+                            No matching services
+                          </div>
+                        );
+                      }
+                      return filteredServices.map((svc) => (
+                        <div
+                          key={svc.key}
+                          className="px-3 py-2 rounded-[8px] border border-[var(--border)] flex items-center justify-between gap-2 text-xs transition-colors hover:border-[var(--border-visible)]"
+                        >
+                          <div className="flex items-center gap-2">
+                            <span
+                              className={`w-2 h-2 rounded-full ${
+                                svc.healthy ? "bg-[var(--success)]" : "bg-[var(--accent)]"
+                              }`}
+                            />
+                            <span className="text-[var(--text-display)]">{svc.label}</span>
+                          </div>
+                          <span className="font-mono text-[11px] text-[var(--text-secondary)] tabular-nums">
+                            {svc.healthy ? `${svc.latency_ms}ms` : `ERR ${svc.status}`}
+                          </span>
                         </div>
-                        <span className="font-mono text-[11px] text-[var(--text-secondary)] tabular-nums">
-                          {svc.healthy ? `${svc.latency_ms}ms` : `ERR ${svc.status}`}
-                        </span>
-                      </div>
-                    ))}
+                      ));
+                    })()}
                   </div>
                 </div>
               )}
@@ -453,10 +502,15 @@ export function AppShell({
             <div ref={accountRef} className="relative">
               <button
                 type="button"
-                onClick={() => setAccountOpen((s) => !s)}
+                onClick={() => {
+                  setAccountOpen((s) => {
+                    if (s) setAccountQuery("");
+                    return !s;
+                  });
+                }}
                 aria-expanded={accountOpen}
                 aria-label="Account menu"
-                className="h-10 px-2.5 sm:px-3 rounded-full border border-[var(--border-visible)] text-[var(--text-display)] flex items-center gap-2 hover:border-[var(--text-display)]"
+                className="h-10 px-2.5 sm:px-3 rounded-full border border-[var(--border-visible)] text-[var(--text-display)] flex items-center gap-2 hover:border-[var(--text-display)] active:scale-95 transition-all duration-150"
               >
                 {user?.avatar_url ? (
                   // eslint-disable-next-line @next/next/no-img-element
@@ -476,7 +530,7 @@ export function AppShell({
               </button>
 
               {accountOpen && (
-                <div className="absolute right-0 mt-2 w-64 rounded-[14px] border border-[var(--border-visible)] bg-[var(--surface)] p-4 space-y-3 z-50">
+                <div className="absolute right-0 mt-2 w-68 rounded-[14px] border border-[var(--border-visible)] bg-[var(--surface)] p-4 space-y-3 z-50 anim-popover-in">
                   <div className="pb-3 border-b border-[var(--border)] space-y-1">
                     <div className="text-sm font-medium text-[var(--text-display)] truncate">
                       {user?.name || "Operator"}
@@ -491,73 +545,125 @@ export function AppShell({
                     )}
                   </div>
 
-                  <div className="space-y-1.5">
-                    <div className="label-tech">Appearance</div>
-                    <div className="grid grid-cols-3 gap-1.5">
-                      {(
-                        [
-                          { id: "system", label: "Auto", icon: Monitor },
-                          { id: "light", label: "Light", icon: Sun },
-                          { id: "dark", label: "Dark", icon: Moon },
-                        ] as const
-                      ).map((item) => {
-                        const Icon = item.icon;
-                        const active = themePref === item.id;
-                        return (
-                          <button
-                            key={item.id}
-                            type="button"
-                            onClick={() => applyTheme(item.id)}
-                            className={`h-9 rounded-[8px] border text-[11px] font-mono flex items-center justify-center gap-1 transition-colors ${
-                              active
-                                ? "bg-[var(--surface-invert)] text-[var(--text-on-invert)] border-[var(--surface-invert)]"
-                                : "border-[var(--border)] text-[var(--text-secondary)] hover:text-[var(--text-display)]"
-                            }`}
-                          >
-                            <Icon className="w-3 h-3" />
-                            <span>{item.label}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
+                  <div className="px-2.5 py-1.5 rounded-[8px] border border-[var(--border)] bg-[var(--surface-raised)] flex items-center gap-2">
+                    <Search className="w-3.5 h-3.5 text-[var(--text-secondary)] shrink-0" />
+                    <input
+                      type="text"
+                      value={accountQuery}
+                      onChange={(e) => setAccountQuery(e.target.value)}
+                      placeholder="Search account & theme..."
+                      aria-label="Search account options"
+                      className="w-full min-w-0 bg-transparent text-xs font-mono text-[var(--text-display)] placeholder:text-[var(--text-disabled)] focus:outline-none"
+                    />
+                    {accountQuery && (
+                      <button
+                        type="button"
+                        aria-label="Clear account search"
+                        onClick={() => setAccountQuery("")}
+                        className="text-[var(--text-secondary)] hover:text-[var(--text-display)]"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    )}
                   </div>
 
-                  <div className="pt-2 border-t border-[var(--border)] space-y-1">
-                    <Link
-                      href="/settings"
-                      onClick={() => setAccountOpen(false)}
-                      className="flex items-center justify-between px-2.5 h-9 rounded-[8px] text-xs font-mono text-[var(--text-primary)] hover:bg-[var(--surface-raised)]"
-                    >
-                      <span>Account & Settings</span>
-                      <ChevronRight className="w-3.5 h-3.5" />
-                    </Link>
-                    {user?.role === "super_admin" && (
-                      <Link
-                        href="/onboarding"
-                        onClick={() => setAccountOpen(false)}
-                        className="flex items-center justify-between px-2.5 h-9 rounded-[8px] text-xs font-mono text-[var(--text-primary)] hover:bg-[var(--surface-raised)]"
-                      >
-                        <span>Setup Wizard</span>
-                        <ChevronRight className="w-3.5 h-3.5" />
-                      </Link>
-                    )}
-                    <Link
-                      href="/shop"
-                      onClick={() => setAccountOpen(false)}
-                      className="flex items-center justify-between px-2.5 h-9 rounded-[8px] text-xs font-mono text-[var(--text-primary)] hover:bg-[var(--surface-raised)]"
-                    >
-                      <span>Customer Shop</span>
-                      <ChevronRight className="w-3.5 h-3.5" />
-                    </Link>
-                    <button
-                      type="button"
-                      onClick={handleLogout}
-                      className="w-full flex items-center justify-between px-2.5 h-9 rounded-[8px] text-xs font-mono text-[var(--accent)] hover:bg-[var(--accent-subtle)]"
-                    >
-                      <span>Sign Out</span>
-                      <LogOut className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
+                  {(() => {
+                    const q = accountQuery.trim().toLowerCase();
+                    const themeOptions = (
+                      [
+                        { id: "system", label: "Auto", icon: Monitor },
+                        { id: "light", label: "Light", icon: Sun },
+                        { id: "dark", label: "Dark", icon: Moon },
+                      ] as const
+                    ).filter(
+                      (item) =>
+                        !q ||
+                        item.label.toLowerCase().includes(q) ||
+                        "appearance theme".includes(q)
+                    );
+
+                    const navLinks = [
+                      { href: "/settings", label: "Account & Settings", show: true },
+                      {
+                        href: "/onboarding",
+                        label: "Setup Wizard",
+                        show: user?.role === "super_admin",
+                      },
+                      { href: "/shop", label: "Customer Shop", show: true },
+                    ].filter(
+                      (l) => l.show && (!q || l.label.toLowerCase().includes(q))
+                    );
+
+                    const showSignOut = !q || "sign out logout".includes(q);
+
+                    if (themeOptions.length === 0 && navLinks.length === 0 && !showSignOut) {
+                      return (
+                        <div className="py-3 text-center text-[11px] font-mono text-[var(--text-secondary)]">
+                          No matching account actions
+                        </div>
+                      );
+                    }
+
+                    return (
+                      <>
+                        {themeOptions.length > 0 && (
+                          <div className="space-y-1.5">
+                            <div className="label-tech">Appearance</div>
+                            <div className="grid grid-cols-3 gap-1.5">
+                              {themeOptions.map((item) => {
+                                const Icon = item.icon;
+                                const active = themePref === item.id;
+                                return (
+                                  <button
+                                    key={item.id}
+                                    type="button"
+                                    onClick={() => applyTheme(item.id)}
+                                    className={`h-9 rounded-[8px] border text-[11px] font-mono flex items-center justify-center gap-1 transition-all duration-150 ${
+                                      active
+                                        ? "bg-[var(--surface-invert)] text-[var(--text-on-invert)] border-[var(--surface-invert)]"
+                                        : "border-[var(--border)] text-[var(--text-secondary)] hover:text-[var(--text-display)]"
+                                    }`}
+                                  >
+                                    <Icon className="w-3 h-3" />
+                                    <span>{item.label}</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+
+                        {(navLinks.length > 0 || showSignOut) && (
+                          <div className="pt-2 border-t border-[var(--border)] space-y-1">
+                            {navLinks.map((lnk) => (
+                              <Link
+                                key={lnk.href}
+                                href={lnk.href}
+                                onClick={() => {
+                                  setAccountOpen(false);
+                                  setAccountQuery("");
+                                }}
+                                className="flex items-center justify-between px-2.5 h-9 rounded-[8px] text-xs font-mono text-[var(--text-primary)] hover:bg-[var(--surface-raised)] transition-colors"
+                              >
+                                <span>{lnk.label}</span>
+                                <ChevronRight className="w-3.5 h-3.5" />
+                              </Link>
+                            ))}
+                            {showSignOut && (
+                              <button
+                                type="button"
+                                onClick={handleLogout}
+                                className="w-full flex items-center justify-between px-2.5 h-9 rounded-[8px] text-xs font-mono text-[var(--accent)] hover:bg-[var(--accent-subtle)] transition-colors"
+                              >
+                                <span>Sign Out</span>
+                                <LogOut className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </>
+                    );
+                  })()}
                 </div>
               )}
             </div>
@@ -565,7 +671,9 @@ export function AppShell({
         </header>
 
         <main className="flex-1 min-w-0 px-4 py-5 md:px-8 md:py-6 pb-24 md:pb-10 overflow-x-clip">
-          {children}
+          <div key={pathname} className="anim-page-enter">
+            {children}
+          </div>
         </main>
       </div>
 

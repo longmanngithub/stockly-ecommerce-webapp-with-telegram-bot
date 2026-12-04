@@ -32,14 +32,14 @@ export function ToggleSwitch({
         )}
       </div>
       <span
-        className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border transition-colors ${
+        className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border transition-colors duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] ${
           checked
             ? "bg-[var(--surface-invert)] border-[var(--surface-invert)]"
             : "bg-[var(--surface-raised)] border-[var(--border-visible)]"
         }`}
       >
         <span
-          className={`inline-block h-4 w-4 rounded-full transition-transform my-auto ${
+          className={`inline-block h-4 w-4 rounded-full transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] my-auto ${
             checked
               ? "translate-x-5.5 bg-[var(--text-on-invert)]"
               : "translate-x-1 bg-[var(--text-secondary)]"

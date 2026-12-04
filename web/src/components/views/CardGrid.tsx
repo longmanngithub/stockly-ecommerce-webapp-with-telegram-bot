@@ -31,7 +31,7 @@ export function CardGrid<T>({
       : "grid-cols-1 sm:grid-cols-2 xl:grid-cols-3";
 
   return (
-    <div className={`grid ${gridClass} gap-3.5`}>
+    <div className={`grid ${gridClass} gap-3.5 anim-page-enter`}>
       {items.map((item, idx) => (
         <React.Fragment key={keyExtractor(item, idx)}>
           {renderCard(item)}

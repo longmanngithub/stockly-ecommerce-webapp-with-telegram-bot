@@ -18,6 +18,7 @@ import {
   Plug,
   Plus,
   RotateCcw,
+  Search,
   ShieldCheck,
   ShoppingBag,
   SlidersHorizontal,
@@ -285,9 +286,18 @@ export default function ShopPage() {
   const [viewMode, setViewMode] = useState<"home" | "collection">("home");
   const [activeCollection, setActiveCollection] = useState<CollectionKey>("ALL");
   const [hoveredMenu, setHoveredMenu] = useState<HoverMenuKey | null>(null);
+  const [megaSearch, setMegaSearch] = useState("");
+  const [megaSearchFocused, setMegaSearchFocused] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [mobileSubMenu, setMobileSubMenu] = useState<HoverMenuKey | null>(null);
+  const [mobileSearch, setMobileSearch] = useState("");
+  const [mobileNavDirection, setMobileNavDirection] = useState<"forward" | "back" | null>(null);
   const hoverCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const keepMegaOpenRef = useRef(false);
+
+  useEffect(() => {
+    keepMegaOpenRef.current = megaSearchFocused || megaSearch.trim().length > 0;
+  }, [megaSearchFocused, megaSearch]);
 
   function cancelHoverClose() {
     if (hoverCloseTimer.current) {
@@ -298,13 +308,18 @@ export default function ShopPage() {
 
   function openHoverMenu(key: HoverMenuKey) {
     cancelHoverClose();
+    if (hoveredMenu !== key) {
+      setMegaSearch("");
+    }
     setHoveredMenu(key);
   }
 
   function scheduleHoverClose() {
     cancelHoverClose();
     hoverCloseTimer.current = setTimeout(() => {
+      if (keepMegaOpenRef.current) return;
       setHoveredMenu(null);
+      setMegaSearch("");
     }, 120);
   }
 
@@ -312,8 +327,12 @@ export default function ShopPage() {
     function handleEscape(e: KeyboardEvent) {
       if (e.key === "Escape") {
         setHoveredMenu(null);
+        setMegaSearch("");
+        setMegaSearchFocused(false);
         setMobileMenuOpen(false);
         setMobileSubMenu(null);
+        setMobileSearch("");
+        setFilterModalOpen(false);
       }
     }
     window.addEventListener("keydown", handleEscape);
@@ -452,10 +471,14 @@ export default function ShopPage() {
   function openCollection(key: CollectionKey, focusCollectionView = true) {
     cancelHoverClose();
     setHoveredMenu(null);
+    setMegaSearch("");
+    setMegaSearchFocused(false);
     setActiveCollection(key);
     setSelectedColours([]);
     setMobileMenuOpen(false);
     setMobileSubMenu(null);
+    setMobileSearch("");
+    setMobileNavDirection(null);
     if (focusCollectionView) {
       setViewMode("collection");
       window.scrollTo({ top: 0, behavior: "smooth" });
@@ -468,19 +491,27 @@ export default function ShopPage() {
   function openHome() {
     cancelHoverClose();
     setHoveredMenu(null);
+    setMegaSearch("");
+    setMegaSearchFocused(false);
     setViewMode("home");
     setActiveCollection("ALL");
     setSelectedColours([]);
     setMobileMenuOpen(false);
     setMobileSubMenu(null);
+    setMobileSearch("");
+    setMobileNavDirection(null);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   function openQuickViewBySku(sku: string) {
     cancelHoverClose();
     setHoveredMenu(null);
+    setMegaSearch("");
+    setMegaSearchFocused(false);
     setMobileMenuOpen(false);
     setMobileSubMenu(null);
+    setMobileSearch("");
+    setMobileNavDirection(null);
     const found = productBySku.get(sku);
     if (found) {
       setQuickViewProduct(found);
@@ -597,10 +628,13 @@ export default function ShopPage() {
           onClick={() => {
             cancelHoverClose();
             setHoveredMenu(null);
+            setMegaSearch("");
+            setMegaSearchFocused(false);
             setMobileMenuOpen(false);
             setMobileSubMenu(null);
+            setMobileSearch("");
           }}
-          className="fixed inset-0 z-40 bg-black/35 backdrop-blur-[1px] transition-opacity"
+          className="fixed inset-0 z-40 bg-black/35 backdrop-blur-[1px] anim-fade-in"
         />
       )}
 
@@ -614,7 +648,7 @@ export default function ShopPage() {
         <button
           type="button"
           onClick={() => openCollection("OFFERS", true)}
-          className="w-full rounded-[4px] bg-[#FFCC00] px-4 py-[7px] text-center font-mono text-[11px] uppercase tracking-[0.04em] text-black hover:bg-[#f2c200] transition-colors"
+          className="w-full rounded-[4px] bg-[#FFCC00] px-4 py-[7px] text-center font-mono text-[11px] uppercase tracking-[0.04em] text-black hover:bg-[#f2c200] transition-colors duration-150"
         >
           FREE STANDARD DELIVERY &amp; 30-DAY RETURNS ON ALL HARDWARE
         </button>
@@ -624,7 +658,7 @@ export default function ShopPage() {
           <button
             type="button"
             onClick={openHome}
-            className="font-doto text-[16px] sm:text-[18px] font-bold tracking-[0.04em] text-black uppercase whitespace-nowrap"
+            className="font-doto text-[16px] sm:text-[18px] font-bold tracking-[0.04em] text-black uppercase whitespace-nowrap hover:opacity-80 transition-opacity"
           >
             NOTHING (R)
           </button>
@@ -646,13 +680,15 @@ export default function ShopPage() {
                     else {
                       cancelHoverClose();
                       setHoveredMenu(null);
+                      setMegaSearch("");
+                      setMegaSearchFocused(false);
                     }
                   }}
                   onFocus={() => {
                     if (item.hoverMenu) openHoverMenu(item.hoverMenu);
                   }}
                   onClick={() => openCollection(item.key, true)}
-                  className={`font-mono text-[12px] uppercase tracking-[0.04em] whitespace-nowrap transition-colors ${
+                  className={`font-mono text-[12px] uppercase tracking-[0.04em] whitespace-nowrap transition-colors duration-150 ${
                     active
                       ? "text-black font-semibold"
                       : dimmed
@@ -672,7 +708,7 @@ export default function ShopPage() {
                 href="/"
                 title="Operations Console"
                 aria-label="Operations Console"
-                className="h-8 w-8 rounded-[4px] flex items-center justify-center text-[#404040] hover:text-black hover:bg-black/5"
+                className="h-8 w-8 rounded-[4px] flex items-center justify-center text-[#404040] hover:text-black hover:bg-black/5 transition-colors"
               >
                 <LayoutDashboard className="w-4 h-4" />
               </Link>
@@ -682,7 +718,7 @@ export default function ShopPage() {
               type="button"
               onClick={() => setBagOpen(true)}
               aria-label="Open shopping bag"
-              className="h-8 px-2 rounded-[4px] flex items-center gap-1 text-black hover:bg-black/5 font-mono text-[11px]"
+              className="h-8 px-2 rounded-[4px] flex items-center gap-1 text-black hover:bg-black/5 active:scale-95 transition-all duration-150 font-mono text-[11px]"
             >
               <ShoppingBag className="w-4 h-4" />
               {totalBagCount > 0 && <span className="tabular-nums font-bold">({totalBagCount})</span>}
@@ -692,7 +728,7 @@ export default function ShopPage() {
               type="button"
               onClick={() => setAccountOpen(true)}
               aria-label="Account and orders"
-              className="h-8 px-2 rounded-[4px] flex items-center gap-1 text-black hover:bg-black/5 font-mono text-[11px]"
+              className="h-8 px-2 rounded-[4px] flex items-center gap-1 text-black hover:bg-black/5 active:scale-95 transition-all duration-150 font-mono text-[11px]"
             >
               <User className="w-4 h-4" />
               {user && orders.length > 0 && <span className="hidden sm:inline tabular-nums">({orders.length})</span>}
@@ -703,179 +739,387 @@ export default function ShopPage() {
               onClick={() => {
                 setMobileMenuOpen((v) => {
                   const next = !v;
-                  if (!next) setMobileSubMenu(null);
+                  if (!next) {
+                    setMobileSubMenu(null);
+                    setMobileSearch("");
+                    setMobileNavDirection(null);
+                  }
                   return next;
                 });
               }}
               aria-label={mobileMenuOpen ? "Close navigation menu" : "Open navigation menu"}
-              className="md:hidden h-8 w-8 flex items-center justify-center rounded-[4px] text-black hover:bg-black/5"
+              className="md:hidden h-8 w-8 flex items-center justify-center rounded-[4px] text-black hover:bg-black/5 active:scale-95 transition-all duration-150"
             >
               {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
             </button>
           </div>
         </div>
 
-        {/* Desktop Hover Mega-Menu Panel (1:1 nothing.tech AUDIO / PHONES) */}
-        {activeMegaMenu && (
-          <div
-            role="region"
-            aria-label={`${activeMegaMenu.title} featured menu`}
-            onMouseEnter={cancelHoverClose}
-            className="hidden md:block rounded-[4px] bg-[#E4E4E4]/95 backdrop-blur-md text-black p-4 border border-black/5"
-          >
-            <div className="font-mono text-[12px] uppercase tracking-[0.06em] text-black mb-3">
-              {activeMegaMenu.title}
-            </div>
+        {/* Desktop Hover Mega-Menu Panel (1:1 nothing.tech AUDIO / PHONES + Live Search) */}
+        {activeMegaMenu && hoveredMenu && (() => {
+          const q = megaSearch.trim().toLowerCase();
+          const scopedCatalog = allProducts.filter(
+            (p) =>
+              matchesCollection(p, hoveredMenu) ||
+              p.name.toLowerCase().includes(q) ||
+              p.sku.toLowerCase().includes(q) ||
+              (p.category_name || "").toLowerCase().includes(q)
+          );
+          const searchedProducts = q
+            ? scopedCatalog
+                .filter(
+                  (p) =>
+                    p.name.toLowerCase().includes(q) ||
+                    p.sku.toLowerCase().includes(q) ||
+                    (p.category_name || "").toLowerCase().includes(q) ||
+                    (p.tags || []).some((t) => t.toLowerCase().includes(q))
+                )
+                .slice(0, 6)
+            : [];
+          const filteredRows = q
+            ? activeMegaMenu.rows.filter((r) => r.label.toLowerCase().includes(q))
+            : activeMegaMenu.rows;
 
-            <div className="grid grid-cols-12 gap-3">
-              <div className="col-span-9 grid grid-cols-3 gap-2.5">
-                {activeMegaMenu.featured.map((item) => {
-                  const liveProd = productBySku.get(item.sku);
-                  return (
+          return (
+            <div
+              key={hoveredMenu}
+              role="region"
+              aria-label={`${activeMegaMenu.title} featured menu`}
+              onMouseEnter={cancelHoverClose}
+              className="hidden md:block rounded-[4px] bg-[#E4E4E4]/95 backdrop-blur-md text-black p-4 border border-black/5 anim-popover-in"
+            >
+              <div className="flex items-center justify-between gap-3 mb-3">
+                <span className="font-mono text-[12px] uppercase tracking-[0.06em] text-black">
+                  {activeMegaMenu.title}
+                </span>
+
+                <div className="w-56 px-2.5 py-1 rounded-[4px] bg-[#F3F3F3] border border-black/10 focus-within:border-black/40 flex items-center gap-2 transition-colors">
+                  <Search className="w-3.5 h-3.5 text-black/60 shrink-0" />
+                  <input
+                    type="text"
+                    value={megaSearch}
+                    onFocus={() => setMegaSearchFocused(true)}
+                    onBlur={() => setMegaSearchFocused(false)}
+                    onChange={(e) => setMegaSearch(e.target.value)}
+                    placeholder={`Search ${activeMegaMenu.title.toLowerCase()}...`}
+                    aria-label={`Search ${activeMegaMenu.title} products and categories`}
+                    className="w-full min-w-0 bg-transparent font-mono text-[11px] uppercase tracking-[0.04em] text-black placeholder:text-black/45 focus:outline-none"
+                  />
+                  {megaSearch && (
                     <button
-                      key={item.sku}
                       type="button"
-                      onClick={() => openQuickViewBySku(item.sku)}
-                      className="text-left group"
+                      aria-label="Clear menu search"
+                      onClick={() => setMegaSearch("")}
+                      className="text-black/50 hover:text-black"
                     >
-                      <div className="aspect-square w-full bg-[#F3F3F3] rounded-[4px] flex items-center justify-center p-4 overflow-hidden">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={liveProd?.image_url || item.fallbackImage}
-                          alt={item.label}
-                          className="w-full h-full object-contain group-hover:scale-[1.03] transition-transform duration-300"
-                        />
-                      </div>
-                      <div className="mt-2 font-mono text-[11px] uppercase tracking-[0.04em] text-[#222222] truncate">
-                        {item.label}
-                      </div>
+                      <X className="w-3 h-3" />
                     </button>
-                  );
-                })}
+                  )}
+                </div>
               </div>
 
-              <div className="col-span-3 flex flex-col gap-1.5">
-                {activeMegaMenu.rows.map((row) => (
-                  <button
-                    key={row.label}
-                    type="button"
-                    onClick={() => openCollection(row.key, true)}
-                    className="w-full flex items-center justify-between px-3 py-2.5 rounded-[4px] bg-[#F3F3F3] hover:bg-white transition-colors font-mono text-[11px] uppercase tracking-[0.04em] text-black text-left"
-                  >
-                    <span>{row.label}</span>
-                    {renderMegaRowIcon(row.icon)}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Mobile 2-Level Drill-Down Navigation Sheet (1:1 nothing.tech) */}
-        {mobileMenuOpen && (
-          <div className="md:hidden rounded-[4px] bg-[#E4E4E4]/95 backdrop-blur-md text-black p-4 border border-black/5 min-h-[calc(100svh-120px)] max-h-[calc(100svh-120px)] overflow-y-auto flex flex-col justify-between">
-            {!activeMobileMega ? (
-              <nav aria-label="Mobile store categories" className="flex flex-col gap-3 pt-1">
-                {HEADER_LINKS.map((item) => (
-                  <button
-                    key={item.key}
-                    type="button"
-                    onClick={() => {
-                      if (item.hoverMenu) {
-                        setMobileSubMenu(item.hoverMenu);
-                      } else {
-                        openCollection(item.key, true);
-                      }
-                    }}
-                    className="flex items-center gap-3 py-1 text-left font-doto text-[26px] leading-[1.15] tracking-[0.06em] uppercase text-black"
-                  >
-                    <span>{item.label}</span>
-                    {item.hoverMenu && <ChevronRight className="w-5 h-5 text-black/60" />}
-                  </button>
-                ))}
-              </nav>
-            ) : (
-              <div>
-                <div className="relative flex items-center justify-center pb-4">
-                  <button
-                    type="button"
-                    onClick={() => setMobileSubMenu(null)}
-                    aria-label="Back to navigation menu"
-                    className="absolute left-0 h-8 w-8 flex items-center justify-start text-black/80 hover:text-black"
-                  >
-                    <ChevronLeft className="w-4 h-4" />
-                  </button>
-                  <span className="font-mono text-[12px] uppercase tracking-[0.06em] text-black">
-                    {activeMobileMega.title}
-                  </span>
+              <div className="grid grid-cols-12 gap-3">
+                <div className="col-span-9 grid grid-cols-3 gap-2.5">
+                  {q ? (
+                    searchedProducts.length === 0 ? (
+                      <div className="col-span-3 py-10 text-center rounded-[4px] bg-[#F3F3F3] font-mono text-[11px] uppercase tracking-[0.04em] text-black/60 space-y-2">
+                        <div>No hardware matching &ldquo;{megaSearch.trim()}&rdquo;</div>
+                        <button
+                          type="button"
+                          onClick={() => setMegaSearch("")}
+                          className="underline underline-offset-4 text-black hover:opacity-70"
+                        >
+                          Reset search
+                        </button>
+                      </div>
+                    ) : (
+                      searchedProducts.map((p) => (
+                        <button
+                          key={p.sku}
+                          type="button"
+                          onClick={() => openQuickViewBySku(p.sku)}
+                          className="text-left group"
+                        >
+                          <div className="aspect-square w-full bg-[#F3F3F3] rounded-[4px] flex items-center justify-center p-4 overflow-hidden">
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={p.image_url || OFFICIAL_MEDIA.categoryPhones}
+                              alt={p.name}
+                              className="w-full h-full object-contain group-hover:scale-[1.04] transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]"
+                            />
+                          </div>
+                          <div className="mt-2 font-mono text-[11px] uppercase tracking-[0.04em] text-[#222222] truncate">
+                            {p.name}
+                          </div>
+                        </button>
+                      ))
+                    )
+                  ) : (
+                    activeMegaMenu.featured.map((item) => {
+                      const liveProd = productBySku.get(item.sku);
+                      return (
+                        <button
+                          key={item.sku}
+                          type="button"
+                          onClick={() => openQuickViewBySku(item.sku)}
+                          className="text-left group"
+                        >
+                          <div className="aspect-square w-full bg-[#F3F3F3] rounded-[4px] flex items-center justify-center p-4 overflow-hidden">
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={liveProd?.image_url || item.fallbackImage}
+                              alt={item.label}
+                              className="w-full h-full object-contain group-hover:scale-[1.04] transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]"
+                            />
+                          </div>
+                          <div className="mt-2 font-mono text-[11px] uppercase tracking-[0.04em] text-[#222222] truncate">
+                            {item.label}
+                          </div>
+                        </button>
+                      );
+                    })
+                  )}
                 </div>
 
-                <div className="flex gap-2.5 overflow-x-auto pb-3 -mx-1 px-1 snap-x">
-                  {activeMobileMega.featured.map((item) => {
-                    const liveProd = productBySku.get(item.sku);
-                    return (
+                <div className="col-span-3 flex flex-col gap-1.5">
+                  {filteredRows.length === 0 ? (
+                    <div className="px-3 py-2.5 rounded-[4px] bg-[#F3F3F3] font-mono text-[10px] uppercase text-black/50">
+                      No matching links
+                    </div>
+                  ) : (
+                    filteredRows.map((row) => (
                       <button
-                        key={item.sku}
+                        key={row.label}
                         type="button"
-                        onClick={() => openQuickViewBySku(item.sku)}
-                        className="shrink-0 w-[162px] snap-start text-left group"
+                        onClick={() => openCollection(row.key, true)}
+                        className="w-full flex items-center justify-between px-3 py-2.5 rounded-[4px] bg-[#F3F3F3] hover:bg-white transition-colors duration-150 font-mono text-[11px] uppercase tracking-[0.04em] text-black text-left"
                       >
-                        <div className="aspect-square w-full bg-[#F3F3F3] rounded-[4px] flex items-center justify-center p-3 overflow-hidden">
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src={liveProd?.image_url || item.fallbackImage}
-                            alt={item.label}
-                            className="w-full h-full object-contain group-hover:scale-[1.03] transition-transform duration-300"
-                          />
-                        </div>
-                        <div className="mt-2 font-mono text-[11px] uppercase tracking-[0.04em] text-[#222222] truncate">
-                          {item.label}
-                        </div>
+                        <span>{row.label}</span>
+                        {renderMegaRowIcon(row.icon)}
                       </button>
-                    );
-                  })}
-                </div>
-
-                <div className="mt-3 flex flex-col gap-1.5">
-                  {activeMobileMega.rows.map((row) => (
-                    <button
-                      key={row.label}
-                      type="button"
-                      onClick={() => openCollection(row.key, true)}
-                      className="w-full flex items-center justify-between px-3.5 py-3 rounded-[4px] bg-[#F3F3F3] hover:bg-white transition-colors font-mono text-[11px] uppercase tracking-[0.04em] text-black text-left"
-                    >
-                      <span>{row.label}</span>
-                      {renderMegaRowIcon(row.icon)}
-                    </button>
-                  ))}
+                    ))
+                  )}
                 </div>
               </div>
-            )}
-
-            <div className="pt-4 mt-6 border-t border-black/10 flex items-center justify-between text-[11px] font-mono uppercase text-black/80">
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  setMobileSubMenu(null);
-                  setAccountOpen(true);
-                }}
-              >
-                MY ORDERS ({orders.length})
-              </button>
-              {isStaff && (
-                <Link href="/" className="hover:text-black">
-                  CONSOLE
-                </Link>
-              )}
             </div>
-          </div>
-        )}
+          );
+        })()}
+
+        {/* Mobile 2-Level Drill-Down Navigation Sheet (1:1 nothing.tech + Search) */}
+        {mobileMenuOpen && (() => {
+          const mq = mobileSearch.trim().toLowerCase();
+          const mobileMatchedProducts = mq
+            ? allProducts
+                .filter(
+                  (p) =>
+                    p.name.toLowerCase().includes(mq) ||
+                    p.sku.toLowerCase().includes(mq) ||
+                    (p.category_name || "").toLowerCase().includes(mq) ||
+                    (p.tags || []).some((t) => t.toLowerCase().includes(mq))
+                )
+                .slice(0, 8)
+            : [];
+          const mobileMatchedLinks = mq
+            ? COLLECTION_TABS.filter((t) => t.label.toLowerCase().includes(mq))
+            : [];
+
+          return (
+            <div className="md:hidden rounded-[4px] bg-[#E4E4E4]/95 backdrop-blur-md text-black p-4 border border-black/5 min-h-[calc(100svh-120px)] max-h-[calc(100svh-120px)] overflow-y-auto flex flex-col justify-between anim-popover-in">
+              <div>
+                <div className="mb-4 px-3 py-2 rounded-[4px] bg-[#F3F3F3] border border-black/10 focus-within:border-black/40 flex items-center gap-2 transition-colors">
+                  <Search className="w-3.5 h-3.5 text-black/60 shrink-0" />
+                  <input
+                    type="text"
+                    value={mobileSearch}
+                    onChange={(e) => setMobileSearch(e.target.value)}
+                    placeholder="Search hardware & categories..."
+                    aria-label="Search store menu"
+                    className="w-full min-w-0 bg-transparent font-mono text-[11px] uppercase tracking-[0.04em] text-black placeholder:text-black/45 focus:outline-none"
+                  />
+                  {mobileSearch && (
+                    <button
+                      type="button"
+                      aria-label="Clear mobile search"
+                      onClick={() => setMobileSearch("")}
+                      className="text-black/50 hover:text-black"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                {mq ? (
+                  <div className="space-y-4 anim-fade-in">
+                    {mobileMatchedProducts.length > 0 && (
+                      <div className="space-y-2">
+                        <div className="font-mono text-[10px] uppercase tracking-[0.06em] text-black/60">
+                          HARDWARE ({mobileMatchedProducts.length})
+                        </div>
+                        <div className="flex gap-2.5 overflow-x-auto pb-4 -mx-1 px-1 snap-x">
+                          {mobileMatchedProducts.map((p) => (
+                            <button
+                              key={p.sku}
+                              type="button"
+                              onClick={() => openQuickViewBySku(p.sku)}
+                              className="shrink-0 w-[148px] snap-start text-left group"
+                            >
+                              <div className="aspect-square w-full bg-[#F3F3F3] rounded-[4px] flex items-center justify-center p-3 overflow-hidden">
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img
+                                  src={p.image_url || OFFICIAL_MEDIA.categoryPhones}
+                                  alt={p.name}
+                                  className="w-full h-full object-contain group-hover:scale-[1.03] transition-transform duration-300"
+                                />
+                              </div>
+                              <div className="mt-1.5 font-mono text-[11px] uppercase tracking-[0.04em] text-[#222222] truncate">
+                                {p.name}
+                              </div>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {mobileMatchedLinks.length > 0 && (
+                      <div className="space-y-1.5">
+                        <div className="font-mono text-[10px] uppercase tracking-[0.06em] text-black/60">
+                          COLLECTIONS ({mobileMatchedLinks.length})
+                        </div>
+                        {mobileMatchedLinks.map((t) => (
+                          <button
+                            key={t.key}
+                            type="button"
+                            onClick={() => openCollection(t.key, true)}
+                            className="w-full flex items-center justify-between px-3.5 py-3 rounded-[4px] bg-[#F3F3F3] hover:bg-white transition-colors font-mono text-[11px] uppercase tracking-[0.04em] text-black text-left"
+                          >
+                            <span>{t.label}</span>
+                            <ChevronRight className="w-3.5 h-3.5 text-black/70" />
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    {mobileMatchedProducts.length === 0 && mobileMatchedLinks.length === 0 && (
+                      <div className="py-10 text-center font-mono text-[11px] uppercase text-black/60">
+                        No matches for &ldquo;{mobileSearch.trim()}&rdquo;
+                      </div>
+                    )}
+                  </div>
+                ) : !activeMobileMega ? (
+                  <nav
+                    key="mobile-root"
+                    aria-label="Mobile store categories"
+                    className={`flex flex-col gap-3 pt-1 ${
+                      mobileNavDirection === "back" ? "anim-slide-from-left" : ""
+                    }`}
+                  >
+                    {HEADER_LINKS.map((item) => (
+                      <button
+                        key={item.key}
+                        type="button"
+                        onClick={() => {
+                          if (item.hoverMenu) {
+                            setMobileNavDirection("forward");
+                            setMobileSubMenu(item.hoverMenu);
+                          } else {
+                            openCollection(item.key, true);
+                          }
+                        }}
+                        className="flex items-center gap-3 py-1 text-left font-doto text-[26px] leading-[1.15] tracking-[0.06em] uppercase text-black hover:opacity-75 transition-opacity"
+                      >
+                        <span>{item.label}</span>
+                        {item.hoverMenu && <ChevronRight className="w-5 h-5 text-black/60" />}
+                      </button>
+                    ))}
+                  </nav>
+                ) : (
+                  <div key={`mobile-sub-${activeMobileMega.title}`} className="anim-slide-from-right">
+                    <div className="relative flex items-center justify-center pb-4">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMobileNavDirection("back");
+                          setMobileSubMenu(null);
+                        }}
+                        aria-label="Back to navigation menu"
+                        className="absolute left-0 h-8 w-8 flex items-center justify-start text-black/80 hover:text-black transition-colors"
+                      >
+                        <ChevronLeft className="w-4 h-4" />
+                      </button>
+                      <span className="font-mono text-[12px] uppercase tracking-[0.06em] text-black">
+                        {activeMobileMega.title}
+                      </span>
+                    </div>
+
+                    <div className="flex gap-2.5 overflow-x-auto pb-4 -mx-1 px-1 snap-x">
+                      {activeMobileMega.featured.map((item) => {
+                        const liveProd = productBySku.get(item.sku);
+                        return (
+                          <button
+                            key={item.sku}
+                            type="button"
+                            onClick={() => openQuickViewBySku(item.sku)}
+                            className="shrink-0 w-[162px] snap-start text-left group"
+                          >
+                            <div className="aspect-square w-full bg-[#F3F3F3] rounded-[4px] flex items-center justify-center p-3 overflow-hidden">
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                src={liveProd?.image_url || item.fallbackImage}
+                                alt={item.label}
+                                className="w-full h-full object-contain group-hover:scale-[1.03] transition-transform duration-300"
+                              />
+                            </div>
+                            <div className="mt-2 font-mono text-[11px] uppercase tracking-[0.04em] text-[#222222] truncate">
+                              {item.label}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="mt-3 flex flex-col gap-1.5">
+                      {activeMobileMega.rows.map((row) => (
+                        <button
+                          key={row.label}
+                          type="button"
+                          onClick={() => openCollection(row.key, true)}
+                          className="w-full flex items-center justify-between px-3.5 py-3 rounded-[4px] bg-[#F3F3F3] hover:bg-white transition-colors font-mono text-[11px] uppercase tracking-[0.04em] text-black text-left"
+                        >
+                          <span>{row.label}</span>
+                          {renderMegaRowIcon(row.icon)}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="pt-4 mt-6 border-t border-black/10 flex items-center justify-between text-[11px] font-mono uppercase text-black/80">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    setMobileSubMenu(null);
+                    setMobileSearch("");
+                    setAccountOpen(true);
+                  }}
+                >
+                  MY ORDERS ({orders.length})
+                </button>
+                {isStaff && (
+                  <Link href="/" className="hover:text-black">
+                    CONSOLE
+                  </Link>
+                )}
+              </div>
+            </div>
+          );
+        })()}
       </header>
 
       {/* Status Notice Banner */}
       {(notice || error) && (
-        <div className="fixed bottom-4 right-4 z-50 max-w-md rounded-[6px] border border-black/15 bg-white px-4 py-3 text-xs font-mono text-black shadow-none flex items-start gap-3">
+        <div className="fixed bottom-4 right-4 z-50 max-w-md rounded-[6px] border border-black/15 bg-white px-4 py-3 text-xs font-mono text-black shadow-none flex items-start gap-3 anim-toast-in">
           <div className="flex-1">
             {notice && <div className="text-[#246B34]">{notice}</div>}
             {error && <div className="text-[#C8161E]">[ERROR: {error}]</div>}
@@ -1118,7 +1362,7 @@ export default function ShopPage() {
         id="collection-grid"
         className={viewMode === "collection" ? "pt-32 sm:pt-36 pb-16" : "pt-12 pb-16"}
       >
-        <div className="max-w-[1440px] mx-auto">
+        <div key={`${viewMode}-${activeCollection}`} className="max-w-[1440px] mx-auto anim-page-enter">
           <h1 className="font-doto text-4xl sm:text-5xl lg:text-[56px] uppercase tracking-[0.04em] text-black text-center px-4 mb-10 sm:mb-14">
             {COLLECTION_TITLES[activeCollection]}
           </h1>
@@ -1205,7 +1449,7 @@ export default function ShopPage() {
                       setQuickViewProduct(p);
                       setQvQty(1);
                     }}
-                    className="relative flex flex-col items-center rounded-[8px] bg-[#ECECEC] pt-6 pb-10 lg:pt-8 lg:pb-12 cursor-pointer group"
+                    className="relative flex flex-col items-center rounded-[8px] bg-[#ECECEC] pt-6 pb-10 lg:pt-8 lg:pb-12 cursor-pointer group transition-transform duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5"
                   >
                     <div className="w-full px-10 sm:px-12 lg:px-14 aspect-square flex items-center justify-center">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -1365,11 +1609,11 @@ export default function ShopPage() {
       {/* 1:1 nothing.tech FILTER & SORT Modal */}
       {filterModalOpen && (
         <div
-          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 anim-fade-in"
           onClick={() => setFilterModalOpen(false)}
         >
           <div
-            className="w-full max-w-[540px] rounded-[8px] bg-white text-black p-6 space-y-6 max-h-[90vh] overflow-y-auto"
+            className="w-full max-w-[540px] rounded-[8px] bg-white text-black p-6 space-y-6 max-h-[90vh] overflow-y-auto anim-modal-in"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between pb-3 border-b border-black/15">

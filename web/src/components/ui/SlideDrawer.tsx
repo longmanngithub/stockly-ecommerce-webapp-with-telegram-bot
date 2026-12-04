@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useEffect } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 
 export function SlideDrawer({
@@ -20,6 +21,44 @@ export function SlideDrawer({
   footer?: React.ReactNode;
   widthClass?: string;
 }) {
+  const [rendered, setRendered] = useState(false);
+  const [visible, setVisible] = useState(false);
+  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    if (closeTimerRef.current) {
+      clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+
+    if (open) {
+      let raf2 = 0;
+      const raf1 = requestAnimationFrame(() => {
+        setRendered(true);
+        raf2 = requestAnimationFrame(() => setVisible(true));
+      });
+      return () => {
+        cancelAnimationFrame(raf1);
+        if (raf2) cancelAnimationFrame(raf2);
+      };
+    }
+
+    const raf = requestAnimationFrame(() => {
+      setVisible(false);
+    });
+    closeTimerRef.current = setTimeout(() => {
+      setRendered(false);
+    }, 240);
+
+    return () => {
+      cancelAnimationFrame(raf);
+      if (closeTimerRef.current) {
+        clearTimeout(closeTimerRef.current);
+        closeTimerRef.current = null;
+      }
+    };
+  }, [open]);
+
   useEffect(() => {
     if (!open) return;
     const prevOverflow = document.body.style.overflow;
@@ -34,9 +73,9 @@ export function SlideDrawer({
     };
   }, [open, onClose]);
 
-  if (!open) return null;
+  if (!rendered || typeof document === "undefined") return null;
 
-  return (
+  return createPortal(
     <div
       className="fixed inset-0 z-50 flex items-end md:items-stretch md:justify-end"
       role="dialog"
@@ -44,12 +83,18 @@ export function SlideDrawer({
       aria-label={title}
     >
       <div
-        className="fixed inset-0 bg-black/55 transition-opacity"
+        className={`fixed inset-0 bg-black/55 transition-opacity duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+          visible ? "opacity-100" : "opacity-0"
+        }`}
         onClick={onClose}
       />
 
       <div
-        className={`relative z-10 w-full ${widthClass} max-h-[90vh] md:max-h-full md:h-full bg-[var(--surface)] border-t md:border-t-0 md:border-l border-[var(--border-visible)] rounded-t-[16px] md:rounded-none flex flex-col`}
+        className={`relative z-10 w-full ${widthClass} max-h-[90vh] md:max-h-full md:h-full bg-[var(--surface)] border-t md:border-t-0 md:border-l border-[var(--border-visible)] rounded-t-[16px] md:rounded-none flex flex-col transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+          visible
+            ? "translate-y-0 md:translate-x-0"
+            : "translate-y-full md:translate-y-0 md:translate-x-full"
+        }`}
       >
         <div className="px-5 py-4 border-b border-[var(--border)] flex items-start justify-between gap-3 shrink-0">
           <div className="min-w-0">
@@ -66,7 +111,7 @@ export function SlideDrawer({
             type="button"
             onClick={onClose}
             aria-label="Close panel"
-            className="h-10 w-10 rounded-full border border-[var(--border-visible)] flex items-center justify-center text-[var(--text-primary)] hover:bg-[var(--surface-raised)] shrink-0"
+            className="h-10 w-10 rounded-full border border-[var(--border-visible)] flex items-center justify-center text-[var(--text-primary)] hover:bg-[var(--surface-raised)] active:scale-95 transition-all duration-150 shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
@@ -80,6 +125,7 @@ export function SlideDrawer({
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

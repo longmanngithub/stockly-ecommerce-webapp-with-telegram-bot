@@ -27,7 +27,7 @@ export function KanbanBoard<T extends { id: number | string }>({
   const [dragOverCol, setDragOverCol] = useState<string | null>(null);
 
   return (
-    <div className="flex gap-3 overflow-x-auto pb-3 snap-x">
+    <div className="flex gap-3 overflow-x-auto pb-3 snap-x anim-page-enter">
       {columns.map((col) => {
         const isOver = dragOverCol === col.key;
         return (
@@ -52,7 +52,7 @@ export function KanbanBoard<T extends { id: number | string }>({
               }
               setDraggingId(null);
             }}
-            className={`min-w-[260px] w-[280px] shrink-0 snap-start border rounded-[12px] p-3 flex flex-col gap-2.5 ${
+            className={`min-w-[260px] w-[280px] shrink-0 snap-start border rounded-[12px] p-3 flex flex-col gap-2.5 transition-colors duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] ${
               isOver ? "border-[var(--accent)]" : "border-[var(--border)]"
             }`}
           >
@@ -86,8 +86,8 @@ export function KanbanBoard<T extends { id: number | string }>({
                       setDragOverCol(null);
                     }}
                     onClick={() => onCardClick?.(item)}
-                    className={`nd-card p-3 space-y-2 transition-colors ${
-                      onCardClick ? "cursor-pointer hover:border-[var(--border-visible)]" : ""
+                    className={`nd-card p-3 space-y-2 transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+                      onCardClick ? "cursor-pointer hover:border-[var(--border-visible)] hover:-translate-y-0.5 active:translate-y-0" : ""
                     }`}
                   >
                     {renderCard(item)}
