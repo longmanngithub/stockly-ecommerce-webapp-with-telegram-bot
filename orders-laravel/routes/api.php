@@ -150,6 +150,7 @@ Route::middleware([AuthenticateEnterpriseRequest::class, 'throttle:120,1'])->gro
 
     Route::get('/settings', [SettingsController::class, 'show'])->middleware('permission:settings.manage');
     Route::patch('/settings', [SettingsController::class, 'update'])->middleware('permission:settings.manage');
+    Route::post('/settings/test-email', [SettingsController::class, 'sendTestEmail'])->middleware('permission:settings.manage');
 
     Route::get('/scheduled-jobs', [ScheduledJobController::class, 'index'])->middleware('permission:settings.manage');
     Route::post('/scheduled-jobs/{code}/run', [ScheduledJobController::class, 'run'])->middleware('permission:settings.manage');

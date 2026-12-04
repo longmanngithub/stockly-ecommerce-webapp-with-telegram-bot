@@ -254,15 +254,13 @@ final class OrderController extends Controller
         }
         $order->save();
 
-        \App\Models\MailMessage::create([
-            'model' => 'sale.order',
-            'res_id' => $order->id,
-            'channel' => 'email',
-            'recipient' => $order->partner?->email ?? 'customer',
-            'subject' => "Quotation {$order->name} Sent",
-            'body' => "Quotation {$order->name} totaling \${$order->amount_total} was emailed to {$order->partner?->name}. Valid until {$order->validity_date?->toDateString()}.",
-            'status' => 'sent',
-        ]);
+        \App\Services\SmtpMailer::send(
+            $order->partner?->email ?? '',
+            "Quotation {$order->name} Sent",
+            "Quotation {$order->name} totaling \${$order->amount_total} was emailed to {$order->partner?->name}. Valid until {$order->validity_date?->toDateString()}.",
+            'sale.order',
+            $order->id,
+        );
         \App\Services\AuditLogger::record('order.quotation_sent', 'sale_order', $order->name, [], $request->attributes->get('auth_user'), $request);
 
         return response()->json($this->serializeOrder($order->fresh(['partner', 'lines', 'messages']), includeMessages: true));

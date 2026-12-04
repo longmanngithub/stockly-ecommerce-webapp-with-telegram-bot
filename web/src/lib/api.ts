@@ -712,6 +712,14 @@ export interface PlatformSettings {
   s3_enabled: boolean;
   telegram_bot_username?: string | null;
   onboarding_completed_at?: string | null;
+  smtp_enabled?: boolean;
+  smtp_host?: string;
+  smtp_port?: number;
+  smtp_encryption?: string;
+  smtp_username?: string | null;
+  smtp_has_password?: boolean;
+  smtp_from_address?: string | null;
+  smtp_from_name?: string | null;
 }
 
 export interface Invoice {
@@ -1463,10 +1471,15 @@ export const api = {
       { method: "POST", body: JSON.stringify(body) }
     ),
   getSettings: () => apiFetch<{ settings: PlatformSettings }>("/api/proxy/orders/api/settings"),
-  updateSettings: (body: Partial<PlatformSettings>) =>
+  updateSettings: (body: Partial<PlatformSettings> & { smtp_password?: string }) =>
     apiFetch<{ settings: PlatformSettings }>("/api/proxy/orders/api/settings", {
       method: "PATCH",
       body: JSON.stringify(body),
+    }),
+  sendTestEmail: (to: string) =>
+    apiFetch<{ ok: boolean; message: string }>("/api/proxy/orders/api/settings/test-email", {
+      method: "POST",
+      body: JSON.stringify({ to }),
     }),
   updateProfile: (body: { name?: string; avatar_url?: string | null }) =>
     apiFetch<AuthUser>("/api/proxy/orders/api/account/profile", {

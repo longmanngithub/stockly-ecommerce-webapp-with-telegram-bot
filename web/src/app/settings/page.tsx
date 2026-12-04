@@ -2,9 +2,10 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Compass, Play, Trash2 } from "lucide-react";
+import { Compass, Mail, Play, Send, Trash2 } from "lucide-react";
 import { AppShell } from "@/components/shell/AppShell";
 import { PhotoUploader } from "@/components/ui/PhotoUploader";
+import { PopoverSelect } from "@/components/ui/PopoverSelect";
 import { SkeletonBox, SkeletonProvider } from "@/components/ui/Skeleton";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { ToggleSwitch } from "@/components/ui/ToggleSwitch";
@@ -34,6 +35,17 @@ export default function SettingsPage() {
   const [taxRate, setTaxRate] = useState("0");
   const [autoReplenish, setAutoReplenish] = useState(true);
 
+  // Gmail SMTP state
+  const [smtpEnabled, setSmtpEnabled] = useState(false);
+  const [smtpHost, setSmtpHost] = useState("smtp.gmail.com");
+  const [smtpPort, setSmtpPort] = useState("587");
+  const [smtpEncryption, setSmtpEncryption] = useState("tls");
+  const [smtpUsername, setSmtpUsername] = useState("");
+  const [smtpPassword, setSmtpPassword] = useState("");
+  const [smtpFromAddress, setSmtpFromAddress] = useState("");
+  const [smtpFromName, setSmtpFromName] = useState("Stockly");
+  const [testEmailTo, setTestEmailTo] = useState("");
+
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
@@ -45,6 +57,7 @@ export default function SettingsPage() {
       setUser(meRes.user);
       setName(meRes.user.name);
       setAvatarUrl(meRes.user.avatar_url || "");
+      setTestEmailTo((prev) => prev || meRes.user.email || "");
 
       const sesRes = await api.listSessions();
       setSessions(sesRes.data || []);
@@ -56,6 +69,13 @@ export default function SettingsPage() {
         setCompanyLogo(setRes.settings.company_logo_url || "");
         setTaxRate(String(setRes.settings.default_tax_rate ?? 0));
         setAutoReplenish(setRes.settings.auto_replenish_enabled);
+        setSmtpEnabled(Boolean(setRes.settings.smtp_enabled));
+        setSmtpHost(setRes.settings.smtp_host || "smtp.gmail.com");
+        setSmtpPort(String(setRes.settings.smtp_port ?? 587));
+        setSmtpEncryption(setRes.settings.smtp_encryption || "tls");
+        setSmtpUsername(setRes.settings.smtp_username || "");
+        setSmtpFromAddress(setRes.settings.smtp_from_address || "");
+        setSmtpFromName(setRes.settings.smtp_from_name || "Stockly");
         setJobs(jobRes.data || []);
       }
     } catch (err) {
@@ -117,6 +137,51 @@ export default function SettingsPage() {
       setNotice("[SAVED] Platform settings updated.");
     } catch (err) {
       setError(parseApiError(err, "Unable to save platform settings"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveSmtpSettings(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const payload: Partial<PlatformSettings> & { smtp_password?: string } = {
+        smtp_enabled: smtpEnabled,
+        smtp_host: smtpHost.trim() || "smtp.gmail.com",
+        smtp_port: Number(smtpPort) || 587,
+        smtp_encryption: smtpEncryption,
+        smtp_username: smtpUsername.trim() || null,
+        smtp_from_address: (smtpFromAddress.trim() || smtpUsername.trim()) || null,
+        smtp_from_name: smtpFromName.trim() || "Stockly",
+      };
+      if (smtpPassword.trim()) {
+        payload.smtp_password = smtpPassword.trim();
+      }
+      const res = await api.updateSettings(payload);
+      setSettings(res.settings);
+      setSmtpPassword("");
+      setNotice("[SAVED] Gmail SMTP configuration updated.");
+    } catch (err) {
+      setError(parseApiError(err, "Unable to save Gmail SMTP settings"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSendTestEmail(e: React.FormEvent) {
+    e.preventDefault();
+    if (!testEmailTo.trim()) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const res = await api.sendTestEmail(testEmailTo.trim());
+      setNotice(`[EMAIL SENT] ${res.message}`);
+    } catch (err) {
+      setError(parseApiError(err, "Test email failed"));
     } finally {
       setBusy(false);
     }
@@ -301,6 +366,140 @@ export default function SettingsPage() {
                 />
                 <button type="submit" disabled={busy} className="nd-btn-primary h-11 px-6">
                   Save Platform Defaults
+                </button>
+              </form>
+            </section>
+          )}
+
+          {/* Email & Gmail SMTP Delivery (Admin / Super Admin) */}
+          {settings && (
+            <section className="nd-section space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Mail className="w-4 h-4 text-[var(--accent)]" />
+                  <h2 className="font-doto text-xl text-[var(--text-display)]">
+                    Email &amp; Gmail SMTP
+                  </h2>
+                </div>
+                <StatusBadge
+                  value={smtpEnabled && settings.smtp_has_password ? "active" : "draft"}
+                  label={smtpEnabled && settings.smtp_has_password ? "SMTP Active" : "Not Configured"}
+                />
+              </div>
+
+              <p className="text-xs font-mono text-[var(--text-secondary)]">
+                Dispatches order confirmations, delivery alerts, quotation emails, and password resets via Gmail SMTP (`smtp.gmail.com`). Use a 16-character Google App Password with 2-Step Verification enabled.
+              </p>
+
+              <form onSubmit={saveSmtpSettings} className="space-y-4">
+                <ToggleSwitch
+                  checked={smtpEnabled}
+                  onChange={setSmtpEnabled}
+                  label="Enable Gmail SMTP Delivery"
+                  hint="When disabled, outbound messages are still recorded in the notification audit log"
+                />
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="label-tech block mb-1.5">SMTP Host</label>
+                    <input
+                      value={smtpHost}
+                      onChange={(e) => setSmtpHost(e.target.value)}
+                      placeholder="smtp.gmail.com"
+                      className="h-11 w-full px-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm font-mono text-[var(--text-display)]"
+                    />
+                  </div>
+                  <div>
+                    <label className="label-tech block mb-1.5">Port</label>
+                    <input
+                      type="number"
+                      value={smtpPort}
+                      onChange={(e) => setSmtpPort(e.target.value)}
+                      placeholder="587"
+                      className="h-11 w-full px-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm font-mono text-[var(--text-display)]"
+                    />
+                  </div>
+                  <div>
+                    <label className="label-tech block mb-1.5">Encryption</label>
+                    <PopoverSelect
+                      value={smtpEncryption}
+                      onChange={(v) => {
+                        setSmtpEncryption(v);
+                        if (v === "ssl" && smtpPort === "587") setSmtpPort("465");
+                        if (v === "tls" && smtpPort === "465") setSmtpPort("587");
+                      }}
+                      options={[
+                        { value: "tls", label: "STARTTLS (587)" },
+                        { value: "ssl", label: "SSL/TLS (465)" },
+                      ]}
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="label-tech block mb-1.5">Gmail Address (Username)</label>
+                    <input
+                      type="email"
+                      value={smtpUsername}
+                      onChange={(e) => setSmtpUsername(e.target.value)}
+                      placeholder="notifications@gmail.com"
+                      className="h-11 w-full px-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm font-mono text-[var(--text-display)]"
+                    />
+                  </div>
+                  <div>
+                    <label className="label-tech block mb-1.5">Gmail App Password</label>
+                    <input
+                      type="password"
+                      value={smtpPassword}
+                      onChange={(e) => setSmtpPassword(e.target.value)}
+                      placeholder={settings.smtp_has_password ? "•••••••••••••••• (saved)" : "16-char Google App Password"}
+                      className="h-11 w-full px-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm font-mono text-[var(--text-display)]"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="label-tech block mb-1.5">From Address</label>
+                    <input
+                      type="email"
+                      value={smtpFromAddress}
+                      onChange={(e) => setSmtpFromAddress(e.target.value)}
+                      placeholder={smtpUsername || "noreply@stockly.io"}
+                      className="h-11 w-full px-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm font-mono text-[var(--text-display)]"
+                    />
+                  </div>
+                  <div>
+                    <label className="label-tech block mb-1.5">Sender Name</label>
+                    <input
+                      value={smtpFromName}
+                      onChange={(e) => setSmtpFromName(e.target.value)}
+                      placeholder="Stockly Store"
+                      className="h-11 w-full px-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm text-[var(--text-display)]"
+                    />
+                  </div>
+                </div>
+
+                <button type="submit" disabled={busy} className="nd-btn-primary h-11 px-6">
+                  Save SMTP Configuration
+                </button>
+              </form>
+
+              <form onSubmit={handleSendTestEmail} className="pt-4 border-t border-[var(--border)] flex flex-col sm:flex-row gap-3 items-end">
+                <div className="flex-1 w-full">
+                  <label className="label-tech block mb-1.5">Verify SMTP Connection — Send Test Email</label>
+                  <input
+                    type="email"
+                    required
+                    value={testEmailTo}
+                    onChange={(e) => setTestEmailTo(e.target.value)}
+                    placeholder="recipient@gmail.com"
+                    className="h-11 w-full px-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm font-mono text-[var(--text-display)]"
+                  />
+                </div>
+                <button type="submit" disabled={busy} className="nd-btn-secondary h-11 px-5 shrink-0 gap-2">
+                  <Send className="w-3.5 h-3.5" /> Send Test Email
                 </button>
               </form>
             </section>

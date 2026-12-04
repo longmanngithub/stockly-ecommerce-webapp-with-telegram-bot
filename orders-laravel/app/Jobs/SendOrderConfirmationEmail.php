@@ -2,8 +2,8 @@
 
 namespace App\Jobs;
 
-use App\Models\MailMessage;
 use App\Models\SaleOrder;
+use App\Services\SmtpMailer;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -21,22 +21,21 @@ class SendOrderConfirmationEmail implements ShouldQueue
     public function handle(): void
     {
         $order = $this->order->loadMissing('partner', 'lines');
-        $email = $order->partner?->email ?? 'customer@example.com';
+        $email = $order->partner?->email ?? '';
+        $body = sprintf(
+            "Hello %s,\n\nYour order %s has been confirmed for a total of \$%.2f USD.\nItems: %d",
+            $order->partner?->name ?? 'Customer',
+            $order->name,
+            $order->amount_total,
+            $order->lines->count()
+        );
 
-        MailMessage::create([
-            'model' => 'sale.order',
-            'res_id' => $order->id,
-            'channel' => 'email',
-            'recipient' => $email,
-            'subject' => "Order Confirmation: {$order->name}",
-            'body' => sprintf(
-                "Hello %s,\n\nYour order %s has been confirmed for a total of $%.2f USD.\nItems: %d",
-                $order->partner?->name ?? 'Customer',
-                $order->name,
-                $order->amount_total,
-                $order->lines->count()
-            ),
-            'status' => 'sent',
-        ]);
+        SmtpMailer::send(
+            $email,
+            "Order Confirmation: {$order->name}",
+            $body,
+            'sale.order',
+            $order->id,
+        );
     }
 }

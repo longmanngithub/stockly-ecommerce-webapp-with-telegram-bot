@@ -6,8 +6,10 @@ use App\Models\AuthToken;
 use App\Models\PlatformSetting;
 use App\Models\User;
 use App\Services\AuditLogger;
+use App\Services\SmtpMailer;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Hash;
 
 final class SettingsController extends Controller
@@ -30,15 +32,41 @@ final class SettingsController extends Controller
             'auto_replenish_enabled' => ['nullable', 'boolean'],
             's3_enabled' => ['nullable', 'boolean'],
             'telegram_bot_username' => ['nullable', 'string', 'max:80'],
+            'smtp_enabled' => ['nullable', 'boolean'],
+            'smtp_host' => ['nullable', 'string', 'max:120'],
+            'smtp_port' => ['nullable', 'integer', 'min:1', 'max:65535'],
+            'smtp_encryption' => ['nullable', 'string', 'in:tls,ssl'],
+            'smtp_username' => ['nullable', 'string', 'max:160'],
+            'smtp_password' => ['nullable', 'string', 'max:256'],
+            'smtp_from_address' => ['nullable', 'email', 'max:160'],
+            'smtp_from_name' => ['nullable', 'string', 'max:120'],
         ]);
 
         $settings = PlatformSetting::current();
+        $password = $data['smtp_password'] ?? null;
+        unset($data['smtp_password']);
+
         $settings->fill($data);
+        if (is_string($password) && trim($password) !== '') {
+            $settings->smtp_password_enc = Crypt::encryptString(trim($password));
+        }
         $settings->save();
 
-        AuditLogger::record('platform.settings_updated', 'platform_setting', (string) $settings->id, $data, $request->attributes->get('auth_user'), $request);
+        AuditLogger::record('platform.settings_updated', 'platform_setting', (string) $settings->id, array_keys($data), $request->attributes->get('auth_user'), $request);
 
-        return response()->json(['settings' => $settings]);
+        return response()->json(['settings' => $settings->fresh()]);
+    }
+
+    public function sendTestEmail(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'to' => ['required', 'email'],
+        ]);
+
+        $res = SmtpMailer::sendTest($data['to']);
+        AuditLogger::record('platform.smtp_test', 'platform_setting', '1', ['to' => $data['to'], 'ok' => $res['ok']], $request->attributes->get('auth_user'), $request);
+
+        return response()->json($res, $res['ok'] ? 200 : 422);
     }
 
     public function profile(Request $request): JsonResponse

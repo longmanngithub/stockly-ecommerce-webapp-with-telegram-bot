@@ -149,15 +149,13 @@ final class AuthController extends Controller
                 ['token' => hash('sha256', $resetToken), 'created_at' => now()]
             );
 
-            MailMessage::create([
-                'model' => 'res.users',
-                'res_id' => $user->id,
-                'channel' => 'email',
-                'recipient' => $email,
-                'subject' => 'Stockly Password Reset Request',
-                'body' => "Reset token (valid 30 minutes): {$resetToken}",
-                'status' => 'sent',
-            ]);
+            \App\Services\SmtpMailer::send(
+                $email,
+                'Stockly Password Reset Request',
+                "Reset token (valid 30 minutes): {$resetToken}",
+                'res.users',
+                $user->id,
+            );
 
             AuditLogger::record('auth.password_reset_requested', 'user', (string) $user->id, [], $user, $request);
         }
