@@ -9,7 +9,8 @@ import { handleBotCommand, isHttpsUrl } from "./commands.js";
 import { stripHtml } from "./format.js";
 import { subscribeRedisEvents } from "./pubsub.js";
 
-const port = Number.parseInt(process.env.BOT_HTTP_PORT || "8090", 10);
+const port = Number.parseInt(process.env.PORT || process.env.BOT_HTTP_PORT || "8090", 10);
+const isServerless = Boolean(process.env.VERCEL || process.env.TELEGRAM_WEBHOOK_MODE === "true");
 const frontendUrl = (process.env.FRONTEND_URL || "http://localhost:3000").trim();
 const envToken = (process.env.TELEGRAM_BOT_TOKEN || "").trim();
 const envAdmins = (process.env.TELEGRAM_ADMIN_CHAT_IDS || "")
@@ -170,20 +171,22 @@ function scheduleReconcile(): void {
   });
 }
 
-// Initial Vault sync + instant Redis Pub/Sub hot-reload + 15s safety reconcile
-scheduleReconcile();
-subscribeRedisEvents({
-  host: redisHost,
-  port: redisPort,
-  url: redisUrl || undefined,
-  onEvent: (evt) => {
-    if (evt.type === "integration.updated" && evt.provider === "telegram") {
-      console.log("telegram-bot: detected integration.updated event — hot-reloading bot config");
-      scheduleReconcile();
-    }
-  },
-});
-setInterval(() => scheduleReconcile(), 15_000);
+// Initial Vault sync + instant Redis Pub/Sub hot-reload (local polling mode only; Vercel uses webhook + stateless /simulate)
+if (!isServerless) {
+  scheduleReconcile();
+  subscribeRedisEvents({
+    host: redisHost,
+    port: redisPort,
+    url: redisUrl || undefined,
+    onEvent: (evt) => {
+      if (evt.type === "integration.updated" && evt.provider === "telegram") {
+        console.log("telegram-bot: detected integration.updated event — hot-reloading bot config");
+        scheduleReconcile();
+      }
+    },
+  });
+  setInterval(() => scheduleReconcile(), 15_000);
+}
 
 // Local HTTP server for healthchecks & Web UI Bot Command Simulator (`/simulate`)
 const server = http.createServer(async (req, res) => {
@@ -210,6 +213,7 @@ const server = http.createServer(async (req, res) => {
         chat_id?: string;
         role?: "customer" | "admin";
         username?: string;
+        first_name?: string;
       };
       const chatId = body.chat_id || (body.role === "admin" ? activeAdminChatIds[0] || "admin-demo" : "cust-demo");
       const providedSecret = String(req.headers["x-internal-secret"] || "");
@@ -222,7 +226,7 @@ const server = http.createServer(async (req, res) => {
         {
           chatId,
           username: body.username || (body.role === "admin" ? "stockly_admin" : "elena_vance"),
-          firstName: body.role === "admin" ? "Admin" : "Customer",
+          firstName: body.first_name || (body.role === "admin" ? "Admin" : "Customer"),
           adminChatIds: isSimAdmin ? [chatId] : [],
           frontendUrl,
           mode: isSimAdmin ? "ops" : "shop",

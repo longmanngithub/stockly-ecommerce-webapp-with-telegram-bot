@@ -58,6 +58,14 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true });
     }
 
+    if (update.callback_query?.id && token !== "") {
+      fetch(`https://api.telegram.org/bot${token}/answerCallbackQuery`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ callback_query_id: update.callback_query.id }),
+      }).catch(() => {});
+    }
+
     const simRes = await fetch(`${botUrl}/simulate`, {
       method: "POST",
       headers: {
@@ -68,6 +76,7 @@ export async function POST(req: NextRequest) {
         command: text,
         chat_id: chatId,
         username: update.message?.from?.username || update.callback_query?.from?.username,
+        first_name: update.message?.from?.first_name || update.callback_query?.from?.first_name,
       }),
     });
 
@@ -78,6 +87,7 @@ export async function POST(req: NextRequest) {
         buttons?: Array<
           Array<{ label: string; callbackData?: string; webAppUrl?: string; url?: string }>
         >;
+        replyKeyboard?: Array<Array<{ text: string; webAppUrl?: string }>>;
       };
       await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
         method: "POST",
@@ -101,6 +111,24 @@ export async function POST(req: NextRequest) {
             : undefined,
         }),
       });
+      if (reply.replyKeyboard && reply.replyKeyboard.length > 0) {
+        await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            chat_id: chatId,
+            text: "⌨️ <i>Keyboard shortcuts ready below.</i>",
+            parse_mode: "HTML",
+            reply_markup: {
+              keyboard: reply.replyKeyboard.map((row) =>
+                row.map((k) => (k.webAppUrl ? { text: k.text, web_app: { url: k.webAppUrl } } : { text: k.text }))
+              ),
+              resize_keyboard: true,
+              is_persistent: true,
+            },
+          }),
+        });
+      }
     }
 
     return NextResponse.json({ ok: true });

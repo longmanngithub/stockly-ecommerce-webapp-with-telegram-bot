@@ -1,6 +1,7 @@
 package providers
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"encoding/json"
@@ -9,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/smtp"
+	"os"
 	"strings"
 	"time"
 )
@@ -91,7 +93,27 @@ func TestConnection(ctx context.Context, provider string, pub map[string]string,
 		}
 		_ = json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&parsed)
 		if resp.StatusCode == 200 && parsed.OK {
-			return okRes(start, fmt.Sprintf("Connected to @%s (id=%d).", parsed.Result.Username, parsed.Result.ID), map[string]any{
+			webhookInfo := ""
+			frontendURL := strings.TrimRight(strings.TrimSpace(os.Getenv("FRONTEND_URL")), "/")
+			webhookSecret := strings.TrimSpace(sec["webhook_secret"])
+			if webhookSecret == "" {
+				webhookSecret = strings.TrimSpace(os.Getenv("TELEGRAM_WEBHOOK_SECRET"))
+			}
+			if strings.HasPrefix(frontendURL, "https://") && webhookSecret != "" {
+				whBody, _ := json.Marshal(map[string]any{
+					"url":          frontendURL + "/api/telegram/webhook",
+					"secret_token": webhookSecret,
+				})
+				whReq, _ := http.NewRequestWithContext(ctx, http.MethodPost, fmt.Sprintf("https://api.telegram.org/bot%s/setWebhook", tok), bytes.NewReader(whBody))
+				whReq.Header.Set("Content-Type", "application/json")
+				if whResp, whErr := client.Do(whReq); whErr == nil {
+					_ = whResp.Body.Close()
+					if whResp.StatusCode == 200 {
+						webhookInfo = " Webhook synced to " + frontendURL + "/api/telegram/webhook."
+					}
+				}
+			}
+			return okRes(start, fmt.Sprintf("Connected to @%s (id=%d).%s", parsed.Result.Username, parsed.Result.ID, webhookInfo), map[string]any{
 				"bot_username": parsed.Result.Username,
 				"bot_id":       parsed.Result.ID,
 			})

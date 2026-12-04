@@ -29,6 +29,12 @@
           "service": "integrations",
           "format": "url",
           "env": "INTEGRATIONS_URL"
+        },
+        {
+          "type": "service",
+          "service": "bot",
+          "format": "url",
+          "env": "BOT_URL"
         }
       ]
     },
@@ -73,6 +79,30 @@
           "service": "inventory",
           "format": "url",
           "env": "INVENTORY_URL"
+        }
+      ]
+    },
+    "bot": {
+      "root": "bot-telegram",
+      "runtime": "container",
+      "bindings": [
+        {
+          "type": "service",
+          "service": "orders",
+          "format": "url",
+          "env": "ORDERS_URL"
+        },
+        {
+          "type": "service",
+          "service": "inventory",
+          "format": "url",
+          "env": "INVENTORY_URL"
+        },
+        {
+          "type": "service",
+          "service": "integrations",
+          "format": "url",
+          "env": "INTEGRATIONS_URL"
         }
       ]
     }
