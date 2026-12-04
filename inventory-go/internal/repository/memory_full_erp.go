@@ -939,6 +939,10 @@ func (m *MemoryRepository) CreateProductVariant(ctx context.Context, parentSKU s
 	if _, ok := attrs["ParentSKU"]; !ok {
 		attrs["ParentSKU"] = parent.SKU
 	}
+	imgURL := strings.TrimSpace(in.ImageURL)
+	if imgURL == "" {
+		imgURL = parent.ImageURL
+	}
 	return m.CreateProduct(ctx, domain.CreateProductInput{
 		SKU:           sku,
 		Barcode:       in.Barcode,
@@ -951,7 +955,7 @@ func (m *MemoryRepository) CreateProductVariant(ctx context.Context, parentSKU s
 		OldPrice:      parent.OldPrice,
 		StandardPrice: sp,
 		InitialStock:  in.InitialStock,
-		ImageURL:      parent.ImageURL,
+		ImageURL:      imgURL,
 		Tags:          parent.Tags,
 		Attributes:    attrs,
 		Weight:        parent.Weight,

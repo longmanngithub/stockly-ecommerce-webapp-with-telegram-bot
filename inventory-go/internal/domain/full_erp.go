@@ -46,6 +46,7 @@ type CreateVariantInput struct {
 	ListPrice     float64           `json:"list_price"`
 	StandardPrice float64           `json:"standard_price"`
 	InitialStock  float64           `json:"initial_stock"`
+	ImageURL      string            `json:"image_url"`
 }
 
 type PutawayRule struct {

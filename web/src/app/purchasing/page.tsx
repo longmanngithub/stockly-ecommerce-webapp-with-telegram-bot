@@ -217,23 +217,35 @@ export default function PurchasingPage() {
               {[
                 { id: "pos", label: `Purchase Orders (${pos.length})` },
                 { id: "replenishment", label: `Replenishment (${orderpoints.length})` },
-                { id: "agreements", label: `Agreements & Tenders (${agreements.length})` },
-                { id: "vendor_pricelists", label: `Vendor Pricelists (${vendorPrices.length})` },
                 { id: "suppliers", label: `Suppliers (${suppliers.length})` },
               ].map((t) => (
                 <button
                   key={t.id}
                   type="button"
                   onClick={() => setTab(t.id as PurTab)}
-                  className={`h-9 px-3.5 rounded-full text-[11px] font-mono uppercase tracking-[0.05em] whitespace-nowrap ${
+                  className={`h-9 px-3.5 rounded-full text-[11px] font-mono uppercase tracking-[0.05em] whitespace-nowrap transition-all ${
                     tab === t.id
                       ? "bg-[var(--surface-invert)] text-[var(--text-on-invert)]"
-                      : "border border-[var(--border-visible)] text-[var(--text-secondary)]"
+                      : "border border-[var(--border-visible)] text-[var(--text-secondary)] hover:text-[var(--text-display)]"
                   }`}
                 >
                   {t.label}
                 </button>
               ))}
+
+              <PopoverSelect
+                value={["agreements", "vendor_pricelists"].includes(tab) ? tab : ""}
+                onChange={(v) => {
+                  if (v) setTab(v as PurTab);
+                }}
+                placeholder="Agreements & Pricelists..."
+                ariaLabel="More procurement views"
+                className="w-56"
+                options={[
+                  { value: "agreements", label: `Agreements & Tenders (${agreements.length})` },
+                  { value: "vendor_pricelists", label: `Vendor Pricelists (${vendorPrices.length})` },
+                ]}
+              />
             </div>
 
             <div className="flex flex-wrap items-center gap-2">

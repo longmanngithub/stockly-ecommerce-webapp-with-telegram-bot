@@ -1497,10 +1497,11 @@ export default function ShopPage() {
                     <div className="w-full px-10 sm:px-12 lg:px-14 aspect-square flex items-center justify-center">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
+                        key={activeVariant.sku}
                         src={activeVariant.image_url || p.image_url || OFFICIAL_MEDIA.categoryPhones}
-                        alt={p.name}
+                        alt={activeVariant.name}
                         loading="lazy"
-                        className="w-full h-full object-contain transition-transform duration-300 group-hover:scale-[1.03]"
+                        className="w-full h-full object-contain transition-transform duration-300 group-hover:scale-[1.03] anim-fade-in"
                       />
                     </div>
 
@@ -1917,9 +1918,10 @@ export default function ShopPage() {
               <div className="aspect-square w-full rounded-[8px] bg-[#ECECEC] overflow-hidden flex items-center justify-center p-6">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
+                  key={quickViewProduct.sku}
                   src={quickViewProduct.image_url || OFFICIAL_MEDIA.categoryPhones}
                   alt={quickViewProduct.name}
-                  className="w-full h-full object-contain"
+                  className="w-full h-full object-contain anim-fade-in"
                 />
               </div>
 

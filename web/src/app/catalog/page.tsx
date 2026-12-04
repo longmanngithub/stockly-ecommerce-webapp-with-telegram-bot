@@ -2,7 +2,17 @@
 
 import React, { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Calculator, Layers, Plus, Ruler, Tag, Truck } from "lucide-react";
+import {
+  ArrowLeft,
+  Calculator,
+  FolderPlus,
+  Layers,
+  Plus,
+  Ruler,
+  Settings2,
+  Tag,
+  Truck,
+} from "lucide-react";
 import { AppShell } from "@/components/shell/AppShell";
 import { ActionMenu } from "@/components/ui/ActionMenu";
 import { PhotoUploader } from "@/components/ui/PhotoUploader";
@@ -29,7 +39,9 @@ import {
   type UnitOfMeasure,
 } from "@/lib/api";
 
-type CatalogTab = "products" | "variants" | "pricelists" | "uoms" | "categories";
+type CatalogTab = "products" | "settings";
+type StudioSection = "details" | "variants" | "pricing" | "suppliers";
+type GlobalSection = "all" | "categories" | "attributes" | "pricelists" | "uoms";
 
 const TEMPLATE_PRODUCTS: Product[] = Array.from({ length: 6 }).map((_, i) => ({
   id: -(i + 1),
@@ -59,6 +71,8 @@ function CatalogPageInner() {
   const router = useRouter();
   const params = useSearchParams();
   const [tab, setTab] = useState<CatalogTab>("products");
+  const [globalSection, setGlobalSection] = useState<GlobalSection>("all");
+  const [skuScope, setSkuScope] = useState<"templates" | "all">("templates");
   const [viewMode, setViewMode] = useState<ViewMode>("list");
   const [groupBy, setGroupBy] = useState("category");
   const [search, setSearch] = useState(params.get("search") || "");
@@ -75,16 +89,17 @@ function CatalogPageInner() {
   const [attributes, setAttributes] = useState<ProductAttribute[]>([]);
   const [uoms, setUoms] = useState<UnitOfMeasure[]>([]);
 
-  const [createOpen, setCreateOpen] = useState(false);
-  const [editTarget, setEditTarget] = useState<Product | null>(null);
-  const [pricingOpen, setPricingOpen] = useState(false);
-  const [vendorTarget, setVendorTarget] = useState<Product | null>(null);
+  // Unified Product Studio SlideDrawer
+  const [studioProduct, setStudioProduct] = useState<Product | null>(null);
+  const [studioSection, setStudioSection] = useState<StudioSection>("details");
   const [vendorInfos, setVendorInfos] = useState<ProductSupplierInfo[]>([]);
   const [vSupplierId, setVSupplierId] = useState("");
   const [vCode, setVCode] = useState("");
   const [vPrice, setVPrice] = useState("45");
   const [vDelay, setVDelay] = useState("4");
 
+  // Create Product Drawer
+  const [createOpen, setCreateOpen] = useState(false);
   const [formSku, setFormSku] = useState("");
   const [formName, setFormName] = useState("");
   const [formCatId, setFormCatId] = useState("2");
@@ -92,40 +107,50 @@ function CatalogPageInner() {
   const [formDiscPct, setFormDiscPct] = useState("0");
   const [formInitQty, setFormInitQty] = useState("40");
   const [formImageUrl, setFormImageUrl] = useState("");
-  const [formWeight, setFormWeight] = useState("0.45");
-  const [formTracking, setFormTracking] = useState("none");
+  const [formWeight, setFormWeight] = useState("0.20");
+  const [formTracking, setFormTracking] = useState("serial");
   const [formTags, setFormTags] = useState("");
 
-  const [evalSku, setEvalSku] = useState("");
+  // Inline Quick Category Creator (used in Studio, Create Product, and Global Settings)
+  const [newCatOpen, setNewCatOpen] = useState(false);
+  const [newCatName, setNewCatName] = useState("");
+  const [newCatParentId, setNewCatParentId] = useState("");
+
+  // Inline Variant Creator inside Product Studio
+  const [addVarOpen, setAddVarOpen] = useState(false);
+  const [varSku, setVarSku] = useState("");
+  const [varName, setVarName] = useState("");
+  const [varColor, setVarColor] = useState("Black");
+  const [varColorHex, setVarColorHex] = useState("#1E232B");
+  const [varAttrKey, setVarAttrKey] = useState("Capacity");
+  const [varAttrVal, setVarAttrVal] = useState("");
+  const [varPrice, setVarPrice] = useState("");
+  const [varStock, setVarStock] = useState("25");
+  const [varImageUrl, setVarImageUrl] = useState("");
+
+  // Inline Pricing Simulator & Rule Creator inside Product Studio
   const [evalQty, setEvalQty] = useState("10");
   const [evalPricelistId, setEvalPricelistId] = useState("1");
   const [evalResult, setEvalResult] = useState<PriceEval | null>(null);
+  const [skuRulePlId, setSkuRulePlId] = useState("1");
+  const [skuRuleMinQty, setSkuRuleMinQty] = useState("5");
+  const [skuRuleCompute, setSkuRuleCompute] = useState("percentage");
+  const [skuRuleFixed, setSkuRuleFixed] = useState("99");
+  const [skuRuleDiscount, setSkuRuleDiscount] = useState("10");
 
-  // Attribute & Variant state
+  // Global Settings Drawers
   const [attrOpen, setAttrOpen] = useState(false);
   const [attrName, setAttrName] = useState("");
-  const [attrValues, setAttrValues] = useState("S, M, L, XL");
+  const [attrValues, setAttrValues] = useState("Matte Black, Silver, Signal Red");
   const [attrCreateMode, setAttrCreateMode] = useState("always");
 
-  const [variantOpen, setVariantOpen] = useState(false);
-  const [varParentSku, setVarParentSku] = useState("");
-  const [varSku, setVarSku] = useState("");
-  const [varName, setVarName] = useState("");
-  const [varAttrKey, setVarAttrKey] = useState("Size");
-  const [varAttrVal, setVarAttrVal] = useState("M");
-  const [varColorKey, setVarColorKey] = useState("Color");
-  const [varColorVal, setVarColorVal] = useState("");
-  const [varPrice, setVarPrice] = useState("");
-  const [varStock, setVarStock] = useState("25");
-
-  // Pricelist & Rule state
   const [plOpen, setPlOpen] = useState(false);
   const [plName, setPlName] = useState("");
   const [plCurrency, setPlCurrency] = useState("USD");
 
   const [plRuleOpen, setPlRuleOpen] = useState(false);
   const [rulePlId, setRulePlId] = useState("1");
-  const [ruleAppliedOn, setRuleAppliedOn] = useState("product");
+  const [ruleAppliedOn, setRuleAppliedOn] = useState("category");
   const [ruleSku, setRuleSku] = useState("");
   const [ruleCatId, setRuleCatId] = useState("2");
   const [ruleMinQty, setRuleMinQty] = useState("10");
@@ -133,7 +158,6 @@ function CatalogPageInner() {
   const [ruleFixedPrice, setRuleFixedPrice] = useState("85");
   const [ruleDiscount, setRuleDiscount] = useState("12");
 
-  // UoM state
   const [uomOpen, setUomOpen] = useState(false);
   const [uomName, setUomName] = useState("");
   const [uomCategory, setUomCategory] = useState("Unit");
@@ -152,7 +176,7 @@ function CatalogPageInner() {
       try {
         const res = await api.listProducts({
           page: pageNum,
-          per_page: 50,
+          per_page: 100,
           category_id: catFilter || undefined,
           search: search.trim() || undefined,
         });
@@ -160,8 +184,6 @@ function CatalogPageInner() {
         setHasMore(Boolean(res.meta?.has_more));
         setPage(pageNum);
         if (res.data[0]) {
-          setEvalSku((prev) => prev || res.data[0].sku);
-          setVarParentSku((prev) => prev || res.data[0].sku);
           setRuleSku((prev) => prev || res.data[0].sku);
         }
       } catch (err) {
@@ -196,6 +218,7 @@ function CatalogPageInner() {
       if (plRes.data[0]) {
         setEvalPricelistId((prev) => prev || String(plRes.data[0].id));
         setRulePlId((prev) => prev || String(plRes.data[0].id));
+        setSkuRulePlId((prev) => prev || String(plRes.data[0].id));
       }
       if (supRes.data[0]) setVSupplierId((prev) => prev || String(supRes.data[0].id));
     } catch {
@@ -217,19 +240,45 @@ function CatalogPageInner() {
     onLoadMore: () => fetchProducts(page + 1, true),
   });
 
-  function openEditDrawer(p: Product) {
-    setEditTarget(p);
+  const productBySku = useMemo(() => {
+    const m = new Map<string, Product>();
+    for (const p of products) m.set(p.sku, p);
+    return m;
+  }, [products]);
+
+  const templateProducts = useMemo(
+    () => products.filter((p) => !p.attributes?.ParentSKU),
+    [products]
+  );
+
+  const variantsByParent = useMemo(() => {
+    const map = new Map<string, Product[]>();
+    for (const p of products) {
+      const parent = p.attributes?.ParentSKU;
+      if (!parent) continue;
+      const list = map.get(parent) || [];
+      list.push(p);
+      map.set(parent, list);
+    }
+    return map;
+  }, [products]);
+
+  async function openProductStudio(p: Product, section: StudioSection = "details") {
+    setStudioProduct(p);
+    setStudioSection(section);
+    setAddVarOpen(false);
+    setNewCatOpen(false);
+    setEvalResult(null);
     setFormName(p.name);
+    setFormCatId(String(p.category_id || categories[0]?.id || 2));
     setFormListPrice(String(p.list_price));
     setFormDiscPct(String(p.sale_discount_pct));
     setFormImageUrl(p.image_url || "");
     setFormWeight(String(p.weight ?? 0));
     setFormTracking(p.tracking || "none");
     setFormTags((p.tags || []).join(", "));
-  }
-
-  async function openVendorsDrawer(p: Product) {
-    setVendorTarget(p);
+    setVarImageUrl(p.image_url || "");
+    setVarPrice(String(p.list_price));
     try {
       const res = await api.listProductSuppliers(p.sku);
       setVendorInfos(res.data || []);
@@ -238,24 +287,27 @@ function CatalogPageInner() {
     }
   }
 
-  async function addVendorPrice(e: React.FormEvent) {
+  async function handleCreateCategory(e: React.FormEvent, autoAssignToForm = false) {
     e.preventDefault();
-    if (!vendorTarget) return;
+    if (!newCatName.trim()) return;
     setBusy(true);
     setError("");
+    setNotice("");
     try {
-      await api.upsertProductSupplier(vendorTarget.sku, {
-        supplier_id: Number(vSupplierId),
-        vendor_code: vCode.trim() || vendorTarget.sku,
-        min_qty: 5,
-        price: Number(vPrice) || 0,
-        delay_days: Math.max(1, Number(vDelay) || 4),
+      const created = await api.createCategory({
+        name: newCatName.trim(),
+        parent_id: newCatParentId ? Number(newCatParentId) : 1,
       });
-      const res = await api.listProductSuppliers(vendorTarget.sku);
-      setVendorInfos(res.data || []);
-      setVCode("");
+      setNewCatName("");
+      setNewCatParentId("");
+      setNewCatOpen(false);
+      await loadReferenceData();
+      if (autoAssignToForm) {
+        setFormCatId(String(created.id));
+      }
+      setNotice(`[CATEGORY CREATED] ${created.name}`);
     } catch (err) {
-      setError(parseApiError(err, "Failed to assign supplier price"));
+      setError(parseApiError(err, "Unable to create category"));
     } finally {
       setBusy(false);
     }
@@ -302,7 +354,7 @@ function CatalogPageInner() {
 
   async function handleUpdateProduct(e: React.FormEvent) {
     e.preventDefault();
-    if (!editTarget) return;
+    if (!studioProduct) return;
     setBusy(true);
     setError("");
     setNotice("");
@@ -314,8 +366,9 @@ function CatalogPageInner() {
         .split(",")
         .map((t) => t.trim())
         .filter(Boolean);
-      await api.updateProduct(editTarget.sku, {
+      const updated = await api.updateProduct(studioProduct.sku, {
         name: formName.trim(),
+        category_id: Number(formCatId) || studioProduct.category_id,
         list_price: lp,
         old_price: oldPrice,
         image_url: formImageUrl.trim() || undefined,
@@ -323,8 +376,8 @@ function CatalogPageInner() {
         weight: Number(formWeight) || 0,
         tracking: formTracking,
       });
-      setEditTarget(null);
-      setNotice(`[SAVED] Updated ${editTarget.sku}`);
+      setStudioProduct(updated);
+      setNotice(`[SAVED] Updated ${updated.sku} (${updated.category_name})`);
       await fetchProducts(1, false);
     } catch (err) {
       setError(parseApiError(err, "Unable to update product"));
@@ -333,20 +386,105 @@ function CatalogPageInner() {
     }
   }
 
-  async function runPriceEval(e: React.FormEvent) {
+  async function handleCreateStudioVariant(e: React.FormEvent) {
     e.preventDefault();
-    if (!evalSku) return;
+    if (!studioProduct || !varSku.trim()) return;
+    const parentSku = studioProduct.attributes?.ParentSKU || studioProduct.sku;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const attrsMap: Record<string, string> = {
+        ParentSKU: parentSku,
+      };
+      if (varColor.trim()) attrsMap.Color = varColor.trim();
+      if (varColorHex.trim()) attrsMap.ColorHex = varColorHex.trim();
+      if (varAttrKey.trim() && varAttrVal.trim()) {
+        attrsMap[varAttrKey.trim()] = varAttrVal.trim();
+      }
+      const created = await api.createProductVariant(parentSku, {
+        sku: varSku.trim().toUpperCase(),
+        name: varName.trim() || undefined,
+        attributes: attrsMap,
+        list_price: varPrice ? Number(varPrice) : undefined,
+        initial_stock: Number(varStock) || 0,
+        image_url: varImageUrl.trim() || undefined,
+      });
+      setAddVarOpen(false);
+      setVarSku("");
+      setVarName("");
+      setVarAttrVal("");
+      setNotice(`[VARIANT CREATED] ${created.sku} under ${parentSku}`);
+      await fetchProducts(1, false);
+    } catch (err) {
+      setError(parseApiError(err, "Unable to create variant"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function runStudioPriceEval(e: React.FormEvent) {
+    e.preventDefault();
+    if (!studioProduct) return;
     setBusy(true);
     setError("");
     try {
       const res = await api.evaluatePrice(
-        evalSku,
+        studioProduct.sku,
         Math.max(1, Number(evalQty) || 1),
         Number(evalPricelistId) || 1
       );
       setEvalResult(res);
     } catch (err) {
       setError(parseApiError(err, "Pricing simulation failed"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleAddSkuRule(e: React.FormEvent) {
+    e.preventDefault();
+    if (!studioProduct) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await api.addPricelistItem(Number(skuRulePlId), {
+        applied_on: "product",
+        sku: studioProduct.sku,
+        min_quantity: Math.max(1, Number(skuRuleMinQty) || 1),
+        compute_price: skuRuleCompute,
+        fixed_price: skuRuleCompute === "fixed" ? Number(skuRuleFixed) || 0 : undefined,
+        price_discount: skuRuleCompute === "percentage" ? Number(skuRuleDiscount) || 0 : undefined,
+      });
+      setNotice(`[RULE ADDED] Pricing rule attached to ${studioProduct.sku}`);
+      await loadReferenceData();
+    } catch (err) {
+      setError(parseApiError(err, "Unable to add SKU pricing rule"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function addVendorPrice(e: React.FormEvent) {
+    e.preventDefault();
+    if (!studioProduct) return;
+    setBusy(true);
+    setError("");
+    try {
+      await api.upsertProductSupplier(studioProduct.sku, {
+        supplier_id: Number(vSupplierId),
+        vendor_code: vCode.trim() || studioProduct.sku,
+        min_qty: 5,
+        price: Number(vPrice) || 0,
+        delay_days: Math.max(1, Number(vDelay) || 4),
+      });
+      const res = await api.listProductSuppliers(studioProduct.sku);
+      setVendorInfos(res.data || []);
+      setVCode("");
+      setNotice(`[SUPPLIER LINKED] Updated vendor price for ${studioProduct.sku}`);
+    } catch (err) {
+      setError(parseApiError(err, "Failed to assign supplier price"));
     } finally {
       setBusy(false);
     }
@@ -379,36 +517,6 @@ function CatalogPageInner() {
     }
   }
 
-  async function handleCreateVariant(e: React.FormEvent) {
-    e.preventDefault();
-    if (!varParentSku || !varSku.trim()) return;
-    setBusy(true);
-    setError("");
-    setNotice("");
-    try {
-      const attrsMap: Record<string, string> = {};
-      if (varAttrKey.trim() && varAttrVal.trim()) attrsMap[varAttrKey.trim()] = varAttrVal.trim();
-      if (varColorKey.trim() && varColorVal.trim()) attrsMap[varColorKey.trim()] = varColorVal.trim();
-      const created = await api.createProductVariant(varParentSku, {
-        sku: varSku.trim().toUpperCase(),
-        name: varName.trim() || undefined,
-        attributes: attrsMap,
-        list_price: varPrice ? Number(varPrice) : undefined,
-        initial_stock: Number(varStock) || 0,
-      });
-      setVariantOpen(false);
-      setVarSku("");
-      setVarName("");
-      setVarPrice("");
-      setNotice(`[VARIANT CREATED] ${created.sku} under ${varParentSku}`);
-      await fetchProducts(1, false);
-    } catch (err) {
-      setError(parseApiError(err, "Unable to create variant"));
-    } finally {
-      setBusy(false);
-    }
-  }
-
   async function handleCreatePricelist(e: React.FormEvent) {
     e.preventDefault();
     if (!plName.trim()) return;
@@ -431,7 +539,7 @@ function CatalogPageInner() {
     }
   }
 
-  async function handleAddPricelistRule(e: React.FormEvent) {
+  async function handleAddGlobalPricelistRule(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
     setError("");
@@ -481,12 +589,8 @@ function CatalogPageInner() {
   }
 
   const lowStockCount = products.filter((p) => p.is_low_stock).length;
-  const displayProducts = loading && products.length === 0 ? TEMPLATE_PRODUCTS : products;
-  const variantProducts = useMemo(() => {
-    const childVariants = products.filter((p) => Boolean(p.attributes?.ParentSKU));
-    if (childVariants.length > 0) return childVariants;
-    return products.filter((p) => p.attributes && Object.keys(p.attributes).length > 0);
-  }, [products]);
+  const scopedProducts = skuScope === "templates" ? templateProducts : products;
+  const displayProducts = loading && products.length === 0 ? TEMPLATE_PRODUCTS : scopedProducts;
 
   const kanbanColumns = useMemo(() => {
     const grouped = new Map<string, Product[]>();
@@ -525,14 +629,37 @@ function CatalogPageInner() {
     });
   }, [categories, products]);
 
+  const studioBaseSku = studioProduct ? studioProduct.attributes?.ParentSKU || studioProduct.sku : "";
+  const studioParent = studioBaseSku ? productBySku.get(studioBaseSku) : undefined;
+  const studioVariants = studioBaseSku ? variantsByParent.get(studioBaseSku) || [] : [];
+  const studioApplicableRules = useMemo(() => {
+    if (!studioProduct) return [];
+    const out: Array<{ pricelistName: string; currency: string; item: NonNullable<Pricelist["items"]>[number] }> = [];
+    for (const pl of pricelists) {
+      for (const it of pl.items || []) {
+        const isGlobal = it.applied_on === "3_global" || it.applied_on === "global";
+        const isCat =
+          (it.applied_on === "2_product_category" || it.applied_on === "category") &&
+          it.category_id === studioProduct.category_id;
+        const isProd =
+          (it.applied_on === "1_product" || it.applied_on === "0_product_variant" || it.applied_on === "product") &&
+          (it.product_id === studioProduct.id || it.sku === studioProduct.sku);
+        if (isGlobal || isCat || isProd) {
+          out.push({ pricelistName: pl.name, currency: pl.currency, item: it });
+        }
+      }
+    }
+    return out;
+  }, [pricelists, studioProduct]);
+
   return (
     <AppShell
       title="Product Catalog"
-      subtitle="SKUs, variants, attributes, S3 photography, UoM ratios, and tiered vendor/sales pricing"
+      subtitle="Unified product studio with per-SKU variants, photos, categories, tier rules, and global catalog settings"
       lowStockCount={lowStockCount}
     >
       <SkeletonProvider loading={loading && products.length === 0}>
-        <div className="space-y-6">
+        <div className="space-y-4">
           {notice && (
             <div className="py-2.5 border-b border-[var(--success)]/40 text-xs font-mono text-[var(--success)]">
               {notice}
@@ -544,16 +671,13 @@ function CatalogPageInner() {
             </div>
           )}
 
-          {/* Top Navigation Tabs */}
-          <div className="flex items-center justify-between gap-3 border-b border-[var(--border)] overflow-x-auto pb-1">
+          {/* Streamlined 2-Tab Navigation: Products Workspace vs Global Settings */}
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-1">
             <div className="flex items-center gap-1">
               {(
                 [
-                  { id: "products", label: `Products (${products.length})` },
-                  { id: "variants", label: `Variants & Attributes (${attributes.length})` },
-                  { id: "pricelists", label: `Pricelists & Rules (${pricelists.length})` },
-                  { id: "uoms", label: `Units of Measure (${uoms.length})` },
-                  { id: "categories", label: `Categories (${categories.length})` },
+                  { id: "products", label: `Products (${templateProducts.length} / ${products.length} SKUs)` },
+                  { id: "settings", label: "Global Settings" },
                 ] as Array<{ id: CatalogTab; label: string }>
               ).map((item) => (
                 <button
@@ -570,6 +694,33 @@ function CatalogPageInner() {
                 </button>
               ))}
             </div>
+
+            {tab === "products" && (
+              <div className="inline-flex items-center p-0.5 rounded-full border border-[var(--border-visible)] mb-1">
+                <button
+                  type="button"
+                  onClick={() => setSkuScope("templates")}
+                  className={`h-7 px-3 rounded-full text-[10px] font-mono uppercase tracking-[0.05em] transition-all ${
+                    skuScope === "templates"
+                      ? "bg-[var(--surface-invert)] text-[var(--text-on-invert)]"
+                      : "text-[var(--text-secondary)] hover:text-[var(--text-display)]"
+                  }`}
+                >
+                  Templates ({templateProducts.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSkuScope("all")}
+                  className={`h-7 px-3 rounded-full text-[10px] font-mono uppercase tracking-[0.05em] transition-all ${
+                    skuScope === "all"
+                      ? "bg-[var(--surface-invert)] text-[var(--text-on-invert)]"
+                      : "text-[var(--text-secondary)] hover:text-[var(--text-display)]"
+                  }`}
+                >
+                  All SKUs ({products.length})
+                </button>
+              </div>
+            )}
           </div>
 
           {tab === "products" && (
@@ -577,7 +728,7 @@ function CatalogPageInner() {
               <ViewToolbar
                 search={search}
                 onSearchChange={setSearch}
-                searchPlaceholder="Search SKU or name..."
+                searchPlaceholder="Search SKU, variant, or name..."
                 groupBy={groupBy}
                 onGroupByChange={setGroupBy}
                 groupByOptions={[
@@ -614,20 +765,27 @@ function CatalogPageInner() {
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => setPricingOpen(true)}
+                      onClick={() => {
+                        setTab("settings");
+                        setGlobalSection("categories");
+                      }}
                       className="nd-btn-secondary h-9 min-h-[36px] px-3 text-[11px] gap-1.5"
                     >
-                      <Calculator className="w-3.5 h-3.5" />
-                      <span>Tier Calculator</span>
+                      <FolderPlus className="w-3.5 h-3.5" />
+                      <span className="hidden sm:inline">Categories</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => {
+                        setFormSku("");
                         setFormName("");
-                        setFormListPrice("120");
+                        setFormCatId(String(categories[0]?.id || 2));
+                        setFormListPrice("199");
                         setFormDiscPct("0");
+                        setFormInitQty("40");
                         setFormImageUrl("");
                         setFormTags("");
+                        setNewCatOpen(false);
                         setCreateOpen(true);
                       }}
                       className="nd-btn-primary h-9 min-h-[36px] px-3.5 text-[11px] gap-1.5"
@@ -641,14 +799,148 @@ function CatalogPageInner() {
 
               <SkeletonBox>
                 {viewMode === "list" && (
-                  <>
-                    {/* Mobile Product Cards */}
-                    <div className="md:hidden divide-y divide-[var(--border)]">
-                      {displayProducts.map((p) => (
-                        <div key={p.sku} className="py-4 space-y-2.5">
-                          <div className="flex items-center justify-between gap-2.5">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse">
+                      <thead>
+                        <tr className="border-b border-[var(--border)] label-tech">
+                          <th className="py-3 pr-4">Product</th>
+                          <th className="py-3 px-3">Category</th>
+                          <th className="py-3 px-3">Variants</th>
+                          <th className="py-3 px-3">List Price</th>
+                          <th className="py-3 px-3">Net Price</th>
+                          <th className="py-3 px-3">Free</th>
+                          <th className="py-3 px-3">Status</th>
+                          <th className="py-3 pl-3 text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[var(--border)]">
+                        {displayProducts.map((p) => {
+                          const childVars = variantsByParent.get(p.sku) || [];
+                          const familyHexes = [
+                            p.attributes?.ColorHex,
+                            ...childVars.map((v) => v.attributes?.ColorHex),
+                          ].filter(Boolean) as string[];
+                          const uniqueHexes = Array.from(new Set(familyHexes)).slice(0, 5);
+
+                          return (
+                            <tr
+                              key={p.sku}
+                              onClick={() => p.id > 0 && openProductStudio(p, "details")}
+                              className="hover:bg-[var(--surface)] cursor-pointer transition-colors"
+                            >
+                              <td className="py-3.5 pr-4">
+                                <div className="flex items-center gap-3 min-w-[220px]">
+                                  <ProductThumb sku={p.sku} categoryName={p.category_name} imageUrl={p.image_url} />
+                                  <div className="min-w-0">
+                                    <div className="text-sm font-medium text-[var(--text-display)] truncate">
+                                      {p.name}
+                                    </div>
+                                    <div className="text-[11px] font-mono text-[var(--text-secondary)]">
+                                      {p.sku} · {(p.tracking || "none").toUpperCase()}
+                                      {p.attributes?.ParentSKU ? ` · BASE: ${p.attributes.ParentSKU}` : ""}
+                                    </div>
+                                  </div>
+                                </div>
+                              </td>
+                              <td className="py-3.5 px-3 text-xs font-mono text-[var(--text-secondary)] whitespace-nowrap">
+                                {p.category_name}
+                              </td>
+                              <td className="py-3.5 px-3 whitespace-nowrap">
+                                {p.attributes?.ParentSKU ? (
+                                  <span className="inline-flex items-center gap-1.5 text-[11px] font-mono text-[var(--text-secondary)]">
+                                    {p.attributes?.ColorHex && (
+                                      <span
+                                        className="w-2.5 h-2.5 rounded-full border border-black/20"
+                                        style={{ backgroundColor: p.attributes.ColorHex }}
+                                      />
+                                    )}
+                                    <span>{p.attributes?.Color || "Variant"}</span>
+                                  </span>
+                                ) : (
+                                  <div className="flex items-center gap-2">
+                                    <div className="flex items-center -space-x-1">
+                                      {uniqueHexes.map((hex) => (
+                                        <span
+                                          key={hex}
+                                          className="w-3 h-3 rounded-full border border-black/20"
+                                          style={{ backgroundColor: hex }}
+                                        />
+                                      ))}
+                                    </div>
+                                    <span className="text-[11px] font-mono text-[var(--text-secondary)]">
+                                      {childVars.length > 0 ? `+${childVars.length} var` : "Base"}
+                                    </span>
+                                  </div>
+                                )}
+                              </td>
+                              <td className="py-3.5 px-3 text-xs font-mono tabular-nums text-[var(--text-secondary)]">
+                                ${p.old_price.toFixed(2)}
+                              </td>
+                              <td className="py-3.5 px-3 text-sm font-mono font-bold tabular-nums text-[var(--text-display)]">
+                                ${p.price.toFixed(2)}
+                              </td>
+                              <td className="py-3.5 px-3 text-xs font-mono tabular-nums text-[var(--text-display)]">
+                                {Math.round(p.free_qty)}
+                              </td>
+                              <td className="py-3.5 px-3">
+                                <StatusBadge
+                                  value={p.is_low_stock ? "low" : "healthy"}
+                                  label={p.is_low_stock ? "Low Stock" : "Healthy"}
+                                />
+                              </td>
+                              <td className="py-3.5 pl-3 text-right">
+                                {p.id > 0 && (
+                                  <ActionMenu
+                                    label={`Actions for ${p.sku}`}
+                                    items={[
+                                      {
+                                        label: "Details & Category",
+                                        onSelect: () => openProductStudio(p, "details"),
+                                      },
+                                      {
+                                        label: `Variants (${childVars.length})`,
+                                        onSelect: () => openProductStudio(p, "variants"),
+                                      },
+                                      {
+                                        label: "Pricing & Tier Rules",
+                                        onSelect: () => openProductStudio(p, "pricing"),
+                                      },
+                                      {
+                                        label: "Vendor Suppliers",
+                                        onSelect: () => openProductStudio(p, "suppliers"),
+                                      },
+                                      {
+                                        label: "Inspect Warehouse Stock",
+                                        onSelect: () =>
+                                          router.push(`/inventory?search=${encodeURIComponent(p.sku)}`),
+                                      },
+                                    ]}
+                                  />
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
+                {viewMode === "card" && (
+                  <CardGrid
+                    items={displayProducts}
+                    keyExtractor={(p) => p.sku}
+                    columns={3}
+                    renderCard={(p) => {
+                      const childVars = variantsByParent.get(p.sku) || [];
+                      return (
+                        <div
+                          onClick={() => p.id > 0 && openProductStudio(p, "details")}
+                          className="nd-card p-4 space-y-3 hover:border-[var(--border-visible)] cursor-pointer transition-all"
+                        >
+                          <div className="flex items-start justify-between gap-2">
                             <div className="flex items-center gap-3 min-w-0">
-                              <ProductThumb sku={p.sku} categoryName={p.category_name} imageUrl={p.image_url} size="sm" />
+                              <ProductThumb sku={p.sku} categoryName={p.category_name} imageUrl={p.image_url} />
                               <div className="min-w-0">
                                 <div className="text-sm font-medium text-[var(--text-display)] truncate">
                                   {p.name}
@@ -658,207 +950,51 @@ function CatalogPageInner() {
                                 </div>
                               </div>
                             </div>
-                            <ActionMenu
-                              label={`Actions for ${p.sku}`}
-                              items={[
-                                { label: "Edit SKU & Photo", onSelect: () => openEditDrawer(p) },
-                                {
-                                  label: "Create Variant",
-                                  onSelect: () => {
-                                    setVarParentSku(p.sku);
-                                    setVarSku(`${p.sku}-VAR`);
-                                    setVariantOpen(true);
-                                  },
-                                },
-                                { label: "Suppliers & Costs", onSelect: () => openVendorsDrawer(p) },
-                                {
-                                  label: "Evaluate Tier Price",
-                                  onSelect: () => {
-                                    setEvalSku(p.sku);
-                                    setPricingOpen(true);
-                                  },
-                                },
-                                {
-                                  label: "Inspect Stock Quants",
-                                  onSelect: () => router.push(`/inventory?search=${encodeURIComponent(p.sku)}`),
-                                },
-                              ]}
-                            />
-                          </div>
-                          <div className="flex items-center justify-between text-xs font-mono">
-                            <span className="font-bold tabular-nums text-[var(--text-display)]">
-                              ${p.price.toFixed(2)}
-                            </span>
-                            <span className="text-[var(--text-secondary)]">
-                              Free: {Math.round(p.free_qty)}
-                            </span>
-                            <StatusBadge
-                              value={p.is_low_stock ? "low" : "sale"}
-                              label={p.is_low_stock ? "Low" : "In Stock"}
-                            />
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-
-                    {/* Desktop Table */}
-                    <div className="hidden md:block overflow-x-auto">
-                      <table className="w-full text-left border-collapse">
-                        <thead>
-                          <tr className="border-b border-[var(--border)] label-tech">
-                            <th className="py-3 pr-3">Product</th>
-                            <th className="py-3 px-3">Category</th>
-                            <th className="py-3 px-3">List Price</th>
-                            <th className="py-3 px-3">Discount</th>
-                            <th className="py-3 px-3">Net Price</th>
-                            <th className="py-3 px-3">Free</th>
-                            <th className="py-3 px-3">Status</th>
-                            <th className="py-3 pl-3 text-right">Actions</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-[var(--border)] text-sm">
-                          {displayProducts.map((p) => (
-                            <tr key={p.sku} className="hover:bg-[var(--surface)] transition-colors">
-                              <td className="py-3.5 pr-3">
-                                <div className="flex items-center gap-3">
-                                  <ProductThumb
-                                    sku={p.sku}
-                                    categoryName={p.category_name}
-                                    imageUrl={p.image_url}
-                                    size="sm"
-                                  />
-                                  <div>
-                                    <div className="font-medium text-[var(--text-display)]">{p.name}</div>
-                                    <div className="text-[11px] font-mono text-[var(--text-secondary)]">
-                                      {p.sku} {p.tracking && p.tracking !== "none" ? `· ${p.tracking.toUpperCase()}` : ""}
-                                    </div>
-                                  </div>
-                                </div>
-                              </td>
-                              <td className="py-3.5 px-3 text-xs font-mono text-[var(--text-secondary)]">
-                                {p.category_name}
-                              </td>
-                              <td className="py-3.5 px-3 font-mono tabular-nums text-[var(--text-secondary)]">
-                                ${(p.old_price > p.price ? p.old_price : p.list_price).toFixed(2)}
-                              </td>
-                              <td className="py-3.5 px-3 font-mono tabular-nums text-[var(--text-secondary)]">
-                                {p.sale_discount_pct}%
-                              </td>
-                              <td className="py-3.5 px-3 font-mono font-bold tabular-nums text-[var(--text-display)]">
-                                ${p.price.toFixed(2)}
-                              </td>
-                              <td className="py-3.5 px-3 font-mono tabular-nums text-[var(--text-display)]">
-                                {Math.round(p.free_qty)}
-                              </td>
-                              <td className="py-3.5 px-3">
-                                <StatusBadge
-                                  value={p.is_low_stock ? "low" : "sale"}
-                                  label={p.is_low_stock ? "Low Stock" : "Healthy"}
-                                />
-                              </td>
-                              <td className="py-3.5 pl-3 text-right">
+                            <div onClick={(e) => e.stopPropagation()}>
+                              {p.id > 0 && (
                                 <ActionMenu
                                   label={`Actions for ${p.sku}`}
                                   items={[
-                                    { label: "Edit SKU & Photo", onSelect: () => openEditDrawer(p) },
-                                    {
-                                      label: "Create Variant",
-                                      onSelect: () => {
-                                        setVarParentSku(p.sku);
-                                        setVarSku(`${p.sku}-VAR`);
-                                        setVariantOpen(true);
-                                      },
-                                    },
-                                    { label: "Suppliers & Vendor Pricing", onSelect: () => openVendorsDrawer(p) },
-                                    {
-                                      label: "Evaluate Tier Price",
-                                      onSelect: () => {
-                                        setEvalSku(p.sku);
-                                        setPricingOpen(true);
-                                      },
-                                    },
-                                    {
-                                      label: "Inspect Stock Quants",
-                                      onSelect: () => router.push(`/inventory?search=${encodeURIComponent(p.sku)}`),
-                                    },
+                                    { label: "Details & Category", onSelect: () => openProductStudio(p, "details") },
+                                    { label: `Variants (${childVars.length})`, onSelect: () => openProductStudio(p, "variants") },
+                                    { label: "Pricing & Rules", onSelect: () => openProductStudio(p, "pricing") },
+                                    { label: "Suppliers", onSelect: () => openProductStudio(p, "suppliers") },
                                   ]}
                                 />
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </>
-                )}
+                              )}
+                            </div>
+                          </div>
 
-                {viewMode === "card" && (
-                  <CardGrid
-                    items={displayProducts}
-                    keyExtractor={(p) => p.sku}
-                    columns={3}
-                    renderCard={(p) => (
-                      <div className="nd-card p-4 space-y-3">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="flex items-center gap-3 min-w-0">
-                            <ProductThumb sku={p.sku} categoryName={p.category_name} imageUrl={p.image_url} size="sm" />
-                            <div className="min-w-0">
-                              <div className="font-medium text-sm text-[var(--text-display)] truncate">
-                                {p.name}
+                          <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[var(--border)] text-xs font-mono">
+                            <div>
+                              <div className="text-[10px] text-[var(--text-secondary)]">NET</div>
+                              <div className="font-bold text-[var(--text-display)] tabular-nums">
+                                ${p.price.toFixed(2)}
                               </div>
-                              <div className="text-[11px] font-mono text-[var(--text-secondary)]">
-                                {p.sku} · {p.category_name}
+                            </div>
+                            <div>
+                              <div className="text-[10px] text-[var(--text-secondary)]">FREE</div>
+                              <div className="font-bold text-[var(--text-display)] tabular-nums">
+                                {Math.round(p.free_qty)}
+                              </div>
+                            </div>
+                            <div>
+                              <div className="text-[10px] text-[var(--text-secondary)]">VARIANTS</div>
+                              <div className="font-bold text-[var(--text-display)] tabular-nums">
+                                {childVars.length}
                               </div>
                             </div>
                           </div>
-                          <StatusBadge
-                            value={p.is_low_stock ? "low" : "sale"}
-                            label={p.is_low_stock ? "Low" : "In Stock"}
-                          />
                         </div>
-
-                        <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[var(--border)] text-xs font-mono">
-                          <div>
-                            <div className="text-[10px] text-[var(--text-secondary)]">NET PRICE</div>
-                            <div className="font-bold text-[var(--text-display)] tabular-nums">${p.price.toFixed(2)}</div>
-                          </div>
-                          <div>
-                            <div className="text-[10px] text-[var(--text-secondary)]">FREE QTY</div>
-                            <div className="font-bold text-[var(--text-display)] tabular-nums">{Math.round(p.free_qty)}</div>
-                          </div>
-                          <div>
-                            <div className="text-[10px] text-[var(--text-secondary)]">VALUE</div>
-                            <div className="font-bold text-[var(--text-display)] tabular-nums">
-                              ${Math.round(p.free_qty * p.price).toLocaleString()}
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center justify-between pt-1">
-                          <button
-                            type="button"
-                            onClick={() => openEditDrawer(p)}
-                            className="text-[11px] font-mono uppercase tracking-[0.06em] text-[var(--accent)] hover:underline"
-                          >
-                            Edit SKU
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => openVendorsDrawer(p)}
-                            className="text-[11px] font-mono uppercase tracking-[0.06em] text-[var(--text-secondary)] hover:text-[var(--text-display)]"
-                          >
-                            Suppliers
-                          </button>
-                        </div>
-                      </div>
-                    )}
+                      );
+                    }}
                   />
                 )}
 
                 {viewMode === "kanban" && (
                   <KanbanBoard
                     columns={kanbanColumns}
-                    onCardClick={(p) => openEditDrawer(p)}
+                    onCardClick={(p) => p.id > 0 && openProductStudio(p, "details")}
                     renderCard={(p) => (
                       <div className="space-y-1.5">
                         <div className="flex items-center justify-between gap-2">
@@ -918,318 +1054,874 @@ function CatalogPageInner() {
             </>
           )}
 
-          {tab === "variants" && (
-            <div className="space-y-6">
-              <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--border)]">
-                <div>
-                  <div className="label-tech">Product Attributes & Matrix Variants</div>
-                  <div className="text-xs text-[var(--text-secondary)] mt-0.5">
-                    Define reusable hardware attributes (Finish, Capacity, Plug / Region, Band / Fit) and spin up SKU variants from template products.
-                  </div>
-                </div>
+          {/* Global Settings Tab: Categories, Attributes, Global Pricelists, Units of Measure */}
+          {tab === "settings" && (
+            <div className="space-y-6 anim-page-enter">
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[var(--border)]">
                 <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setAttrOpen(true)}
-                    className="nd-btn-secondary h-10 px-4 gap-2 text-xs"
-                  >
-                    <Tag className="w-3.5 h-3.5" /> New Attribute
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setVariantOpen(true)}
-                    className="nd-btn-primary h-10 px-4 gap-2 text-xs"
-                  >
-                    <Layers className="w-3.5 h-3.5" /> Create Variant
-                  </button>
+                  <Settings2 className="w-4 h-4 text-[var(--accent)]" />
+                  <span className="label-tech">Global Catalog Configuration</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      { id: "all", label: "All Settings" },
+                      { id: "categories", label: `Categories (${categories.length})` },
+                      { id: "attributes", label: `Attributes (${attributes.length})` },
+                      { id: "pricelists", label: `Pricelists (${pricelists.length})` },
+                      { id: "uoms", label: `Units of Measure (${uoms.length})` },
+                    ] as Array<{ id: GlobalSection; label: string }>
+                  ).map((s) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() => setGlobalSection(s.id)}
+                      className={`h-8 px-3 rounded-full text-[11px] font-mono uppercase tracking-[0.05em] transition-all ${
+                        globalSection === s.id
+                          ? "bg-[var(--surface-invert)] text-[var(--text-on-invert)]"
+                          : "border border-[var(--border-visible)] text-[var(--text-secondary)] hover:text-[var(--text-display)]"
+                      }`}
+                    >
+                      {s.label}
+                    </button>
+                  ))}
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
-                {attributes.map((attr) => (
-                  <div key={attr.id} className="nd-card p-4 space-y-2.5">
-                    <div className="flex items-center justify-between">
-                      <span className="font-medium text-sm text-[var(--text-display)]">{attr.name}</span>
-                      <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded-full border border-[var(--border-visible)] text-[var(--text-secondary)]">
-                        {attr.create_mode || "always"}
-                      </span>
+              {/* 1. Categories Section (with + New Category) */}
+              {(globalSection === "all" || globalSection === "categories") && (
+                <section className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="label-tech">Product Categories</div>
+                      <div className="text-xs text-[var(--text-secondary)] mt-0.5">
+                        Create product categories and assign them to any SKU inside its Product Studio drawer.
+                      </div>
                     </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {(attr.values || []).map((val) => (
-                        <span
-                          key={val.id}
-                          className="inline-flex items-center gap-1.5 text-[11px] font-mono px-2.5 py-0.5 rounded-full border border-[var(--border)] text-[var(--text-primary)]"
+                    <button
+                      type="button"
+                      onClick={() => setNewCatOpen((v) => !v)}
+                      className="nd-btn-primary h-9 min-h-[36px] px-4 text-[11px] gap-1.5"
+                    >
+                      <FolderPlus className="w-3.5 h-3.5" />
+                      <span>New Category</span>
+                    </button>
+                  </div>
+
+                  {newCatOpen && (
+                    <form
+                      onSubmit={(e) => handleCreateCategory(e, false)}
+                      className="nd-card p-4 flex flex-wrap items-end gap-3 anim-popover-in"
+                    >
+                      <div className="flex-1 min-w-[200px] space-y-1">
+                        <span className="label-tech">Category Name</span>
+                        <input
+                          required
+                          value={newCatName}
+                          onChange={(e) => setNewCatName(e.target.value)}
+                          placeholder="e.g. Wearables, Smart Home, Cases"
+                          className="h-11 w-full px-3 rounded-[10px] border border-[var(--border-visible)] bg-transparent text-sm text-[var(--text-display)]"
+                        />
+                      </div>
+                      <div className="w-56 space-y-1">
+                        <span className="label-tech">Parent Category</span>
+                        <PopoverSelect
+                          value={newCatParentId}
+                          onChange={setNewCatParentId}
+                          options={[
+                            { value: "", label: "All (Top Level)" },
+                            ...categories.map((c) => ({ value: String(c.id), label: c.name })),
+                          ]}
+                        />
+                      </div>
+                      <button type="submit" disabled={busy} className="nd-btn-primary h-11 px-5 text-xs">
+                        Create
+                      </button>
+                    </form>
+                  )}
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                    {categoryStats.map((cat) => (
+                      <div key={cat.id} className="nd-card p-4 space-y-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="text-base font-medium text-[var(--text-display)]">{cat.name}</div>
+                            <div className="text-[11px] font-mono text-[var(--text-secondary)]">
+                              {cat.complete_name || `All / ${cat.name}`}
+                            </div>
+                          </div>
+                          <span className="px-2 py-0.5 rounded-full border border-[var(--border-visible)] text-[10px] font-mono text-[var(--text-secondary)]">
+                            {cat.skuCount} SKUs
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[var(--border)] text-xs font-mono">
+                          <div>
+                            <div className="text-[10px] text-[var(--text-secondary)]">FREE UNITS</div>
+                            <div className="font-bold text-[var(--text-display)] tabular-nums">
+                              {Math.round(cat.totalFree)}
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-[10px] text-[var(--text-secondary)]">STOCK VALUE</div>
+                            <div className="font-bold text-[var(--text-display)] tabular-nums">
+                              ${Math.round(cat.totalVal).toLocaleString()}
+                            </div>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCatFilter(String(cat.id));
+                            setTab("products");
+                          }}
+                          className="text-[11px] font-mono uppercase tracking-[0.06em] text-[var(--accent)] hover:underline"
                         >
-                          {val.html_color && (
-                            <span
-                              className="w-2.5 h-2.5 rounded-full border border-black/20 shrink-0"
-                              style={{ backgroundColor: val.html_color }}
-                            />
-                          )}
-                          <span>{val.name}</span>
-                        </span>
-                      ))}
+                          Filter Products →
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {/* 2. Global Hardware Attributes Section */}
+              {(globalSection === "all" || globalSection === "attributes") && (
+                <section className="space-y-4 pt-4 border-t border-[var(--border)]">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="label-tech">Global Variant Attributes</div>
+                      <div className="text-xs text-[var(--text-secondary)] mt-0.5">
+                        Reusable hardware attributes shared across all products (Finish, Capacity, Plug / Region, Band / Fit).
+                      </div>
                     </div>
+                    <button
+                      type="button"
+                      onClick={() => setAttrOpen(true)}
+                      className="nd-btn-secondary h-9 min-h-[36px] px-4 text-[11px] gap-1.5"
+                    >
+                      <Tag className="w-3.5 h-3.5" /> New Attribute
+                    </button>
                   </div>
-                ))}
-              </div>
 
-              <div className="space-y-2">
-                <div className="label-tech">Product Variant SKUs ({variantProducts.length})</div>
-                <div className="overflow-x-auto border border-[var(--border)] rounded-[12px]">
-                  <table className="w-full text-left border-collapse">
-                    <thead>
-                      <tr className="border-b border-[var(--border)] label-tech">
-                        <th className="py-3 px-4">Variant SKU</th>
-                        <th className="py-3 px-3">Name</th>
-                        <th className="py-3 px-3">Attributes</th>
-                        <th className="py-3 px-3">Price</th>
-                        <th className="py-3 px-4 text-right">Free Qty</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[var(--border)] text-xs font-mono">
-                      {variantProducts.length === 0 ? (
-                        <tr>
-                          <td colSpan={5} className="py-8 text-center text-[var(--text-secondary)]">
-                            No variants generated yet. Click &ldquo;Create Variant&rdquo; above.
-                          </td>
-                        </tr>
-                      ) : (
-                        variantProducts.map((vp) => (
-                          <tr key={vp.sku} className="hover:bg-[var(--surface)]">
-                            <td className="py-3 px-4 font-bold text-[var(--text-display)]">
-                              <div>{vp.sku}</div>
-                              {vp.attributes?.ParentSKU && (
-                                <div className="text-[10px] font-normal text-[var(--text-secondary)]">
-                                  BASE: {vp.attributes.ParentSKU}
-                                </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                    {attributes.map((attr) => (
+                      <div key={attr.id} className="nd-card p-4 space-y-2.5">
+                        <div className="flex items-center justify-between">
+                          <span className="font-medium text-sm text-[var(--text-display)]">{attr.name}</span>
+                          <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded-full border border-[var(--border-visible)] text-[var(--text-secondary)]">
+                            {attr.create_mode || "always"}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {(attr.values || []).map((val) => (
+                            <span
+                              key={val.id}
+                              className="inline-flex items-center gap-1.5 text-[11px] font-mono px-2.5 py-0.5 rounded-full border border-[var(--border)] text-[var(--text-primary)]"
+                            >
+                              {val.html_color && (
+                                <span
+                                  className="w-2.5 h-2.5 rounded-full border border-black/20 shrink-0"
+                                  style={{ backgroundColor: val.html_color }}
+                                />
                               )}
-                            </td>
-                            <td className="py-3 px-3 font-sans text-sm text-[var(--text-display)]">{vp.name}</td>
-                            <td className="py-3 px-3">
-                              {Object.entries(vp.attributes || {})
-                                .filter(([k]) => k !== "Swatches" && k !== "ColorHex" && k !== "ParentSKU")
-                                .map(([k, v]) => (
-                                  <span
-                                    key={k}
-                                    className="inline-flex items-center gap-1 mr-1.5 mb-1 px-2 py-0.5 rounded-full border border-[var(--border)] text-[10px]"
-                                  >
-                                    {k === "Color" && vp.attributes?.ColorHex && (
-                                      <span
-                                        className="w-2 h-2 rounded-full border border-black/20 shrink-0"
-                                        style={{ backgroundColor: vp.attributes.ColorHex }}
-                                      />
-                                    )}
-                                    <span>
-                                      {k}: {v}
-                                    </span>
-                                  </span>
-                                ))}
-                            </td>
-                            <td className="py-3 px-3 font-bold">${vp.price.toFixed(2)}</td>
-                            <td className="py-3 px-4 text-right tabular-nums">{Math.round(vp.free_qty)}</td>
-                          </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {tab === "pricelists" && (
-            <div className="space-y-5">
-              <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--border)]">
-                <div>
-                  <div className="label-tech">Customer Pricelists & Volume Discount Rules</div>
-                  <div className="text-xs text-[var(--text-secondary)] mt-0.5">
-                    Configure multi-currency pricelists, SKU/category rules, and run simulations.
-                  </div>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setPricingOpen(true)}
-                    className="nd-btn-secondary h-10 px-4 gap-2 text-xs"
-                  >
-                    <Calculator className="w-3.5 h-3.5" /> Tier Calculator
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPlRuleOpen(true)}
-                    className="nd-btn-secondary h-10 px-4 gap-2 text-xs"
-                  >
-                    <Plus className="w-3.5 h-3.5" /> Add Rule
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPlOpen(true)}
-                    className="nd-btn-primary h-10 px-4 gap-2 text-xs"
-                  >
-                    <Plus className="w-3.5 h-3.5" /> New Pricelist
-                  </button>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                {pricelists.map((pl) => (
-                  <div key={pl.id} className="nd-card p-4 space-y-3">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <div className="font-medium text-sm text-[var(--text-display)]">{pl.name}</div>
-                        <div className="text-[11px] font-mono text-[var(--text-secondary)]">
-                          Currency: {pl.currency} · #{pl.id}
+                              <span>{val.name}</span>
+                            </span>
+                          ))}
                         </div>
                       </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {/* 3. Global Pricelists Section */}
+              {(globalSection === "all" || globalSection === "pricelists") && (
+                <section className="space-y-4 pt-4 border-t border-[var(--border)]">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="label-tech">Global Pricelists &amp; Category Rules</div>
+                      <div className="text-xs text-[var(--text-secondary)] mt-0.5">
+                        Multi-currency pricelists and global/category discount rules. SKU-specific rules can also be managed inside each product.
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
                       <button
                         type="button"
-                        onClick={() => {
-                          setRulePlId(String(pl.id));
-                          setPlRuleOpen(true);
-                        }}
-                        className="nd-btn-secondary h-8 min-h-[32px] px-3 text-[11px]"
+                        onClick={() => setPlOpen(true)}
+                        className="nd-btn-secondary h-9 min-h-[36px] px-3.5 text-[11px] gap-1.5"
                       >
-                        + Rule
+                        <Plus className="w-3.5 h-3.5" /> New Pricelist
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPlRuleOpen(true)}
+                        className="nd-btn-primary h-9 min-h-[36px] px-3.5 text-[11px] gap-1.5"
+                      >
+                        <Plus className="w-3.5 h-3.5" /> Add Global Rule
                       </button>
                     </div>
-                    <div className="divide-y divide-[var(--border)] border-t border-[var(--border)] text-xs font-mono">
-                      {(pl.items || []).length === 0 ? (
-                        <div className="py-3 text-[var(--text-secondary)]">Standard list prices apply.</div>
-                      ) : (
-                        (pl.items || []).map((item) => (
-                          <div key={item.id} className="py-2 flex items-center justify-between">
-                            <span className="text-[var(--text-secondary)]">
-                              {item.applied_on.toUpperCase()} · Min Qty {item.min_quantity}
-                            </span>
-                            <span className="font-bold text-[var(--text-display)]">
-                              {item.compute_price === "fixed"
-                                ? `$${item.fixed_price.toFixed(2)}`
-                                : `-${item.price_discount}%`}
-                            </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                    {pricelists.map((pl) => (
+                      <div key={pl.id} className="nd-card p-5 space-y-3">
+                        <div className="flex items-center justify-between">
+                          <div>
+                            <div className="text-base font-medium text-[var(--text-display)]">{pl.name}</div>
+                            <div className="text-[11px] font-mono text-[var(--text-secondary)]">
+                              Currency: {pl.currency} · {(pl.items || []).length} rules
+                            </div>
                           </div>
-                        ))
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
+                          <StatusBadge value={pl.active ? "active" : "inactive"} />
+                        </div>
 
-          {tab === "uoms" && (
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--border)]">
-                <div>
-                  <div className="label-tech">Units of Measure & Conversion Ratios</div>
-                  <div className="text-xs text-[var(--text-secondary)] mt-0.5">
-                    Define purchase vs sales pack sizes relative to each reference unit.
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setUomOpen(true)}
-                  className="nd-btn-primary h-10 px-4 gap-2 text-xs"
-                >
-                  <Ruler className="w-3.5 h-3.5" /> New Unit of Measure
-                </button>
-              </div>
-
-              <div className="overflow-x-auto border border-[var(--border)] rounded-[12px]">
-                <table className="w-full text-left border-collapse">
-                  <thead>
-                    <tr className="border-b border-[var(--border)] label-tech">
-                      <th className="py-3 px-4">Unit Name</th>
-                      <th className="py-3 px-3">Category</th>
-                      <th className="py-3 px-3">Type</th>
-                      <th className="py-3 px-3">Ratio</th>
-                      <th className="py-3 px-4 text-right">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--border)] text-xs font-mono">
-                    {uoms.map((u) => (
-                      <tr key={u.id} className="hover:bg-[var(--surface)]">
-                        <td className="py-3 px-4 font-sans text-sm font-medium text-[var(--text-display)]">
-                          {u.name}
-                        </td>
-                        <td className="py-3 px-3 text-[var(--text-secondary)]">{u.category}</td>
-                        <td className="py-3 px-3 uppercase">{u.uom_type}</td>
-                        <td className="py-3 px-3 font-bold tabular-nums">{u.ratio}x</td>
-                        <td className="py-3 px-4 text-right">
-                          <StatusBadge value={u.active ? "sale" : "cancel"} label={u.active ? "Active" : "Archived"} />
-                        </td>
-                      </tr>
+                        <div className="divide-y divide-[var(--border)] border-t border-[var(--border)]">
+                          {(pl.items || []).length === 0 ? (
+                            <div className="py-4 text-xs font-mono text-[var(--text-secondary)]">
+                              No rules yet — base list price applies.
+                            </div>
+                          ) : (
+                            (pl.items || []).map((it) => (
+                              <div key={it.id} className="py-2.5 flex items-center justify-between text-xs font-mono">
+                                <div>
+                                  <span className="uppercase text-[var(--text-display)]">{it.applied_on}</span>
+                                  {it.sku ? ` · ${it.sku}` : ""}
+                                  {it.category_id ? ` · Cat #${it.category_id}` : ""}
+                                  <span className="text-[var(--text-secondary)]"> · Min {it.min_quantity}</span>
+                                </div>
+                                <div className="font-bold text-[var(--accent)]">
+                                  {it.compute_price === "fixed"
+                                    ? `$${it.fixed_price.toFixed(2)}`
+                                    : `${it.price_discount}% OFF`}
+                                </div>
+                              </div>
+                            ))
+                          )}
+                        </div>
+                      </div>
                     ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
+                  </div>
+                </section>
+              )}
 
-          {tab === "categories" && (
-            <div className="overflow-x-auto border border-[var(--border)] rounded-[12px]">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="border-b border-[var(--border)] label-tech">
-                    <th className="py-3 px-4">ID</th>
-                    <th className="py-3 px-3">Category</th>
-                    <th className="py-3 px-3">Full Hierarchy</th>
-                    <th className="py-3 px-3">Loaded SKUs</th>
-                    <th className="py-3 px-3">Free Qty</th>
-                    <th className="py-3 px-4 text-right">Stock Valuation</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border)] text-xs font-mono">
-                  {categoryStats.map((cat) => (
-                    <tr
-                      key={cat.id}
-                      onClick={() => {
-                        setCatFilter(String(cat.id));
-                        setTab("products");
-                      }}
-                      className="hover:bg-[var(--surface)] cursor-pointer"
+              {/* 4. Global Units of Measure Section */}
+              {(globalSection === "all" || globalSection === "uoms") && (
+                <section className="space-y-4 pt-4 border-t border-[var(--border)]">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="label-tech">Units of Measure &amp; Conversion Ratios</div>
+                      <div className="text-xs text-[var(--text-secondary)] mt-0.5">
+                        Global packaging and measurement units for receiving and stock counts.
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setUomOpen(true)}
+                      className="nd-btn-secondary h-9 min-h-[36px] px-4 text-[11px] gap-1.5"
                     >
-                      <td className="py-3 px-4 text-[var(--text-secondary)]">#{cat.id}</td>
-                      <td className="py-3 px-3 font-sans text-sm font-medium text-[var(--text-display)]">
-                        {cat.name}
-                      </td>
-                      <td className="py-3 px-3 text-[var(--text-secondary)]">{cat.complete_name}</td>
-                      <td className="py-3 px-3 font-bold tabular-nums">{cat.skuCount}</td>
-                      <td className="py-3 px-3 tabular-nums">{Math.round(cat.totalFree)}</td>
-                      <td className="py-3 px-4 text-right font-bold tabular-nums">
-                        ${cat.totalVal.toLocaleString(undefined, { maximumFractionDigits: 2 })}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+                      <Ruler className="w-3.5 h-3.5" /> New UoM
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+                    {uoms.map((u) => (
+                      <div key={u.id} className="nd-card p-3.5 space-y-1">
+                        <div className="text-sm font-medium text-[var(--text-display)]">{u.name}</div>
+                        <div className="text-[11px] font-mono text-[var(--text-secondary)]">{u.category}</div>
+                        <div className="text-[11px] font-mono text-[var(--accent)] pt-1">
+                          {u.uom_type} · {u.ratio}x
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
             </div>
           )}
         </div>
       </SkeletonProvider>
 
-      {/* Add Product Drawer with S3 PhotoUploader */}
+      {/* Unified Product Studio Drawer (Details & Category | Variants | Pricing & Rules | Suppliers) */}
       <SlideDrawer
-        open={createOpen}
-        onClose={() => setCreateOpen(false)}
-        title="Add Catalog Product"
-        subtitle="Create SKU, S3 Photo & Initial Stock"
+        open={Boolean(studioProduct)}
+        onClose={() => setStudioProduct(null)}
+        title={studioProduct?.name || "Product Studio"}
+        subtitle={
+          studioProduct
+            ? `${studioProduct.sku} · ${studioProduct.category_name}${
+                studioProduct.attributes?.ParentSKU ? ` · Variant of ${studioProduct.attributes.ParentSKU}` : ""
+              }`
+            : undefined
+        }
+        widthClass="md:max-w-[600px]"
       >
+        {studioProduct && (
+          <div className="space-y-5">
+            {studioProduct.attributes?.ParentSKU && studioParent && (
+              <button
+                type="button"
+                onClick={() => openProductStudio(studioParent, "variants")}
+                className="inline-flex items-center gap-1.5 text-xs font-mono uppercase tracking-[0.06em] text-[var(--accent)] hover:underline"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Back to Base Template ({studioParent.sku})</span>
+              </button>
+            )}
+
+            {/* Studio Inner Section Switcher */}
+            <div className="grid grid-cols-4 gap-1 p-1 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)]">
+              {(
+                [
+                  { id: "details", label: "Details" },
+                  { id: "variants", label: `Variants (${studioVariants.length})` },
+                  { id: "pricing", label: "Pricing" },
+                  { id: "suppliers", label: `Suppliers (${vendorInfos.length})` },
+                ] as Array<{ id: StudioSection; label: string }>
+              ).map((sec) => (
+                <button
+                  key={sec.id}
+                  type="button"
+                  onClick={() => setStudioSection(sec.id)}
+                  className={`h-8 px-2 rounded-[8px] text-[10px] font-mono uppercase tracking-[0.04em] transition-all ${
+                    studioSection === sec.id
+                      ? "bg-[var(--surface-invert)] text-[var(--text-on-invert)] font-bold"
+                      : "text-[var(--text-secondary)] hover:text-[var(--text-display)]"
+                  }`}
+                >
+                  {sec.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Section 1: Details, Photo & Category Assignment */}
+            {studioSection === "details" && (
+              <form onSubmit={handleUpdateProduct} className="space-y-4 anim-fade-in">
+                <label className="block space-y-1.5">
+                  <span className="label-tech">Product Name</span>
+                  <input
+                    required
+                    value={formName}
+                    onChange={(e) => setFormName(e.target.value)}
+                    className="h-11 w-full px-3.5 rounded-[10px] border border-[var(--border-visible)] bg-transparent text-sm text-[var(--text-display)]"
+                  />
+                </label>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="label-tech">Category</span>
+                    <button
+                      type="button"
+                      onClick={() => setNewCatOpen((v) => !v)}
+                      className="text-[11px] font-mono uppercase text-[var(--accent)] hover:underline"
+                    >
+                      {newCatOpen ? "Cancel" : "+ New Category"}
+                    </button>
+                  </div>
+                  <PopoverSelect
+                    value={formCatId}
+                    onChange={setFormCatId}
+                    ariaLabel="Assign product category"
+                    options={categories.map((c) => ({ value: String(c.id), label: c.name }))}
+                  />
+                  {newCatOpen && (
+                    <div className="p-3 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] flex items-center gap-2 mt-2 anim-popover-in">
+                      <input
+                        value={newCatName}
+                        onChange={(e) => setNewCatName(e.target.value)}
+                        placeholder="New category name..."
+                        className="h-9 flex-1 px-2.5 rounded-[8px] border border-[var(--border-visible)] bg-[var(--surface)] text-xs text-[var(--text-display)]"
+                      />
+                      <button
+                        type="button"
+                        disabled={busy || !newCatName.trim()}
+                        onClick={(e) => handleCreateCategory(e, true)}
+                        className="h-9 px-3 rounded-[8px] bg-[var(--surface-invert)] text-[var(--text-on-invert)] text-[11px] font-mono uppercase"
+                      >
+                        Add &amp; Select
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <label className="block space-y-1.5">
+                    <span className="label-tech">List Price ($)</span>
+                    <input
+                      type="number"
+                      step="0.01"
+                      value={formListPrice}
+                      onChange={(e) => setFormListPrice(e.target.value)}
+                      className="h-11 w-full px-3 rounded-[10px] border border-[var(--border-visible)] bg-transparent text-sm font-mono text-[var(--text-display)]"
+                    />
+                  </label>
+                  <label className="block space-y-1.5">
+                    <span className="label-tech">Discount %</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={90}
+                      value={formDiscPct}
+                      onChange={(e) => setFormDiscPct(e.target.value)}
+                      className="h-11 w-full px-3 rounded-[10px] border border-[var(--border-visible)] bg-transparent text-sm font-mono text-[var(--text-display)]"
+                    />
+                  </label>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <label className="block space-y-1.5">
+                    <span className="label-tech">Weight (kg)</span>
+                    <input
+                      type="number"
+                      step="0.01"
+                      value={formWeight}
+                      onChange={(e) => setFormWeight(e.target.value)}
+                      className="h-11 w-full px-3 rounded-[10px] border border-[var(--border-visible)] bg-transparent text-sm font-mono text-[var(--text-display)]"
+                    />
+                  </label>
+                  <div className="space-y-1.5">
+                    <span className="label-tech">Traceability</span>
+                    <PopoverSelect
+                      value={formTracking}
+                      onChange={setFormTracking}
+                      options={[
+                        { value: "none", label: "None" },
+                        { value: "lot", label: "By Lot" },
+                        { value: "serial", label: "By Serial" },
+                      ]}
+                    />
+                  </div>
+                </div>
+
+                <label className="block space-y-1.5">
+                  <span className="label-tech">Tags (comma separated)</span>
+                  <input
+                    value={formTags}
+                    onChange={(e) => setFormTags(e.target.value)}
+                    className="h-11 w-full px-3 rounded-[10px] border border-[var(--border-visible)] bg-transparent text-sm text-[var(--text-display)]"
+                  />
+                </label>
+
+                <PhotoUploader
+                  label="Product / Variant Photo"
+                  value={formImageUrl}
+                  folder="products"
+                  onChange={setFormImageUrl}
+                />
+
+                <button type="submit" disabled={busy} className="nd-btn-primary w-full h-11 justify-center">
+                  Save Product Changes
+                </button>
+              </form>
+            )}
+
+            {/* Section 2: Integrated Per-Product Variants & Variant Photos */}
+            {studioSection === "variants" && (
+              <div className="space-y-4 anim-fade-in">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <div className="label-tech">Variants Under {studioBaseSku}</div>
+                    <div className="text-xs text-[var(--text-secondary)]">
+                      Each variant has its own SKU, finish photo, stock level, and pricing.
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAddVarOpen((v) => !v);
+                      setVarSku(`${studioBaseSku}-`);
+                    }}
+                    className="nd-btn-primary h-9 min-h-[36px] px-3.5 text-[11px] gap-1.5"
+                  >
+                    <Layers className="w-3.5 h-3.5" />
+                    <span>{addVarOpen ? "Close" : "Add Variant"}</span>
+                  </button>
+                </div>
+
+                {addVarOpen && (
+                  <form
+                    onSubmit={handleCreateStudioVariant}
+                    className="nd-card p-4 space-y-3 bg-[var(--surface-raised)] anim-popover-in"
+                  >
+                    <div className="grid grid-cols-2 gap-3">
+                      <label className="block space-y-1">
+                        <span className="label-tech">Variant SKU</span>
+                        <input
+                          required
+                          value={varSku}
+                          onChange={(e) => setVarSku(e.target.value)}
+                          placeholder="SKU-1-RED-512"
+                          className="h-10 w-full px-3 rounded-[8px] border border-[var(--border-visible)] bg-[var(--surface)] text-xs font-mono text-[var(--text-display)]"
+                        />
+                      </label>
+                      <label className="block space-y-1">
+                        <span className="label-tech">Variant Name</span>
+                        <input
+                          value={varName}
+                          onChange={(e) => setVarName(e.target.value)}
+                          placeholder="Auto-generated if blank"
+                          className="h-10 w-full px-3 rounded-[8px] border border-[var(--border-visible)] bg-[var(--surface)] text-xs text-[var(--text-display)]"
+                        />
+                      </label>
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <label className="block space-y-1">
+                        <span className="label-tech">Finish / Color</span>
+                        <input
+                          value={varColor}
+                          onChange={(e) => setVarColor(e.target.value)}
+                          placeholder="Black, White, Silver..."
+                          className="h-10 w-full px-3 rounded-[8px] border border-[var(--border-visible)] bg-[var(--surface)] text-xs text-[var(--text-display)]"
+                        />
+                      </label>
+                      <label className="block space-y-1">
+                        <span className="label-tech">Swatch Hex</span>
+                        <input
+                          value={varColorHex}
+                          onChange={(e) => setVarColorHex(e.target.value)}
+                          placeholder="#1E232B"
+                          className="h-10 w-full px-3 rounded-[8px] border border-[var(--border-visible)] bg-[var(--surface)] text-xs font-mono text-[var(--text-display)]"
+                        />
+                      </label>
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="space-y-1">
+                        <span className="label-tech">Spec Attribute</span>
+                        <PopoverSelect
+                          value={varAttrKey}
+                          onChange={setVarAttrKey}
+                          options={[
+                            { value: "Capacity", label: "Capacity" },
+                            { value: "Plug", label: "Plug / Region" },
+                            { value: "Band", label: "Band / Fit" },
+                          ]}
+                        />
+                      </div>
+                      <label className="block space-y-1">
+                        <span className="label-tech">Spec Value</span>
+                        <input
+                          value={varAttrVal}
+                          onChange={(e) => setVarAttrVal(e.target.value)}
+                          placeholder="e.g. 16+512GB or US / Type-A"
+                          className="h-10 w-full px-3 rounded-[8px] border border-[var(--border-visible)] bg-[var(--surface)] text-xs text-[var(--text-display)]"
+                        />
+                      </label>
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <label className="block space-y-1">
+                        <span className="label-tech">Variant Price ($)</span>
+                        <input
+                          type="number"
+                          step="0.01"
+                          value={varPrice}
+                          onChange={(e) => setVarPrice(e.target.value)}
+                          className="h-10 w-full px-3 rounded-[8px] border border-[var(--border-visible)] bg-[var(--surface)] text-xs font-mono text-[var(--text-display)]"
+                        />
+                      </label>
+                      <label className="block space-y-1">
+                        <span className="label-tech">Initial Stock</span>
+                        <input
+                          type="number"
+                          value={varStock}
+                          onChange={(e) => setVarStock(e.target.value)}
+                          className="h-10 w-full px-3 rounded-[8px] border border-[var(--border-visible)] bg-[var(--surface)] text-xs font-mono text-[var(--text-display)]"
+                        />
+                      </label>
+                    </div>
+
+                    <PhotoUploader
+                      label="Variant Finish Photo"
+                      value={varImageUrl}
+                      folder="products"
+                      onChange={setVarImageUrl}
+                    />
+
+                    <button type="submit" disabled={busy} className="nd-btn-primary w-full h-10 text-xs">
+                      Create Variant SKU
+                    </button>
+                  </form>
+                )}
+
+                <div className="space-y-2">
+                  {studioVariants.length === 0 ? (
+                    <div className="py-8 text-center text-xs font-mono text-[var(--text-secondary)] border border-[var(--border)] rounded-[10px]">
+                      No child variants yet. Click &ldquo;Add Variant&rdquo; to create one.
+                    </div>
+                  ) : (
+                    studioVariants.map((v) => (
+                      <div
+                        key={v.sku}
+                        className="p-3 rounded-[10px] border border-[var(--border)] flex items-center justify-between gap-3 hover:border-[var(--border-visible)] transition-colors"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <ProductThumb sku={v.sku} categoryName={v.category_name} imageUrl={v.image_url} />
+                          <div className="min-w-0">
+                            <div className="text-sm font-medium text-[var(--text-display)] truncate">{v.name}</div>
+                            <div className="text-[11px] font-mono text-[var(--text-secondary)] flex flex-wrap items-center gap-2 mt-0.5">
+                              <span>{v.sku}</span>
+                              {v.attributes?.Color && (
+                                <span className="inline-flex items-center gap-1">
+                                  {v.attributes?.ColorHex && (
+                                    <span
+                                      className="w-2 h-2 rounded-full border border-black/20"
+                                      style={{ backgroundColor: v.attributes.ColorHex }}
+                                    />
+                                  )}
+                                  {v.attributes.Color}
+                                </span>
+                              )}
+                              {v.attributes?.Capacity && <span>· {v.attributes.Capacity}</span>}
+                              {v.attributes?.Plug && <span>· {v.attributes.Plug}</span>}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="text-right shrink-0 space-y-1">
+                          <div className="text-xs font-mono font-bold text-[var(--text-display)] tabular-nums">
+                            ${v.price.toFixed(2)} · {Math.round(v.free_qty)} free
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => openProductStudio(v, "details")}
+                            className="text-[10px] font-mono uppercase tracking-[0.06em] text-[var(--accent)] hover:underline"
+                          >
+                            Edit Photo / Price
+                          </button>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Section 3: Integrated Per-Product Pricing & Tier Rules */}
+            {studioSection === "pricing" && (
+              <div className="space-y-5 anim-fade-in">
+                <form onSubmit={runStudioPriceEval} className="nd-card p-4 space-y-3">
+                  <div className="flex items-center gap-2">
+                    <Calculator className="w-4 h-4 text-[var(--accent)]" />
+                    <span className="label-tech">Live Price &amp; Volume Simulator ({studioProduct.sku})</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <span className="label-tech">Pricelist</span>
+                      <PopoverSelect
+                        value={evalPricelistId}
+                        onChange={setEvalPricelistId}
+                        options={pricelists.map((pl) => ({ value: String(pl.id), label: `${pl.name} (${pl.currency})` }))}
+                      />
+                    </div>
+                    <label className="block space-y-1">
+                      <span className="label-tech">Quantity</span>
+                      <input
+                        type="number"
+                        min={1}
+                        value={evalQty}
+                        onChange={(e) => setEvalQty(e.target.value)}
+                        className="h-11 w-full px-3 rounded-[10px] border border-[var(--border-visible)] bg-transparent text-sm font-mono text-[var(--text-display)]"
+                      />
+                    </label>
+                  </div>
+                  <button type="submit" disabled={busy} className="nd-btn-secondary w-full h-10 text-xs">
+                    Simulate Unit Price
+                  </button>
+                  {evalResult && (
+                    <div className="p-3 rounded-[8px] border border-[var(--border-visible)] bg-[var(--surface-raised)] flex items-center justify-between text-xs font-mono">
+                      <span>Rule: {evalResult.rule_applied || "Base"}</span>
+                      <span className="text-base font-bold text-[var(--text-display)]">
+                        ${evalResult.unit_price.toFixed(2)} ({evalResult.discount_pct}% off)
+                      </span>
+                    </div>
+                  )}
+                </form>
+
+                <div className="space-y-2">
+                  <div className="label-tech">Active Rules Affecting This Product ({studioApplicableRules.length})</div>
+                  <div className="divide-y divide-[var(--border)] border border-[var(--border)] rounded-[10px]">
+                    {studioApplicableRules.length === 0 ? (
+                      <div className="p-4 text-xs font-mono text-[var(--text-secondary)]">
+                        No special rules — standard list price (${studioProduct.list_price.toFixed(2)}) applies.
+                      </div>
+                    ) : (
+                      studioApplicableRules.map(({ pricelistName, item }) => (
+                        <div key={`${pricelistName}-${item.id}`} className="p-3 flex items-center justify-between text-xs font-mono">
+                          <div>
+                            <div className="text-[var(--text-display)]">{pricelistName}</div>
+                            <div className="text-[10px] text-[var(--text-secondary)]">
+                              Scope: {item.applied_on} · Min Qty {item.min_quantity}
+                            </div>
+                          </div>
+                          <span className="font-bold text-[var(--accent)]">
+                            {item.compute_price === "fixed"
+                              ? `$${item.fixed_price.toFixed(2)}`
+                              : `${item.price_discount}% OFF`}
+                          </span>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+
+                <form onSubmit={handleAddSkuRule} className="pt-3 border-t border-[var(--border)] space-y-3">
+                  <div className="label-tech">Add SKU-Specific Tier Rule</div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <span className="label-tech">Pricelist</span>
+                      <PopoverSelect
+                        value={skuRulePlId}
+                        onChange={setSkuRulePlId}
+                        options={pricelists.map((pl) => ({ value: String(pl.id), label: pl.name }))}
+                      />
+                    </div>
+                    <label className="block space-y-1">
+                      <span className="label-tech">Min Qty</span>
+                      <input
+                        type="number"
+                        min={1}
+                        value={skuRuleMinQty}
+                        onChange={(e) => setSkuRuleMinQty(e.target.value)}
+                        className="h-11 w-full px-3 rounded-[10px] border border-[var(--border-visible)] bg-transparent text-sm font-mono text-[var(--text-display)]"
+                      />
+                    </label>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <span className="label-tech">Method</span>
+                      <PopoverSelect
+                        value={skuRuleCompute}
+                        onChange={setSkuRuleCompute}
+                        options={[
+                          { value: "percentage", label: "Percentage Off" },
+                          { value: "fixed", label: "Fixed Price ($)" },
+                        ]}
+                      />
+                    </div>
+                    {skuRuleCompute === "fixed" ? (
+                      <label className="block space-y-1">
+                        <span className="label-tech">Fixed ($)</span>
+                        <input
+                          type="number"
+                          step="0.01"
+                          value={skuRuleFixed}
+                          onChange={(e) => setSkuRuleFixed(e.target.value)}
+                          className="h-11 w-full px-3 rounded-[10px] border border-[var(--border-visible)] bg-transparent text-sm font-mono text-[var(--text-display)]"
+                        />
+                      </label>
+                    ) : (
+                      <label className="block space-y-1">
+                        <span className="label-tech">Discount %</span>
+                        <input
+                          type="number"
+                          step="0.5"
+                          value={skuRuleDiscount}
+                          onChange={(e) => setSkuRuleDiscount(e.target.value)}
+                          className="h-11 w-full px-3 rounded-[10px] border border-[var(--border-visible)] bg-transparent text-sm font-mono text-[var(--text-display)]"
+                        />
+                      </label>
+                    )}
+                  </div>
+                  <button type="submit" disabled={busy} className="nd-btn-primary w-full h-10 text-xs">
+                    Attach Rule to {studioProduct.sku}
+                  </button>
+                </form>
+              </div>
+            )}
+
+            {/* Section 4: Integrated Per-Product Suppliers */}
+            {studioSection === "suppliers" && (
+              <div className="space-y-4 anim-fade-in">
+                <div className="space-y-2">
+                  <div className="label-tech">Assigned Vendors ({vendorInfos.length})</div>
+                  {vendorInfos.length === 0 ? (
+                    <div className="text-xs font-mono text-[var(--text-secondary)]">
+                      No vendor pricelists configured for this SKU.
+                    </div>
+                  ) : (
+                    vendorInfos.map((v) => (
+                      <div
+                        key={v.id}
+                        className="p-3 rounded-[10px] border border-[var(--border)] flex items-center justify-between text-xs font-mono"
+                      >
+                        <div>
+                          <div className="font-bold text-[var(--text-display)]">{v.supplier_name}</div>
+                          <div className="text-[var(--text-secondary)]">
+                            {v.vendor_code} · Lead {v.delay_days}d · Min {v.min_qty}
+                          </div>
+                        </div>
+                        <div className="font-bold text-[var(--text-display)]">${v.price.toFixed(2)}</div>
+                      </div>
+                    ))
+                  )}
+                </div>
+
+                <form onSubmit={addVendorPrice} className="pt-4 border-t border-[var(--border)] space-y-3">
+                  <div className="flex items-center gap-2">
+                    <Truck className="w-4 h-4 text-[var(--accent)]" />
+                    <span className="label-tech">Add / Update Vendor Price</span>
+                  </div>
+                  <PopoverSelect
+                    value={vSupplierId}
+                    onChange={setVSupplierId}
+                    options={suppliers.map((s) => ({ value: String(s.id), label: `${s.name} (${s.code})` }))}
+                  />
+                  <div className="grid grid-cols-3 gap-2">
+                    <input
+                      value={vCode}
+                      onChange={(e) => setVCode(e.target.value)}
+                      placeholder="Vendor SKU"
+                      className="h-10 px-3 rounded-[10px] border border-[var(--border-visible)] bg-transparent text-xs font-mono text-[var(--text-display)]"
+                    />
+                    <input
+                      type="number"
+                      step="0.01"
+                      value={vPrice}
+                      onChange={(e) => setVPrice(e.target.value)}
+                      placeholder="Cost $"
+                      className="h-10 px-3 rounded-[10px] border border-[var(--border-visible)] bg-transparent text-xs font-mono text-[var(--text-display)]"
+                    />
+                    <input
+                      type="number"
+                      value={vDelay}
+                      onChange={(e) => setVDelay(e.target.value)}
+                      placeholder="Days"
+                      className="h-10 px-3 rounded-[10px] border border-[var(--border-visible)] bg-transparent text-xs font-mono text-[var(--text-display)]"
+                    />
+                  </div>
+                  <button type="submit" disabled={busy} className="nd-btn-primary w-full h-10 text-xs">
+                    Save Vendor Pricing
+                  </button>
+                </form>
+              </div>
+            )}
+          </div>
+        )}
+      </SlideDrawer>
+
+      {/* Add New Product Drawer */}
+      <SlideDrawer open={createOpen} onClose={() => setCreateOpen(false)} title="Add New Product">
         <form onSubmit={handleCreateProduct} className="space-y-4">
-          <PhotoUploader value={formImageUrl} onChange={setFormImageUrl} folder="products" />
           <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="label-tech block mb-1.5">SKU Code</label>
+            <label className="block space-y-1.5">
+              <span className="label-tech">SKU</span>
               <input
                 required
                 value={formSku}
                 onChange={(e) => setFormSku(e.target.value)}
-                placeholder="SKU-9"
-                className="h-11 w-full px-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm font-mono uppercase text-[var(--text-display)]"
+                placeholder="SKU-17"
+                className="h-11 w-full px-3 rounded-[10px] border border-[var(--border-visible)] bg-transparent text-sm font-mono text-[var(--text-display)]"
               />
-            </div>
-            <div>
-              <label className="label-tech block mb-1.5">Category</label>
+            </label>
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="label-tech">Category</span>
+                <button
+                  type="button"
+                  onClick={() => setNewCatOpen((v) => !v)}
+                  className="text-[10px] font-mono uppercase text-[var(--accent)] hover:underline"
+                >
+                  + New
+                </button>
+              </div>
               <PopoverSelect
                 value={formCatId}
                 onChange={setFormCatId}
@@ -1238,523 +1930,199 @@ function CatalogPageInner() {
             </div>
           </div>
 
-          <div>
-            <label className="label-tech block mb-1.5">Product Name</label>
+          {newCatOpen && (
+            <div className="p-3 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] flex items-center gap-2 anim-popover-in">
+              <input
+                value={newCatName}
+                onChange={(e) => setNewCatName(e.target.value)}
+                placeholder="New category name..."
+                className="h-9 flex-1 px-2.5 rounded-[8px] border border-[var(--border-visible)] bg-[var(--surface)] text-xs text-[var(--text-display)]"
+              />
+              <button
+                type="button"
+                disabled={busy || !newCatName.trim()}
+                onClick={(e) => handleCreateCategory(e, true)}
+                className="h-9 px-3 rounded-[8px] bg-[var(--surface-invert)] text-[var(--text-on-invert)] text-[11px] font-mono uppercase"
+              >
+                Add
+              </button>
+            </div>
+          )}
+
+          <label className="block space-y-1.5">
+            <span className="label-tech">Product Name</span>
             <input
               required
               value={formName}
               onChange={(e) => setFormName(e.target.value)}
-              placeholder="Atelier Heavyweight Tee"
-              className="h-11 w-full px-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm text-[var(--text-display)]"
+              placeholder="Nothing Ear (3) Pro"
+              className="h-11 w-full px-3.5 rounded-[10px] border border-[var(--border-visible)] bg-transparent text-sm text-[var(--text-display)]"
             />
-          </div>
+          </label>
 
           <div className="grid grid-cols-3 gap-3">
-            <div>
-              <label className="label-tech block mb-1.5">Sale Price</label>
+            <label className="block space-y-1.5">
+              <span className="label-tech">Net Price ($)</span>
               <input
                 type="number"
                 step="0.01"
-                min="0"
-                required
                 value={formListPrice}
                 onChange={(e) => setFormListPrice(e.target.value)}
-                className="h-11 w-full px-3 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm font-mono text-[var(--text-display)]"
+                className="h-11 w-full px-3 rounded-[10px] border border-[var(--border-visible)] bg-transparent text-sm font-mono text-[var(--text-display)]"
               />
-            </div>
-            <div>
-              <label className="label-tech block mb-1.5">Discount %</label>
+            </label>
+            <label className="block space-y-1.5">
+              <span className="label-tech">Discount %</span>
               <input
                 type="number"
-                min="0"
-                max="90"
+                min={0}
+                max={90}
                 value={formDiscPct}
                 onChange={(e) => setFormDiscPct(e.target.value)}
-                className="h-11 w-full px-3 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm font-mono text-[var(--text-display)]"
+                className="h-11 w-full px-3 rounded-[10px] border border-[var(--border-visible)] bg-transparent text-sm font-mono text-[var(--text-display)]"
               />
-            </div>
-            <div>
-              <label className="label-tech block mb-1.5">Initial Qty</label>
+            </label>
+            <label className="block space-y-1.5">
+              <span className="label-tech">Opening Stock</span>
               <input
                 type="number"
-                min="0"
+                min={0}
                 value={formInitQty}
                 onChange={(e) => setFormInitQty(e.target.value)}
-                className="h-11 w-full px-3 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm font-mono text-[var(--text-display)]"
+                className="h-11 w-full px-3 rounded-[10px] border border-[var(--border-visible)] bg-transparent text-sm font-mono text-[var(--text-display)]"
               />
-            </div>
+            </label>
           </div>
 
           <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="label-tech block mb-1.5">Traceability</label>
-              <PopoverSelect
-                value={formTracking}
-                onChange={setFormTracking}
-                options={[
-                  { value: "none", label: "No Tracking" },
-                  { value: "lot", label: "By Lot" },
-                  { value: "serial", label: "By Serial #" },
-                ]}
-              />
-            </div>
-            <div>
-              <label className="label-tech block mb-1.5">Weight (kg)</label>
+            <label className="block space-y-1.5">
+              <span className="label-tech">Weight (kg)</span>
               <input
                 type="number"
                 step="0.01"
                 value={formWeight}
                 onChange={(e) => setFormWeight(e.target.value)}
-                className="h-11 w-full px-3 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm font-mono text-[var(--text-display)]"
+                className="h-11 w-full px-3 rounded-[10px] border border-[var(--border-visible)] bg-transparent text-sm font-mono text-[var(--text-display)]"
               />
-            </div>
-          </div>
-
-          <div>
-            <label className="label-tech block mb-1.5">Tags (comma-separated)</label>
-            <input
-              value={formTags}
-              onChange={(e) => setFormTags(e.target.value)}
-              placeholder="capsule, organic-cotton"
-              className="h-11 w-full px-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm text-[var(--text-display)]"
-            />
-          </div>
-
-          <button type="submit" disabled={busy} className="nd-btn-primary w-full h-11 justify-center">
-            {busy ? "Creating..." : "Create Product"}
-          </button>
-        </form>
-      </SlideDrawer>
-
-      {/* Edit Product Drawer with S3 PhotoUploader */}
-      <SlideDrawer
-        open={Boolean(editTarget)}
-        onClose={() => setEditTarget(null)}
-        title={`Edit · ${editTarget?.sku || ""}`}
-        subtitle="Update Product Title, Price, Photo & Attributes"
-      >
-        <form onSubmit={handleUpdateProduct} className="space-y-4">
-          <PhotoUploader value={formImageUrl} onChange={setFormImageUrl} folder="products" />
-          <div>
-            <label className="label-tech block mb-1.5">Product Name</label>
-            <input
-              required
-              value={formName}
-              onChange={(e) => setFormName(e.target.value)}
-              className="h-11 w-full px-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm text-[var(--text-display)]"
-            />
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="label-tech block mb-1.5">Net Price</label>
-              <input
-                type="number"
-                step="0.01"
-                min="0"
-                required
-                value={formListPrice}
-                onChange={(e) => setFormListPrice(e.target.value)}
-                className="h-11 w-full px-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm font-mono text-[var(--text-display)]"
-              />
-            </div>
-            <div>
-              <label className="label-tech block mb-1.5">Discount %</label>
-              <input
-                type="number"
-                min="0"
-                max="90"
-                value={formDiscPct}
-                onChange={(e) => setFormDiscPct(e.target.value)}
-                className="h-11 w-full px-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm font-mono text-[var(--text-display)]"
-              />
-            </div>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="label-tech block mb-1.5">Traceability</label>
+            </label>
+            <div className="space-y-1.5">
+              <span className="label-tech">Traceability</span>
               <PopoverSelect
                 value={formTracking}
                 onChange={setFormTracking}
                 options={[
-                  { value: "none", label: "No Tracking" },
+                  { value: "none", label: "None" },
                   { value: "lot", label: "By Lot" },
-                  { value: "serial", label: "By Serial #" },
+                  { value: "serial", label: "By Serial" },
                 ]}
               />
             </div>
-            <div>
-              <label className="label-tech block mb-1.5">Tags</label>
-              <input
-                value={formTags}
-                onChange={(e) => setFormTags(e.target.value)}
-                className="h-11 w-full px-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm text-[var(--text-display)]"
-              />
-            </div>
           </div>
+
+          <PhotoUploader label="Product Photo" value={formImageUrl} folder="products" onChange={setFormImageUrl} />
+
           <button type="submit" disabled={busy} className="nd-btn-primary w-full h-11 justify-center">
-            {busy ? "Saving..." : "Save Changes"}
+            Create Product
           </button>
         </form>
       </SlideDrawer>
 
-      {/* Product Suppliers & Vendor Pricelist Drawer */}
-      <SlideDrawer
-        open={Boolean(vendorTarget)}
-        onClose={() => setVendorTarget(null)}
-        title={`Suppliers · ${vendorTarget?.sku || ""}`}
-        subtitle={vendorTarget?.name}
-      >
-        <div className="space-y-5">
-          <div className="divide-y divide-[var(--border)] border-y border-[var(--border)]">
-            {vendorInfos.length === 0 ? (
-              <div className="py-6 text-xs font-mono text-[var(--text-secondary)]">
-                No vendor mappings yet.
-              </div>
-            ) : (
-              vendorInfos.map((vi) => (
-                <div key={vi.id} className="py-3 flex items-center justify-between text-xs">
-                  <div>
-                    <div className="font-medium text-[var(--text-display)]">{vi.supplier_name}</div>
-                    <div className="font-mono text-[var(--text-secondary)]">
-                      {vi.vendor_code} · Min {vi.min_qty} · {vi.delay_days}d lead
-                    </div>
-                  </div>
-                  <div className="font-mono font-bold tabular-nums text-[var(--text-display)]">
-                    ${vi.price.toFixed(2)}
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-
-          <form onSubmit={addVendorPrice} className="space-y-3 pt-2">
-            <div className="label-tech">Assign / Update Supplier Price</div>
-            <PopoverSelect
-              value={vSupplierId}
-              onChange={setVSupplierId}
-              options={suppliers.map((s) => ({ value: String(s.id), label: s.name }))}
-            />
-            <div className="grid grid-cols-3 gap-2">
-              <input
-                value={vCode}
-                onChange={(e) => setVCode(e.target.value)}
-                placeholder="Vendor SKU"
-                className="h-11 px-3 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-xs font-mono text-[var(--text-display)]"
-              />
-              <input
-                type="number"
-                step="0.01"
-                value={vPrice}
-                onChange={(e) => setVPrice(e.target.value)}
-                placeholder="Cost"
-                className="h-11 px-3 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-xs font-mono text-[var(--text-display)]"
-              />
-              <input
-                type="number"
-                value={vDelay}
-                onChange={(e) => setVDelay(e.target.value)}
-                placeholder="Days"
-                className="h-11 px-3 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-xs font-mono text-[var(--text-display)]"
-              />
-            </div>
-            <button type="submit" disabled={busy} className="nd-btn-primary w-full h-11">
-              <Truck className="w-4 h-4" /> Save Vendor Mapping
-            </button>
-          </form>
-        </div>
-      </SlideDrawer>
-
-      {/* Tier Pricing Calculator Drawer */}
-      <SlideDrawer
-        open={pricingOpen}
-        onClose={() => setPricingOpen(false)}
-        title="Pricelist Tier Calculator"
-        subtitle="Simulate Volume Breaks & Rules"
-      >
-        <form onSubmit={runPriceEval} className="space-y-4">
-          <div>
-            <label className="label-tech block mb-1.5">Select Product</label>
-            <PopoverSelect
-              value={evalSku}
-              onChange={setEvalSku}
-              options={products.map((p) => ({
-                value: p.sku,
-                label: `${p.sku} · ${p.name}`,
-              }))}
-            />
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="label-tech block mb-1.5">Pricelist</label>
-              <PopoverSelect
-                value={evalPricelistId}
-                onChange={setEvalPricelistId}
-                options={pricelists.map((pl) => ({
-                  value: String(pl.id),
-                  label: pl.name,
-                }))}
-              />
-            </div>
-            <div>
-              <label className="label-tech block mb-1.5">Quantity</label>
-              <input
-                type="number"
-                min={1}
-                value={evalQty}
-                onChange={(e) => setEvalQty(e.target.value)}
-                className="h-11 w-full px-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm font-mono text-[var(--text-display)]"
-              />
-            </div>
-          </div>
-          <button type="submit" disabled={busy} className="nd-btn-primary w-full h-11 justify-center">
-            Calculate Unit Price
-          </button>
-
-          {evalResult && (
-            <div className="p-4 rounded-[12px] border border-[var(--border-visible)] space-y-2">
-              <div className="label-tech">{evalResult.pricelist_name}</div>
-              <div className="font-doto text-3xl font-bold tabular-nums text-[var(--text-display)]">
-                ${evalResult.unit_price.toFixed(2)} / unit
-              </div>
-              <div className="text-xs font-mono text-[var(--text-secondary)]">
-                Base ${evalResult.base_price.toFixed(2)} · Discount {evalResult.discount_pct}%
-              </div>
-            </div>
-          )}
-        </form>
-      </SlideDrawer>
-
-      {/* New Attribute Drawer */}
-      <SlideDrawer
-        open={attrOpen}
-        onClose={() => setAttrOpen(false)}
-        title="New Product Attribute"
-        subtitle="Size, Color, Finish or Fit Matrix"
-      >
+      {/* Global Settings Drawers (Attribute, Pricelist, Global Rule, UoM) */}
+      <SlideDrawer open={attrOpen} onClose={() => setAttrOpen(false)} title="Create Global Attribute">
         <form onSubmit={handleCreateAttribute} className="space-y-4">
-          <div>
-            <label className="label-tech block mb-1.5">Attribute Name</label>
+          <label className="block space-y-1.5">
+            <span className="label-tech">Attribute Name</span>
             <input
               required
               value={attrName}
               onChange={(e) => setAttrName(e.target.value)}
-              placeholder="Fit"
-              className="h-11 w-full px-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm text-[var(--text-display)]"
+              placeholder="e.g. Enclosure Material"
+              className="h-11 w-full px-3 rounded-[10px] border border-[var(--border-visible)] bg-transparent text-sm text-[var(--text-display)]"
             />
-          </div>
-          <div>
-            <label className="label-tech block mb-1.5">Creation Mode</label>
+          </label>
+          <div className="space-y-1.5">
+            <span className="label-tech">Variant Creation Mode</span>
             <PopoverSelect
               value={attrCreateMode}
               onChange={setAttrCreateMode}
               options={[
-                { value: "always", label: "Instantly (Always)" },
-                { value: "dynamic", label: "Dynamically on Order" },
-                { value: "no_variant", label: "Never Create Variant" },
+                { value: "always", label: "Always (Instantly)" },
+                { value: "dynamic", label: "Dynamic (On Order)" },
+                { value: "no_variant", label: "No Variant" },
               ]}
             />
           </div>
-          <div>
-            <label className="label-tech block mb-1.5">Values (comma-separated)</label>
+          <label className="block space-y-1.5">
+            <span className="label-tech">Values (comma separated)</span>
             <input
               required
               value={attrValues}
               onChange={(e) => setAttrValues(e.target.value)}
-              placeholder="Relaxed, Boxy, Tailored"
-              className="h-11 w-full px-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm text-[var(--text-display)]"
+              className="h-11 w-full px-3 rounded-[10px] border border-[var(--border-visible)] bg-transparent text-sm text-[var(--text-display)]"
             />
-          </div>
+          </label>
           <button type="submit" disabled={busy} className="nd-btn-primary w-full h-11 justify-center">
-            {busy ? "Creating..." : "Create Attribute"}
+            Create Attribute
           </button>
         </form>
       </SlideDrawer>
 
-      {/* Create Variant Drawer */}
-      <SlideDrawer
-        open={variantOpen}
-        onClose={() => setVariantOpen(false)}
-        title="Create SKU Variant"
-        subtitle="Inherit Parent Template with Attribute Combination"
-      >
-        <form onSubmit={handleCreateVariant} className="space-y-4">
-          <div>
-            <label className="label-tech block mb-1.5">Parent Product SKU</label>
-            <PopoverSelect
-              value={varParentSku}
-              onChange={setVarParentSku}
-              options={products.map((p) => ({ value: p.sku, label: `${p.sku} · ${p.name}` }))}
-            />
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="label-tech block mb-1.5">Variant SKU</label>
-              <input
-                required
-                value={varSku}
-                onChange={(e) => setVarSku(e.target.value)}
-                placeholder="SKU-1-BLK-M"
-                className="h-11 w-full px-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm font-mono uppercase text-[var(--text-display)]"
-              />
-            </div>
-            <div>
-              <label className="label-tech block mb-1.5">Initial Stock</label>
-              <input
-                type="number"
-                min={0}
-                value={varStock}
-                onChange={(e) => setVarStock(e.target.value)}
-                className="h-11 w-full px-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm font-mono text-[var(--text-display)]"
-              />
-            </div>
-          </div>
-          <div>
-            <label className="label-tech block mb-1.5">Variant Name Override (Optional)</label>
-            <input
-              value={varName}
-              onChange={(e) => setVarName(e.target.value)}
-              placeholder="Atelier Tee (Black / M)"
-              className="h-11 w-full px-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm text-[var(--text-display)]"
-            />
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="label-tech block mb-1.5">Attribute 1</label>
-              <input
-                value={varAttrKey}
-                onChange={(e) => setVarAttrKey(e.target.value)}
-                placeholder="Size"
-                className="h-11 w-full px-3 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm text-[var(--text-display)]"
-              />
-            </div>
-            <div>
-              <label className="label-tech block mb-1.5">Value 1</label>
-              <input
-                value={varAttrVal}
-                onChange={(e) => setVarAttrVal(e.target.value)}
-                placeholder="M"
-                className="h-11 w-full px-3 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm text-[var(--text-display)]"
-              />
-            </div>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="label-tech block mb-1.5">Attribute 2</label>
-              <input
-                value={varColorKey}
-                onChange={(e) => setVarColorKey(e.target.value)}
-                placeholder="Color"
-                className="h-11 w-full px-3 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm text-[var(--text-display)]"
-              />
-            </div>
-            <div>
-              <label className="label-tech block mb-1.5">Value 2</label>
-              <input
-                value={varColorVal}
-                onChange={(e) => setVarColorVal(e.target.value)}
-                placeholder="Black"
-                className="h-11 w-full px-3 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm text-[var(--text-display)]"
-              />
-            </div>
-          </div>
-          <div>
-            <label className="label-tech block mb-1.5">Price Override (Optional)</label>
-            <input
-              type="number"
-              step="0.01"
-              value={varPrice}
-              onChange={(e) => setVarPrice(e.target.value)}
-              placeholder="Leave blank to inherit parent price"
-              className="h-11 w-full px-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm font-mono text-[var(--text-display)]"
-            />
-          </div>
-          <button type="submit" disabled={busy} className="nd-btn-primary w-full h-11 justify-center">
-            {busy ? "Creating Variant..." : "Create Variant SKU"}
-          </button>
-        </form>
-      </SlideDrawer>
-
-      {/* New Pricelist Drawer */}
-      <SlideDrawer
-        open={plOpen}
-        onClose={() => setPlOpen(false)}
-        title="New Pricelist"
-        subtitle="Multi-Currency Wholesale, VIP or Seasonal List"
-      >
+      <SlideDrawer open={plOpen} onClose={() => setPlOpen(false)} title="Create Pricelist">
         <form onSubmit={handleCreatePricelist} className="space-y-4">
-          <div>
-            <label className="label-tech block mb-1.5">Pricelist Name</label>
+          <label className="block space-y-1.5">
+            <span className="label-tech">Pricelist Name</span>
             <input
               required
               value={plName}
               onChange={(e) => setPlName(e.target.value)}
-              placeholder="EU Flagship VIP"
-              className="h-11 w-full px-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm text-[var(--text-display)]"
+              placeholder="EU Direct Retail (EUR)"
+              className="h-11 w-full px-3 rounded-[10px] border border-[var(--border-visible)] bg-transparent text-sm text-[var(--text-display)]"
             />
-          </div>
-          <div>
-            <label className="label-tech block mb-1.5">Currency Code</label>
+          </label>
+          <div className="space-y-1.5">
+            <span className="label-tech">Currency</span>
             <PopoverSelect
               value={plCurrency}
               onChange={setPlCurrency}
               options={[
-                { value: "USD", label: "USD · US Dollar" },
-                { value: "EUR", label: "EUR · Euro" },
-                { value: "GBP", label: "GBP · British Pound" },
-                { value: "JPY", label: "JPY · Japanese Yen" },
+                { value: "USD", label: "USD ($)" },
+                { value: "EUR", label: "EUR (€)" },
+                { value: "GBP", label: "GBP (£)" },
+                { value: "JPY", label: "JPY (¥)" },
               ]}
             />
           </div>
           <button type="submit" disabled={busy} className="nd-btn-primary w-full h-11 justify-center">
-            {busy ? "Creating..." : "Create Pricelist"}
+            Create Pricelist
           </button>
         </form>
       </SlideDrawer>
 
-      {/* Add Pricelist Rule Drawer */}
-      <SlideDrawer
-        open={plRuleOpen}
-        onClose={() => setPlRuleOpen(false)}
-        title="Add Pricelist Rule"
-        subtitle="Target Product, Category or Global Volume Tier"
-      >
-        <form onSubmit={handleAddPricelistRule} className="space-y-4">
-          <div>
-            <label className="label-tech block mb-1.5">Pricelist</label>
+      <SlideDrawer open={plRuleOpen} onClose={() => setPlRuleOpen(false)} title="Add Global / Category Pricing Rule">
+        <form onSubmit={handleAddGlobalPricelistRule} className="space-y-4">
+          <div className="space-y-1.5">
+            <span className="label-tech">Pricelist</span>
             <PopoverSelect
               value={rulePlId}
               onChange={setRulePlId}
               options={pricelists.map((pl) => ({ value: String(pl.id), label: `${pl.name} (${pl.currency})` }))}
             />
           </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="label-tech block mb-1.5">Apply On</label>
-              <PopoverSelect
-                value={ruleAppliedOn}
-                onChange={setRuleAppliedOn}
-                options={[
-                  { value: "product", label: "Specific SKU" },
-                  { value: "category", label: "Product Category" },
-                  { value: "global", label: "All Products" },
-                ]}
-              />
-            </div>
-            <div>
-              <label className="label-tech block mb-1.5">Min Quantity</label>
-              <input
-                type="number"
-                min={1}
-                value={ruleMinQty}
-                onChange={(e) => setRuleMinQty(e.target.value)}
-                className="h-11 w-full px-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm font-mono text-[var(--text-display)]"
-              />
-            </div>
+          <div className="space-y-1.5">
+            <span className="label-tech">Applies To</span>
+            <PopoverSelect
+              value={ruleAppliedOn}
+              onChange={setRuleAppliedOn}
+              options={[
+                { value: "category", label: "Product Category" },
+                { value: "global", label: "Global (All Products)" },
+                { value: "product", label: "Specific SKU" },
+              ]}
+            />
           </div>
-
           {ruleAppliedOn === "product" && (
-            <div>
-              <label className="label-tech block mb-1.5">Target SKU</label>
+            <div className="space-y-1.5">
+              <span className="label-tech">SKU</span>
               <PopoverSelect
                 value={ruleSku}
                 onChange={setRuleSku}
@@ -1762,10 +2130,9 @@ function CatalogPageInner() {
               />
             </div>
           )}
-
           {ruleAppliedOn === "category" && (
-            <div>
-              <label className="label-tech block mb-1.5">Target Category</label>
+            <div className="space-y-1.5">
+              <span className="label-tech">Category</span>
               <PopoverSelect
                 value={ruleCatId}
                 onChange={setRuleCatId}
@@ -1773,107 +2140,104 @@ function CatalogPageInner() {
               />
             </div>
           )}
-
           <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="label-tech block mb-1.5">Price Computation</label>
+            <label className="block space-y-1.5">
+              <span className="label-tech">Min Qty</span>
+              <input
+                type="number"
+                min={1}
+                value={ruleMinQty}
+                onChange={(e) => setRuleMinQty(e.target.value)}
+                className="h-11 w-full px-3 rounded-[10px] border border-[var(--border-visible)] bg-transparent text-sm font-mono text-[var(--text-display)]"
+              />
+            </label>
+            <div className="space-y-1.5">
+              <span className="label-tech">Compute Method</span>
               <PopoverSelect
                 value={ruleCompute}
                 onChange={setRuleCompute}
                 options={[
-                  { value: "percentage", label: "Percentage Discount" },
+                  { value: "percentage", label: "Percentage Off" },
                   { value: "fixed", label: "Fixed Price" },
                 ]}
               />
             </div>
-            {ruleCompute === "percentage" ? (
-              <div>
-                <label className="label-tech block mb-1.5">Discount %</label>
-                <input
-                  type="number"
-                  step="0.5"
-                  value={ruleDiscount}
-                  onChange={(e) => setRuleDiscount(e.target.value)}
-                  className="h-11 w-full px-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm font-mono text-[var(--text-display)]"
-                />
-              </div>
-            ) : (
-              <div>
-                <label className="label-tech block mb-1.5">Fixed Price ($)</label>
-                <input
-                  type="number"
-                  step="0.01"
-                  value={ruleFixedPrice}
-                  onChange={(e) => setRuleFixedPrice(e.target.value)}
-                  className="h-11 w-full px-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm font-mono text-[var(--text-display)]"
-                />
-              </div>
-            )}
           </div>
+          {ruleCompute === "fixed" ? (
+            <label className="block space-y-1.5">
+              <span className="label-tech">Fixed Unit Price ($)</span>
+              <input
+                type="number"
+                step="0.01"
+                value={ruleFixedPrice}
+                onChange={(e) => setRuleFixedPrice(e.target.value)}
+                className="h-11 w-full px-3 rounded-[10px] border border-[var(--border-visible)] bg-transparent text-sm font-mono text-[var(--text-display)]"
+              />
+            </label>
+          ) : (
+            <label className="block space-y-1.5">
+              <span className="label-tech">Discount %</span>
+              <input
+                type="number"
+                step="0.5"
+                value={ruleDiscount}
+                onChange={(e) => setRuleDiscount(e.target.value)}
+                className="h-11 w-full px-3 rounded-[10px] border border-[var(--border-visible)] bg-transparent text-sm font-mono text-[var(--text-display)]"
+              />
+            </label>
+          )}
           <button type="submit" disabled={busy} className="nd-btn-primary w-full h-11 justify-center">
-            {busy ? "Saving Rule..." : "Save Pricelist Rule"}
+            Save Pricing Rule
           </button>
         </form>
       </SlideDrawer>
 
-      {/* New UoM Drawer */}
-      <SlideDrawer
-        open={uomOpen}
-        onClose={() => setUomOpen(false)}
-        title="New Unit of Measure"
-        subtitle="Pack Sizes, Cases, Weight or Volume Conversions"
-      >
+      <SlideDrawer open={uomOpen} onClose={() => setUomOpen(false)} title="Create Unit of Measure">
         <form onSubmit={handleCreateUoM} className="space-y-4">
-          <div>
-            <label className="label-tech block mb-1.5">Unit Name</label>
+          <label className="block space-y-1.5">
+            <span className="label-tech">UoM Name</span>
             <input
               required
               value={uomName}
               onChange={(e) => setUomName(e.target.value)}
-              placeholder="Master Case (24)"
-              className="h-11 w-full px-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm text-[var(--text-display)]"
+              placeholder="Carton of 12"
+              className="h-11 w-full px-3 rounded-[10px] border border-[var(--border-visible)] bg-transparent text-sm text-[var(--text-display)]"
             />
-          </div>
-          <div className="grid grid-cols-3 gap-3">
-            <div>
-              <label className="label-tech block mb-1.5">Category</label>
-              <PopoverSelect
+          </label>
+          <div className="grid grid-cols-2 gap-3">
+            <label className="block space-y-1.5">
+              <span className="label-tech">Category</span>
+              <input
                 value={uomCategory}
-                onChange={setUomCategory}
-                options={[
-                  { value: "Unit", label: "Unit" },
-                  { value: "Weight", label: "Weight" },
-                  { value: "Length", label: "Length" },
-                  { value: "Volume", label: "Volume" },
-                ]}
+                onChange={(e) => setUomCategory(e.target.value)}
+                className="h-11 w-full px-3 rounded-[10px] border border-[var(--border-visible)] bg-transparent text-sm text-[var(--text-display)]"
               />
-            </div>
-            <div>
-              <label className="label-tech block mb-1.5">Relation</label>
+            </label>
+            <div className="space-y-1.5">
+              <span className="label-tech">Type</span>
               <PopoverSelect
                 value={uomType}
                 onChange={setUomType}
                 options={[
-                  { value: "bigger", label: "Bigger" },
-                  { value: "reference", label: "Reference" },
-                  { value: "smaller", label: "Smaller" },
+                  { value: "reference", label: "Reference (1.0)" },
+                  { value: "bigger", label: "Bigger than Ref" },
+                  { value: "smaller", label: "Smaller than Ref" },
                 ]}
               />
             </div>
-            <div>
-              <label className="label-tech block mb-1.5">Ratio</label>
-              <input
-                type="number"
-                step="0.01"
-                min="0.001"
-                value={uomRatio}
-                onChange={(e) => setUomRatio(e.target.value)}
-                className="h-11 w-full px-3 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm font-mono text-[var(--text-display)]"
-              />
-            </div>
           </div>
+          <label className="block space-y-1.5">
+            <span className="label-tech">Conversion Ratio</span>
+            <input
+              type="number"
+              step="0.001"
+              value={uomRatio}
+              onChange={(e) => setUomRatio(e.target.value)}
+              className="h-11 w-full px-3 rounded-[10px] border border-[var(--border-visible)] bg-transparent text-sm font-mono text-[var(--text-display)]"
+            />
+          </label>
           <button type="submit" disabled={busy} className="nd-btn-primary w-full h-11 justify-center">
-            {busy ? "Creating..." : "Create Unit of Measure"}
+            Create UoM
           </button>
         </form>
       </SlideDrawer>
@@ -1883,7 +2247,13 @@ function CatalogPageInner() {
 
 export default function CatalogPage() {
   return (
-    <Suspense fallback={<div className="min-h-screen bg-[var(--black)]" />}>
+    <Suspense
+      fallback={
+        <AppShell title="Product Catalog">
+          <div className="py-12 text-xs font-mono text-[var(--text-secondary)]">Loading catalog...</div>
+        </AppShell>
+      }
+    >
       <CatalogPageInner />
     </Suspense>
   );

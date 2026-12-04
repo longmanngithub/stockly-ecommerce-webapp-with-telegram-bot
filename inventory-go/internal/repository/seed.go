@@ -150,7 +150,7 @@ func DefaultSeed() SeedData {
 				Type: domain.ProductTypeConsu, IsStorable: true, CategoryID: 5,
 				ListPrice: 59.00, OldPrice: 69.00, StandardPrice: 26.00, SaleDiscountPct: 14,
 				UoMName: "Units", Active: true, SaleOK: true,
-				ImageTag: "cmf-buds-pro-2", ImageURL: "https://cdn.shopify.com/s/files/1/0376/5420/0459/files/0000s_0070_CMF-Buds-Pro-2-case-lightgrey.png?v=1753437680&width=2000&height=2000&crop=center",
+				ImageTag: "cmf-buds-pro-2", ImageURL: "https://cdn.shopify.com/s/files/1/0376/5420/0459/files/0000s_0069_CMF-Buds-Pro-2-case-orange.png?v=1753437680&width=2000&height=2000&crop=center",
 				Tags: []string{"cmf", "earbuds"},
 				Attributes: map[string]string{
 					"Color": "Light Grey", "ColorHex": "#F3F4F5", "Swatches": "#F3F4F5,#F9423A", "ANC": "50 dB Hybrid", "Case": "Smart Dial",
@@ -243,7 +243,7 @@ func DefaultSeed() SeedData {
 				Type: domain.ProductTypeConsu, IsStorable: true, CategoryID: 2,
 				ListPrice: 579.00, OldPrice: 629.00, StandardPrice: 335.00, SaleDiscountPct: 8,
 				UoMName: "Units", Active: true, SaleOK: true,
-				ImageTag: "phone-4a-pro", ImageURL: "https://cdn.shopify.com/s/files/1/0376/5420/0459/files/Phone-4a-Pro-Pink.png?v=1771948206&width=2000&height=2000&crop=center",
+				ImageTag: "phone-4a-pro-black", ImageURL: "https://cdn.shopify.com/s/files/1/0376/5420/0459/files/Phone-4a-Pro-Black.png?v=1771948315&width=2000&height=2000&crop=center",
 				Tags: []string{"flagship", "glyph", "5g", "variant"},
 				Attributes: map[string]string{
 					"ParentSKU": "SKU-1", "Color": "Black", "ColorHex": "#1E232B", "Capacity": "12+256GB", "Display": `6.77" AMOLED 120Hz`,
@@ -256,7 +256,7 @@ func DefaultSeed() SeedData {
 				Type: domain.ProductTypeConsu, IsStorable: true, CategoryID: 2,
 				ListPrice: 659.00, OldPrice: 709.00, StandardPrice: 382.00, SaleDiscountPct: 7,
 				UoMName: "Units", Active: true, SaleOK: true,
-				ImageTag: "phone-4a-pro", ImageURL: "https://cdn.shopify.com/s/files/1/0376/5420/0459/files/Phone-4a-Pro-Pink.png?v=1771948206&width=2000&height=2000&crop=center",
+				ImageTag: "phone-4a-pro-silver", ImageURL: "https://cdn.shopify.com/s/files/1/0376/5420/0459/files/Phone-4a-Pro-White.png?v=1771948315&width=2000&height=2000&crop=center",
 				Tags: []string{"flagship", "glyph", "5g", "variant"},
 				Attributes: map[string]string{
 					"ParentSKU": "SKU-1", "Color": "Silver", "ColorHex": "#D9D9D9", "Capacity": "16+512GB", "Display": `6.77" AMOLED 120Hz`,
@@ -269,7 +269,7 @@ func DefaultSeed() SeedData {
 				Type: domain.ProductTypeConsu, IsStorable: true, CategoryID: 2,
 				ListPrice: 659.00, OldPrice: 709.00, StandardPrice: 382.00, SaleDiscountPct: 7,
 				UoMName: "Units", Active: true, SaleOK: true,
-				ImageTag: "phone-4a-pro", ImageURL: "https://cdn.shopify.com/s/files/1/0376/5420/0459/files/Phone-4a-Pro-Pink.png?v=1771948206&width=2000&height=2000&crop=center",
+				ImageTag: "phone-4a-pro-black", ImageURL: "https://cdn.shopify.com/s/files/1/0376/5420/0459/files/Phone-4a-Pro-Black.png?v=1771948315&width=2000&height=2000&crop=center",
 				Tags: []string{"flagship", "glyph", "5g", "variant"},
 				Attributes: map[string]string{
 					"ParentSKU": "SKU-1", "Color": "Black", "ColorHex": "#1E232B", "Capacity": "16+512GB", "Display": `6.77" AMOLED 120Hz`,
@@ -282,7 +282,7 @@ func DefaultSeed() SeedData {
 				Type: domain.ProductTypeConsu, IsStorable: true, CategoryID: 2,
 				ListPrice: 449.00, OldPrice: 479.00, StandardPrice: 255.00, SaleDiscountPct: 6,
 				UoMName: "Units", Active: true, SaleOK: true,
-				ImageTag: "phone-4a", ImageURL: "https://cdn.shopify.com/s/files/1/0376/5420/0459/files/Phone-4a-White.png?v=1771948069&width=2000&height=2000&crop=center",
+				ImageTag: "phone-4a-black", ImageURL: "https://cdn.shopify.com/s/files/1/0376/5420/0459/files/Phone-4a-Black.png?v=1771948069&width=2000&height=2000&crop=center",
 				Tags: []string{"new", "glyph", "5g", "variant"},
 				Attributes: map[string]string{
 					"ParentSKU": "SKU-2", "Color": "Black", "ColorHex": "#1E232B", "Capacity": "12+256GB", "Display": `6.77" AMOLED 120Hz`,
@@ -295,7 +295,7 @@ func DefaultSeed() SeedData {
 				Type: domain.ProductTypeConsu, IsStorable: true, CategoryID: 2,
 				ListPrice: 449.00, OldPrice: 479.00, StandardPrice: 255.00, SaleDiscountPct: 6,
 				UoMName: "Units", Active: true, SaleOK: true,
-				ImageTag: "phone-4a", ImageURL: "https://cdn.shopify.com/s/files/1/0376/5420/0459/files/Phone-4a-White.png?v=1771948069&width=2000&height=2000&crop=center",
+				ImageTag: "phone-4a-pink", ImageURL: "https://cdn.shopify.com/s/files/1/0376/5420/0459/files/Phone-4a-Pink.png?v=1771948069&width=2000&height=2000&crop=center",
 				Tags: []string{"new", "glyph", "5g", "variant"},
 				Attributes: map[string]string{
 					"ParentSKU": "SKU-2", "Color": "Pink", "ColorHex": "#F3DCE3", "Capacity": "12+256GB", "Display": `6.77" AMOLED 120Hz`,
@@ -308,7 +308,7 @@ func DefaultSeed() SeedData {
 				Type: domain.ProductTypeConsu, IsStorable: true, CategoryID: 2,
 				ListPrice: 399.00, OldPrice: 429.00, StandardPrice: 228.00, SaleDiscountPct: 7,
 				UoMName: "Units", Active: true, SaleOK: true,
-				ImageTag: "phone-4a", ImageURL: "https://cdn.shopify.com/s/files/1/0376/5420/0459/files/Phone-4a-White.png?v=1771948069&width=2000&height=2000&crop=center",
+				ImageTag: "phone-4a-blue", ImageURL: "https://cdn.shopify.com/s/files/1/0376/5420/0459/files/Phone-4a-Blue.png?v=1771948016&width=2000&height=2000&crop=center",
 				Tags: []string{"new", "glyph", "5g", "variant"},
 				Attributes: map[string]string{
 					"ParentSKU": "SKU-2", "Color": "Blue", "ColorHex": "#3B6C94", "Capacity": "8+128GB", "Display": `6.77" AMOLED 120Hz`,
@@ -321,7 +321,7 @@ func DefaultSeed() SeedData {
 				Type: domain.ProductTypeConsu, IsStorable: true, CategoryID: 2,
 				ListPrice: 299.00, OldPrice: 329.00, StandardPrice: 170.00, SaleDiscountPct: 9,
 				UoMName: "Units", Active: true, SaleOK: true,
-				ImageTag: "phone-4b", ImageURL: "https://cdn.shopify.com/s/files/1/0376/5420/0459/files/product-thumbnail-blue.webp?v=1782912563&width=2000&height=2000&crop=center",
+				ImageTag: "phone-4b-white", ImageURL: "https://cdn.shopify.com/s/files/1/0376/5420/0459/files/product-thumbnail-white.webp?v=1782912554&width=2000&height=2000&crop=center",
 				Tags: []string{"glyph", "5g", "variant"},
 				Attributes: map[string]string{
 					"ParentSKU": "SKU-3", "Color": "White", "ColorHex": "#FBFBFB", "Capacity": "8+128GB", "Display": `6.67" AMOLED 120Hz`,
@@ -334,7 +334,7 @@ func DefaultSeed() SeedData {
 				Type: domain.ProductTypeConsu, IsStorable: true, CategoryID: 2,
 				ListPrice: 349.00, OldPrice: 379.00, StandardPrice: 198.00, SaleDiscountPct: 8,
 				UoMName: "Units", Active: true, SaleOK: true,
-				ImageTag: "phone-4b", ImageURL: "https://cdn.shopify.com/s/files/1/0376/5420/0459/files/product-thumbnail-blue.webp?v=1782912563&width=2000&height=2000&crop=center",
+				ImageTag: "phone-4b-black", ImageURL: "https://cdn.shopify.com/s/files/1/0376/5420/0459/files/product-thumbnail-black.webp?v=1782912560&width=2000&height=2000&crop=center",
 				Tags: []string{"glyph", "5g", "variant"},
 				Attributes: map[string]string{
 					"ParentSKU": "SKU-3", "Color": "Black", "ColorHex": "#25292E", "Capacity": "12+256GB", "Display": `6.67" AMOLED 120Hz`,
@@ -347,7 +347,7 @@ func DefaultSeed() SeedData {
 				Type: domain.ProductTypeConsu, IsStorable: true, CategoryID: 3,
 				ListPrice: 49.00, OldPrice: 59.00, StandardPrice: 24.00, SaleDiscountPct: 17,
 				UoMName: "Units", Active: true, SaleOK: true,
-				ImageTag: "ear-a", ImageURL: "https://cdn.shopify.com/s/files/1/0376/5420/0459/files/0000s_0026_Ear-a-white.png?v=1753438274&width=2000&height=2000&crop=center",
+				ImageTag: "ear-a-black", ImageURL: "https://cdn.shopify.com/s/files/1/0376/5420/0459/files/0000s_0027_Ear-a-black.png?v=1753438266&width=2000&height=2000&crop=center",
 				Tags: []string{"earbuds", "anc", "variant"},
 				Attributes: map[string]string{
 					"ParentSKU": "SKU-4", "Color": "Black", "ColorHex": "#0A0A0A", "ANC": "45 dB Smart", "Battery": "42.5 hrs",
@@ -360,7 +360,7 @@ func DefaultSeed() SeedData {
 				Type: domain.ProductTypeConsu, IsStorable: true, CategoryID: 3,
 				ListPrice: 49.00, OldPrice: 59.00, StandardPrice: 24.00, SaleDiscountPct: 17,
 				UoMName: "Units", Active: true, SaleOK: true,
-				ImageTag: "ear-a", ImageURL: "https://cdn.shopify.com/s/files/1/0376/5420/0459/files/0000s_0026_Ear-a-white.png?v=1753438274&width=2000&height=2000&crop=center",
+				ImageTag: "ear-a-yellow", ImageURL: "https://cdn.shopify.com/s/files/1/0376/5420/0459/files/0000s_0025_Ear-a-yellow.png?v=1753438274&width=2000&height=2000&crop=center",
 				Tags: []string{"earbuds", "anc", "variant"},
 				Attributes: map[string]string{
 					"ParentSKU": "SKU-4", "Color": "Yellow", "ColorHex": "#F7BA0B", "ANC": "45 dB Smart", "Battery": "42.5 hrs",
@@ -373,7 +373,7 @@ func DefaultSeed() SeedData {
 				Type: domain.ProductTypeConsu, IsStorable: true, CategoryID: 3,
 				ListPrice: 349.00, OldPrice: 379.00, StandardPrice: 182.00, SaleDiscountPct: 8,
 				UoMName: "Units", Active: true, SaleOK: true,
-				ImageTag: "headphone-1-pro", ImageURL: "https://cdn.shopify.com/s/files/1/0376/5420/0459/files/headphone-1-pro-black.webp?v=1790058506&width=2000&height=2000&crop=center",
+				ImageTag: "headphone-1-pro-white", ImageURL: "https://cdn.shopify.com/s/files/1/0376/5420/0459/files/headphone-1-pro-white.webp?v=1790058506&width=2000&height=2000&crop=center",
 				Tags: []string{"headphones", "flagship", "variant"},
 				Attributes: map[string]string{
 					"ParentSKU": "SKU-5", "Color": "White", "ColorHex": "#FBFBFB", "ANC": "Adaptive Pro", "Battery": "55 hrs",
@@ -386,7 +386,7 @@ func DefaultSeed() SeedData {
 				Type: domain.ProductTypeConsu, IsStorable: true, CategoryID: 3,
 				ListPrice: 99.00, OldPrice: 109.00, StandardPrice: 46.00, SaleDiscountPct: 9,
 				UoMName: "Units", Active: true, SaleOK: true,
-				ImageTag: "ear-3a", ImageURL: "https://cdn.shopify.com/s/files/1/0376/5420/0459/files/product-thumbnail-pink.png?v=1782317092&width=1000&height=1000&crop=center",
+				ImageTag: "ear-3a-white", ImageURL: "https://cdn.shopify.com/s/files/1/0376/5420/0459/files/product-thumbnail-white.png?v=1782317086&width=1000&height=1000&crop=center",
 				Tags: []string{"earbuds", "anc", "variant"},
 				Attributes: map[string]string{
 					"ParentSKU": "SKU-6", "Color": "White", "ColorHex": "#FBFBFB", "ANC": "48 dB Hybrid", "Battery": "40 hrs",
@@ -399,7 +399,7 @@ func DefaultSeed() SeedData {
 				Type: domain.ProductTypeConsu, IsStorable: true, CategoryID: 3,
 				ListPrice: 99.00, OldPrice: 109.00, StandardPrice: 46.00, SaleDiscountPct: 9,
 				UoMName: "Units", Active: true, SaleOK: true,
-				ImageTag: "ear-3a", ImageURL: "https://cdn.shopify.com/s/files/1/0376/5420/0459/files/product-thumbnail-pink.png?v=1782317092&width=1000&height=1000&crop=center",
+				ImageTag: "ear-3a-black", ImageURL: "https://cdn.shopify.com/s/files/1/0376/5420/0459/files/product-thumbnail-black.png?v=1782317089&width=1000&height=1000&crop=center",
 				Tags: []string{"earbuds", "anc", "variant"},
 				Attributes: map[string]string{
 					"ParentSKU": "SKU-6", "Color": "Black", "ColorHex": "#2F3234", "ANC": "48 dB Hybrid", "Battery": "40 hrs",
@@ -412,7 +412,7 @@ func DefaultSeed() SeedData {
 				Type: domain.ProductTypeConsu, IsStorable: true, CategoryID: 3,
 				ListPrice: 99.00, OldPrice: 109.00, StandardPrice: 46.00, SaleDiscountPct: 9,
 				UoMName: "Units", Active: true, SaleOK: true,
-				ImageTag: "ear-3a", ImageURL: "https://cdn.shopify.com/s/files/1/0376/5420/0459/files/product-thumbnail-pink.png?v=1782317092&width=1000&height=1000&crop=center",
+				ImageTag: "ear-3a-yellow", ImageURL: "https://cdn.shopify.com/s/files/1/0376/5420/0459/files/product-thumbnail-yellow.png?v=1782317095&width=1000&height=1000&crop=center",
 				Tags: []string{"earbuds", "anc", "variant"},
 				Attributes: map[string]string{
 					"ParentSKU": "SKU-6", "Color": "Yellow", "ColorHex": "#FAD841", "ANC": "48 dB Hybrid", "Battery": "40 hrs",
@@ -425,7 +425,7 @@ func DefaultSeed() SeedData {
 				Type: domain.ProductTypeConsu, IsStorable: true, CategoryID: 4,
 				ListPrice: 99.00, OldPrice: 119.00, StandardPrice: 48.00, SaleDiscountPct: 17,
 				UoMName: "Units", Active: true, SaleOK: true,
-				ImageTag: "cmf-watch-3-pro", ImageURL: "https://cdn.shopify.com/s/files/1/0376/5420/0459/files/20260911-113857.webp?v=1789126072&width=2000&height=2000&crop=center",
+				ImageTag: "cmf-watch-3-pro-orange", ImageURL: "https://cdn.shopify.com/s/files/1/0376/5420/0459/files/0000s_0043_CMF-Watch-3-Pro-Orange.png?v=1753434278&width=2000&height=2000&crop=center",
 				Tags: []string{"cmf", "watches", "variant"},
 				Attributes: map[string]string{
 					"ParentSKU": "SKU-7", "Color": "Orange", "ColorHex": "#F9423A", "Display": `1.43" AMOLED`, "Battery": "13 days", "Band": "Fluoroelastomer",
@@ -438,7 +438,7 @@ func DefaultSeed() SeedData {
 				Type: domain.ProductTypeConsu, IsStorable: true, CategoryID: 4,
 				ListPrice: 99.00, OldPrice: 119.00, StandardPrice: 48.00, SaleDiscountPct: 17,
 				UoMName: "Units", Active: true, SaleOK: true,
-				ImageTag: "cmf-watch-3-pro", ImageURL: "https://cdn.shopify.com/s/files/1/0376/5420/0459/files/20260911-113857.webp?v=1789126072&width=2000&height=2000&crop=center",
+				ImageTag: "cmf-watch-3-pro-grey", ImageURL: "https://cdn.shopify.com/s/files/1/0376/5420/0459/files/0000s_0045_CMF-Watch-3-Pro-dark-grey.png?v=1753434278&width=2000&height=2000&crop=center",
 				Tags: []string{"cmf", "watches", "variant"},
 				Attributes: map[string]string{
 					"ParentSKU": "SKU-7", "Color": "Dark Grey", "ColorHex": "#494D53", "Display": `1.43" AMOLED`, "Battery": "13 days", "Band": "Liquid Silicone",
@@ -451,7 +451,7 @@ func DefaultSeed() SeedData {
 				Type: domain.ProductTypeConsu, IsStorable: true, CategoryID: 2,
 				ListPrice: 699.00, OldPrice: 749.00, StandardPrice: 410.00, SaleDiscountPct: 7,
 				UoMName: "Units", Active: true, SaleOK: true,
-				ImageTag: "phone-3", ImageURL: "https://cdn.shopify.com/s/files/1/0376/5420/0459/files/0000s_0011_Phone-3-white.png?v=1753434595&width=2000&height=2000&crop=center",
+				ImageTag: "phone-3-black", ImageURL: "https://cdn.shopify.com/s/files/1/0376/5420/0459/files/0000s_0012_Phone-3-black.png?v=1753434595&width=2000&height=2000&crop=center",
 				Tags: []string{"flagship", "variant"},
 				Attributes: map[string]string{
 					"ParentSKU": "SKU-8", "Color": "Black", "ColorHex": "#1E232B", "Capacity": "12+256GB", "Display": `6.7" LTPO OLED`,
@@ -464,7 +464,7 @@ func DefaultSeed() SeedData {
 				Type: domain.ProductTypeConsu, IsStorable: true, CategoryID: 2,
 				ListPrice: 799.00, OldPrice: 849.00, StandardPrice: 465.00, SaleDiscountPct: 6,
 				UoMName: "Units", Active: true, SaleOK: true,
-				ImageTag: "phone-3", ImageURL: "https://cdn.shopify.com/s/files/1/0376/5420/0459/files/0000s_0011_Phone-3-white.png?v=1753434595&width=2000&height=2000&crop=center",
+				ImageTag: "phone-3-black", ImageURL: "https://cdn.shopify.com/s/files/1/0376/5420/0459/files/0000s_0012_Phone-3-black.png?v=1753434595&width=2000&height=2000&crop=center",
 				Tags: []string{"flagship", "variant"},
 				Attributes: map[string]string{
 					"ParentSKU": "SKU-8", "Color": "Black", "ColorHex": "#1E232B", "Capacity": "16+512GB", "Display": `6.7" LTPO OLED`,
@@ -477,7 +477,7 @@ func DefaultSeed() SeedData {
 				Type: domain.ProductTypeConsu, IsStorable: true, CategoryID: 5,
 				ListPrice: 99.00, OldPrice: 119.00, StandardPrice: 51.00, SaleDiscountPct: 17,
 				UoMName: "Units", Active: true, SaleOK: true,
-				ImageTag: "cmf-speaker-m", ImageURL: "https://cdn.shopify.com/s/files/1/0376/5420/0459/files/cmf-speaker-m-orange-thumbnail.webp?v=1791613714&width=2000&height=2000&crop=center",
+				ImageTag: "cmf-speaker-m-turquoise", ImageURL: "https://cdn.shopify.com/s/files/1/0376/5420/0459/files/cmf-speaker-m-turquoise-thumbnail.webp?v=1791613714&width=2000&height=2000&crop=center",
 				Tags: []string{"cmf", "speakers", "variant"},
 				Attributes: map[string]string{
 					"ParentSKU": "SKU-9", "Color": "Turquoise", "ColorHex": "#009E92", "Battery": "18 hrs", "Protection": "IP67",
@@ -490,7 +490,7 @@ func DefaultSeed() SeedData {
 				Type: domain.ProductTypeConsu, IsStorable: true, CategoryID: 5,
 				ListPrice: 99.00, OldPrice: 119.00, StandardPrice: 51.00, SaleDiscountPct: 17,
 				UoMName: "Units", Active: true, SaleOK: true,
-				ImageTag: "cmf-speaker-m", ImageURL: "https://cdn.shopify.com/s/files/1/0376/5420/0459/files/cmf-speaker-m-orange-thumbnail.webp?v=1791613714&width=2000&height=2000&crop=center",
+				ImageTag: "cmf-speaker-m-grey", ImageURL: "https://cdn.shopify.com/s/files/1/0376/5420/0459/files/cmf-speaker-m-dark-grey-thumbnail.webp?v=1791613714&width=2000&height=2000&crop=center",
 				Tags: []string{"cmf", "speakers", "variant"},
 				Attributes: map[string]string{
 					"ParentSKU": "SKU-9", "Color": "Dark Grey", "ColorHex": "#494D53", "Battery": "18 hrs", "Protection": "IP67",
@@ -503,7 +503,7 @@ func DefaultSeed() SeedData {
 				Type: domain.ProductTypeConsu, IsStorable: true, CategoryID: 5,
 				ListPrice: 59.00, OldPrice: 69.00, StandardPrice: 26.00, SaleDiscountPct: 14,
 				UoMName: "Units", Active: true, SaleOK: true,
-				ImageTag: "cmf-buds-pro-2", ImageURL: "https://cdn.shopify.com/s/files/1/0376/5420/0459/files/0000s_0070_CMF-Buds-Pro-2-case-lightgrey.png?v=1753437680&width=2000&height=2000&crop=center",
+				ImageTag: "cmf-buds-pro-2-orange", ImageURL: "https://cdn.shopify.com/s/files/1/0376/5420/0459/files/0000s_0070_CMF-Buds-Pro-2-case-lightgrey.png?v=1753437680&width=2000&height=2000&crop=center",
 				Tags: []string{"cmf", "earbuds", "variant"},
 				Attributes: map[string]string{
 					"ParentSKU": "SKU-10", "Color": "Orange", "ColorHex": "#F9423A", "ANC": "50 dB Hybrid", "Case": "Smart Dial",
@@ -516,7 +516,7 @@ func DefaultSeed() SeedData {
 				Type: domain.ProductTypeConsu, IsStorable: true, CategoryID: 5,
 				ListPrice: 49.00, OldPrice: 59.00, StandardPrice: 25.00, SaleDiscountPct: 17,
 				UoMName: "Units", Active: true, SaleOK: true,
-				ImageTag: "cmf-speaker-s", ImageURL: "https://cdn.shopify.com/s/files/1/0376/5420/0459/files/cmf-speaker-s-turquoise-thumbnail_db5fcdd9-7eea-4722-9d0e-622545d00854.webp?v=1791613802&width=2000&height=2000&crop=center",
+				ImageTag: "cmf-speaker-s-orange", ImageURL: "https://cdn.shopify.com/s/files/1/0376/5420/0459/files/cmf-speaker-s-orange-thumbnail.webp?v=1791613801&width=2000&height=2000&crop=center",
 				Tags: []string{"cmf", "speakers", "variant"},
 				Attributes: map[string]string{
 					"ParentSKU": "SKU-11", "Color": "Orange", "ColorHex": "#F9423A", "Battery": "14 hrs", "Protection": "IP67",
@@ -529,7 +529,7 @@ func DefaultSeed() SeedData {
 				Type: domain.ProductTypeConsu, IsStorable: true, CategoryID: 3,
 				ListPrice: 249.00, OldPrice: 279.00, StandardPrice: 128.00, SaleDiscountPct: 11,
 				UoMName: "Units", Active: true, SaleOK: true,
-				ImageTag: "headphone-1", ImageURL: "https://cdn.shopify.com/s/files/1/0376/5420/0459/files/headphone-1-white-3_4-view-thumbnail.webp?v=1788847549&width=2000&height=2000&crop=center",
+				ImageTag: "headphone-1-black", ImageURL: "https://cdn.shopify.com/s/files/1/0376/5420/0459/files/headphone-1-black-3_4-view-thumbnail.webp?v=1788847549&width=2000&height=2000&crop=center",
 				Tags: []string{"headphones", "variant"},
 				Attributes: map[string]string{
 					"ParentSKU": "SKU-12", "Color": "Black", "ColorHex": "#2F3234", "Style": "Over-Ear", "Battery": "50 hrs",
@@ -542,7 +542,7 @@ func DefaultSeed() SeedData {
 				Type: domain.ProductTypeConsu, IsStorable: true, CategoryID: 3,
 				ListPrice: 149.00, OldPrice: 169.00, StandardPrice: 74.00, SaleDiscountPct: 12,
 				UoMName: "Units", Active: true, SaleOK: true,
-				ImageTag: "headphone-a", ImageURL: "https://cdn.shopify.com/s/files/1/0376/5420/0459/files/headphone-a-yellow-3_4-view-thumbnail.webp?v=1788847550&width=2000&height=2000&crop=center",
+				ImageTag: "headphone-a-white", ImageURL: "https://cdn.shopify.com/s/files/1/0376/5420/0459/files/headphone-a-white-3_4-view-thumbnail.webp?v=1788847550&width=2000&height=2000&crop=center",
 				Tags: []string{"headphones", "variant"},
 				Attributes: map[string]string{
 					"ParentSKU": "SKU-13", "Color": "White", "ColorHex": "#FBFBFB", "Style": "Over-Ear", "Battery": "45 hrs",
@@ -555,7 +555,7 @@ func DefaultSeed() SeedData {
 				Type: domain.ProductTypeConsu, IsStorable: true, CategoryID: 3,
 				ListPrice: 89.00, OldPrice: 99.00, StandardPrice: 44.00, SaleDiscountPct: 10,
 				UoMName: "Units", Active: true, SaleOK: true,
-				ImageTag: "ear-open", ImageURL: "https://cdn.shopify.com/s/files/1/0376/5420/0459/files/ear-open-plp.png?v=1777975269&width=2000&height=2000&crop=center",
+				ImageTag: "ear-open-white", ImageURL: "https://cdn.shopify.com/s/files/1/0376/5420/0459/files/0000s_0028_Ear-_open_-white.png?v=1753436557&width=2000&height=2000&crop=center",
 				Tags: []string{"earbuds", "variant"},
 				Attributes: map[string]string{
 					"ParentSKU": "SKU-14", "Color": "White", "ColorHex": "#FBFBFB", "Fit": "Open-Wear Titanium", "Battery": "30 hrs",

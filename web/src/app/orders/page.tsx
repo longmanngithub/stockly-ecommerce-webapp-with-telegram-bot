@@ -43,7 +43,7 @@ import {
 } from "@/lib/api";
 
 export default function OrdersPage() {
-  const [tab, setTab] = useState<"orders" | "templates" | "teams">("orders");
+  const [tab, setTab] = useState<"orders" | "settings">("orders");
   const [viewMode, setViewMode] = useState<ViewMode>("list");
   const [statusFilter, setStatusFilter] = useState("");
   const [search, setSearch] = useState("");
@@ -237,17 +237,16 @@ export default function OrdersPage() {
             <div className="flex flex-wrap items-center gap-1.5">
               {[
                 { id: "orders", label: `Orders & Quotes (${orders.length})` },
-                { id: "templates", label: `Quotation Templates (${templates.length})` },
-                { id: "teams", label: `Sales Teams (${salesTeams.length})` },
+                { id: "settings", label: `Global Settings (${templates.length + salesTeams.length})` },
               ].map((t) => (
                 <button
                   key={t.id}
                   type="button"
-                  onClick={() => setTab(t.id as typeof tab)}
-                  className={`h-9 px-3.5 rounded-full text-[11px] font-mono uppercase tracking-[0.05em] ${
+                  onClick={() => setTab(t.id as "orders" | "settings")}
+                  className={`h-9 px-3.5 rounded-full text-[11px] font-mono uppercase tracking-[0.05em] transition-all ${
                     tab === t.id
                       ? "bg-[var(--surface-invert)] text-[var(--text-on-invert)]"
-                      : "border border-[var(--border-visible)] text-[var(--text-secondary)]"
+                      : "border border-[var(--border-visible)] text-[var(--text-secondary)] hover:text-[var(--text-display)]"
                   }`}
                 >
                   {t.label}
@@ -433,54 +432,58 @@ export default function OrdersPage() {
             </div>
           )}
 
-          {tab === "templates" && (
-            <div className="divide-y divide-[var(--border)]">
-              {templates.map((tpl) => (
-                <div key={tpl.id} className="py-3.5 flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <div className="font-medium text-sm text-[var(--text-display)]">{tpl.name} (Valid {tpl.validity_days}d)</div>
-                    <div className="text-xs font-mono text-[var(--text-secondary)]">
-                      {tpl.lines.map((l) => `${l.sku}×${l.quantity}@$${l.price_unit}`).join(", ")}
+          {tab === "settings" && (
+            <div className="space-y-8 anim-page-enter">
+              <section className="space-y-3">
+                <div className="label-tech">Quotation Templates ({templates.length})</div>
+                <div className="divide-y divide-[var(--border)] border border-[var(--border)] rounded-[12px] px-4">
+                  {templates.map((tpl) => (
+                    <div key={tpl.id} className="py-3.5 flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="font-medium text-sm text-[var(--text-display)]">{tpl.name} (Valid {tpl.validity_days}d)</div>
+                        <div className="text-xs font-mono text-[var(--text-secondary)]">
+                          {tpl.lines.map((l) => `${l.sku}×${l.quantity}@$${l.price_unit}`).join(", ")}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setQTemplateId(String(tpl.id));
+                          setQLines(tpl.lines.map((l) => ({ sku: l.sku, quantity: l.quantity, discount: 0, uom_name: "Units" })));
+                          setCreateOpen(true);
+                        }}
+                        className="nd-btn-secondary h-9 px-3 text-xs"
+                      >
+                        Use Template
+                      </button>
                     </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setQTemplateId(String(tpl.id));
-                      setQLines(tpl.lines.map((l) => ({ sku: l.sku, quantity: l.quantity, discount: 0, uom_name: "Units" })));
-                      setCreateOpen(true);
-                    }}
-                    className="nd-btn-secondary h-9 px-3 text-xs"
-                  >
-                    Use Template
-                  </button>
+                  ))}
                 </div>
-              ))}
-            </div>
-          )}
+              </section>
 
-          {tab === "teams" && (
-            <div className="space-y-4">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {salesTeams.map((t) => (
-                  <div key={t.id} className="nd-card p-5 space-y-1.5">
-                    <div className="label-tech flex items-center gap-1.5"><ShieldCheck className="w-3.5 h-3.5 text-[var(--accent)]" /> Sales Team</div>
-                    <div className="text-base font-medium text-[var(--text-display)]">{t.name}</div>
-                    <div className="font-doto text-2xl text-[var(--text-display)]">${t.invoiced_target.toLocaleString()} Target</div>
-                  </div>
-                ))}
-              </div>
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void runAction(() => api.createSalesTeam({ name: teamName, invoiced_target: Number(teamTarget) || 50000 }), `[TEAM] Added ${teamName}`).then(() => { setTeamName(""); void loadDeps(); });
-                }}
-                className="flex flex-wrap gap-2 pt-2"
-              >
-                <input required value={teamName} onChange={(e) => setTeamName(e.target.value)} placeholder="New sales team name..." className="h-10 px-3 rounded-[8px] border border-[var(--border-visible)] bg-transparent text-xs" />
-                <input type="number" value={teamTarget} onChange={(e) => setTeamTarget(e.target.value)} className="w-32 h-10 px-3 rounded-[8px] border border-[var(--border-visible)] bg-transparent text-xs font-mono" />
-                <button type="submit" disabled={busy} className="nd-btn-secondary h-10 px-4 text-xs">Add Team</button>
-              </form>
+              <section className="space-y-4">
+                <div className="label-tech">Sales Teams ({salesTeams.length})</div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {salesTeams.map((t) => (
+                    <div key={t.id} className="nd-card p-5 space-y-1.5">
+                      <div className="label-tech flex items-center gap-1.5"><ShieldCheck className="w-3.5 h-3.5 text-[var(--accent)]" /> Sales Team</div>
+                      <div className="text-base font-medium text-[var(--text-display)]">{t.name}</div>
+                      <div className="font-doto text-2xl text-[var(--text-display)]">${t.invoiced_target.toLocaleString()} Target</div>
+                    </div>
+                  ))}
+                </div>
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void runAction(() => api.createSalesTeam({ name: teamName, invoiced_target: Number(teamTarget) || 50000 }), `[TEAM] Added ${teamName}`).then(() => { setTeamName(""); void loadDeps(); });
+                  }}
+                  className="flex flex-wrap gap-2 pt-2"
+                >
+                  <input required value={teamName} onChange={(e) => setTeamName(e.target.value)} placeholder="New sales team name..." className="h-10 px-3 rounded-[8px] border border-[var(--border-visible)] bg-transparent text-xs" />
+                  <input type="number" value={teamTarget} onChange={(e) => setTeamTarget(e.target.value)} className="w-32 h-10 px-3 rounded-[8px] border border-[var(--border-visible)] bg-transparent text-xs font-mono" />
+                  <button type="submit" disabled={busy} className="nd-btn-secondary h-10 px-4 text-xs">Add Team</button>
+                </form>
+              </section>
             </div>
           )}
         </div>

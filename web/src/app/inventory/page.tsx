@@ -351,31 +351,43 @@ function InventoryPageInner() {
           {notice && <div className="py-2.5 border-b border-[var(--success)]/40 text-xs font-mono text-[var(--success)]">{notice}</div>}
           {error && <div className="py-2.5 border-b border-[var(--accent)]/40 text-xs font-mono text-[var(--accent)]">[ERROR: {error}]</div>}
 
-          {/* Top Navigation Tabs + Primary Warehouse Move CTA */}
+          {/* Top Navigation Tabs + Smart View Popup + Primary Warehouse Move CTA */}
           <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--border)]">
             <div className="flex flex-wrap items-center gap-1.5">
               {[
                 { id: "transfers", label: `Transfers (${pickings.length})` },
                 { id: "quants", label: `Stock On Hand (${quants.length})` },
-                { id: "moves", label: `Move History (${moves.length})` },
-                { id: "batches", label: `Batches & Packs (${batches.length + packages.length})` },
-                { id: "warehouses", label: `Warehouses & Routes (${warehouses.length})` },
-                { id: "lots", label: `Lots & Scrap (${lots.length + scraps.length})` },
-                { id: "valuation", label: `Valuation & Forecast` },
+                { id: "warehouses", label: `Global Settings (${warehouses.length})` },
               ].map((t) => (
                 <button
                   key={t.id}
                   type="button"
                   onClick={() => setTab(t.id as InvTab)}
-                  className={`h-9 px-3.5 rounded-full text-[11px] font-mono uppercase tracking-[0.05em] whitespace-nowrap ${
+                  className={`h-9 px-3.5 rounded-full text-[11px] font-mono uppercase tracking-[0.05em] whitespace-nowrap transition-all ${
                     tab === t.id
                       ? "bg-[var(--surface-invert)] text-[var(--text-on-invert)]"
-                      : "border border-[var(--border-visible)] text-[var(--text-secondary)]"
+                      : "border border-[var(--border-visible)] text-[var(--text-secondary)] hover:text-[var(--text-display)]"
                   }`}
                 >
                   {t.label}
                 </button>
               ))}
+
+              <PopoverSelect
+                value={["moves", "batches", "lots", "valuation"].includes(tab) ? tab : ""}
+                onChange={(v) => {
+                  if (v) setTab(v as InvTab);
+                }}
+                placeholder="More Operations..."
+                ariaLabel="More inventory views"
+                className="w-52"
+                options={[
+                  { value: "moves", label: `Move History (${moves.length})` },
+                  { value: "batches", label: `Batches & Packs (${batches.length + packages.length})` },
+                  { value: "lots", label: `Lots & Scrap (${lots.length + scraps.length})` },
+                  { value: "valuation", label: "Valuation & Forecast" },
+                ]}
+              />
             </div>
 
             <button

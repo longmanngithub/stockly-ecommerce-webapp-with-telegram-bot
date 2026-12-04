@@ -71,9 +71,13 @@ export interface Pricelist {
   id: number;
   name: string;
   currency: string;
+  active?: boolean;
   items?: Array<{
     id: number;
     applied_on: string;
+    category_id?: number;
+    product_id?: number;
+    sku?: string;
     min_quantity: number;
     compute_price: string;
     price_discount: number;
@@ -90,6 +94,7 @@ export interface PriceEval {
   unit_price: number;
   discount_pct: number;
   applied_on?: string;
+  rule_applied?: string;
 }
 
 export interface Quant {
@@ -912,6 +917,7 @@ export const api = {
     sku: string,
     body: {
       name?: string;
+      category_id?: number;
       list_price?: number;
       old_price?: number;
       image_url?: string;
@@ -925,6 +931,11 @@ export const api = {
       body: JSON.stringify(body),
     }),
   listCategories: () => apiFetch<{ data: Category[] }>("/api/proxy/inventory/api/v1/categories"),
+  createCategory: (body: { name: string; parent_id?: number | null }) =>
+    apiFetch<Category>("/api/proxy/inventory/api/v1/categories", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
   listPricelists: () => apiFetch<{ data: Pricelist[] }>("/api/proxy/inventory/api/v1/pricelists"),
   evaluatePrice: (sku: string, qty: number, pricelistId: number) =>
     apiFetch<PriceEval>(
@@ -1139,7 +1150,7 @@ export const api = {
   listAttributes: () => apiFetch<{ data: ProductAttribute[] }>("/api/proxy/inventory/api/v1/attributes"),
   createAttribute: (body: { name: string; create_mode?: string; values: string[] }) =>
     apiFetch<ProductAttribute>("/api/proxy/inventory/api/v1/attributes", { method: "POST", body: JSON.stringify(body) }),
-  createProductVariant: (parentSku: string, body: { sku: string; name?: string; attributes: Record<string, string>; list_price?: number; initial_stock?: number }) =>
+  createProductVariant: (parentSku: string, body: { sku: string; name?: string; attributes: Record<string, string>; list_price?: number; initial_stock?: number; image_url?: string }) =>
     apiFetch<Product>(`/api/proxy/inventory/api/v1/products/${encodeURIComponent(parentSku)}/variants`, {
       method: "POST",
       body: JSON.stringify(body),

@@ -1121,6 +1121,10 @@ func (r *PostgresRepository) CreateProductVariant(ctx context.Context, parentSKU
 	if _, ok := attrs["ParentSKU"]; !ok {
 		attrs["ParentSKU"] = parent.SKU
 	}
+	imgURL := strings.TrimSpace(in.ImageURL)
+	if imgURL == "" {
+		imgURL = parent.ImageURL
+	}
 	return r.CreateProduct(ctx, domain.CreateProductInput{
 		SKU:           sku,
 		Barcode:       in.Barcode,
@@ -1133,7 +1137,7 @@ func (r *PostgresRepository) CreateProductVariant(ctx context.Context, parentSKU
 		OldPrice:      parent.OldPrice,
 		StandardPrice: sp,
 		InitialStock:  in.InitialStock,
-		ImageURL:      parent.ImageURL,
+		ImageURL:      imgURL,
 		Tags:          parent.Tags,
 		Attributes:    attrs,
 		Weight:        parent.Weight,
