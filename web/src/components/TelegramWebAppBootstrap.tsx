@@ -123,16 +123,18 @@ export function TelegramWebAppBootstrap() {
 
         window.dispatchEvent(new CustomEvent("stockly:tg-auth", { detail: user }));
 
+        const staff = isStaffUser(user);
         if (pathname === "/login") {
           const params = new URLSearchParams(window.location.search);
           const nextPath = params.get("next");
-          const staff = isStaffUser(user);
           const target = !staff
             ? "/shop"
             : nextPath && nextPath.startsWith("/") && !nextPath.startsWith("//")
             ? nextPath
             : "/";
           window.location.assign(target);
+        } else if (pathname === "/" && !staff) {
+          window.location.assign("/shop");
         }
       } catch {
         // Ignore silent failure so user can still manually log in if expired

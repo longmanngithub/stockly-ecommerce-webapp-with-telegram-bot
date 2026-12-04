@@ -164,6 +164,11 @@ export function AppShell({
       })
       .catch((err: unknown) => {
         if (!active) return;
+        // Inside Telegram Mini App, let TelegramWebAppBootstrap finish auto-signing in before redirecting
+        const tgWin = window as unknown as { Telegram?: { WebApp?: { initData?: string } } };
+        if (tgWin.Telegram?.WebApp?.initData) {
+          return;
+        }
         const msg = err instanceof Error ? err.message : "";
         // Only redirect to /login on actual unauthenticated/401 responses, never on transient 5xx
         if (msg.includes("401") || msg.toLowerCase().includes("unauth") || msg.includes("Please sign in")) {
