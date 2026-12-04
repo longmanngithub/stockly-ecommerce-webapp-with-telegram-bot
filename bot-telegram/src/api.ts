@@ -17,6 +17,8 @@ export interface TelegramIdentityDTO {
   linked: boolean;
   is_staff: boolean;
   role: string;
+  roles: string[];
+  permissions: string[];
   name?: string | null;
   email?: string | null;
   orders_count: number;
@@ -94,6 +96,19 @@ export interface StocklyClient {
   listSuppliers(): Promise<Array<{ id: number; name: string; code: string; lead_time_days: number; sku_count?: number }>>;
   runReplenishment(): Promise<{ items_ordered: number; purchase_orders: Array<{ name: string; supplier_name: string; amount_total: number }> }>;
   getTelegramIdentity?(chatId: string): Promise<TelegramIdentityDTO>;
+  decideTelegramLogin?(
+    token: string,
+    decision: "approve" | "deny",
+    chatId: string,
+    username?: string,
+    name?: string
+  ): Promise<{ status: string; user_name?: string; role?: string }>;
+  acceptStaffInvitation?(
+    token: string,
+    chatId: string,
+    username?: string,
+    name?: string
+  ): Promise<{ accepted: boolean; user: { id: number; name: string; email: string; role: string; roles: string[] } }>;
 }
 
 async function fetchJson<T>(url: string, init?: RequestInit, internalSecret?: string): Promise<T> {
@@ -224,6 +239,28 @@ export function createHttpStocklyClient(urls?: {
       return call<TelegramIdentityDTO>(
         `${ordersUrl}/api/auth/telegram-identity?chat_id=${encodeURIComponent(chatId)}`
       );
+    },
+    decideTelegramLogin(token: string, decision: "approve" | "deny", chatId: string, username?: string, name?: string) {
+      return call(`${ordersUrl}/api/auth/telegram-login-request/${encodeURIComponent(token)}/decide`, {
+        method: "POST",
+        body: JSON.stringify({
+          decision,
+          telegram_chat_id: chatId,
+          telegram_username: username,
+          telegram_name: name,
+        }),
+      });
+    },
+    acceptStaffInvitation(token: string, chatId: string, username?: string, name?: string) {
+      return call(`${ordersUrl}/api/auth/invitations/accept-telegram`, {
+        method: "POST",
+        body: JSON.stringify({
+          token,
+          telegram_chat_id: chatId,
+          telegram_username: username,
+          telegram_name: name,
+        }),
+      });
     },
   };
 }

@@ -43,6 +43,7 @@ class StoreOrderRequest extends FormRequest
             'utm_source' => ['nullable', 'string', 'max:80'],
             'optional_lines' => ['nullable', 'array'],
             'auto_confirm' => ['nullable', 'boolean'],
+            'payment_state' => ['nullable', 'string', 'in:unpaid,pending,paid'],
             'source' => ['nullable', 'string', 'in:web,telegram,api'],
             'telegram_chat_id' => ['nullable', 'string', 'max:64'],
             'telegram_username' => ['nullable', 'string', 'max:64'],

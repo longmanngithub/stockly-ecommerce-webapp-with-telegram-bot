@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { decodeSession, isStaffRole, SESSION_COOKIE_NAME } from "@/lib/session";
 
-const PUBLIC_PATHS = ["/login", "/register", "/forgot-password", "/shop", "/products"];
+const PUBLIC_PATHS = ["/login", "/register", "/forgot-password", "/invite", "/shop", "/products"];
 
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;

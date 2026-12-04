@@ -1,13 +1,22 @@
 "use client";
 
-import React, { Suspense, useEffect, useRef, useState } from "react";
+import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowRight, Eye, EyeOff, KeyRound, Lock, Mail, MessageSquare } from "lucide-react";
+import {
+  ArrowRight,
+  CheckCircle2,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  Loader2,
+  Lock,
+  Mail,
+  Send,
+} from "lucide-react";
 import { api, parseApiError, type AuthUser } from "@/lib/api";
 
 const ENABLE_DEMO = process.env.NEXT_PUBLIC_ENABLE_DEMO_LOGIN === "true";
-const BOT_USERNAME = process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME || "";
 
 function redirectAfterLogin(user: AuthUser, nextPath: string | null): string {
   if (user.role === "customer") return "/shop";
@@ -26,47 +35,48 @@ function LoginFormInner() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [tgCode, setTgCode] = useState("");
+
+  // Unified Telegram Approval Login state
+  const [tgToken, setTgToken] = useState<string | null>(null);
+  const [tgDeepLink, setTgDeepLink] = useState<string | null>(null);
+  const [tgStatus, setTgStatus] = useState<
+    "idle" | "pending" | "approved" | "denied" | "expired"
+  >("idle");
+
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const widgetRef = useRef<HTMLDivElement>(null);
 
+  // Poll Telegram Bot approval while waiting
   useEffect(() => {
-    if (tab !== "telegram" || !BOT_USERNAME || !widgetRef.current) return;
-    const container = widgetRef.current;
-    container.innerHTML = "";
+    if (!tgToken || tgStatus !== "pending") return;
+    let cancelled = false;
 
-    const w = window as unknown as {
-      stocklyOnTelegramAuth?: (data: Record<string, unknown>) => void;
-    };
-    w.stocklyOnTelegramAuth = async (tgUser: Record<string, unknown>) => {
-      setLoading(true);
-      setError("");
+    const timer = setInterval(async () => {
+      if (cancelled) return;
       try {
-        const res = await api.telegramWidgetLogin(tgUser);
-        router.push(redirectAfterLogin(res.user, nextPath));
-        router.refresh();
-      } catch (err) {
-        setError(parseApiError(err, "Telegram widget verification failed"));
-      } finally {
-        setLoading(false);
+        const poll = await api.pollTelegramLoginRequest(tgToken);
+        if (cancelled) return;
+        if (poll.status === "approved") {
+          setTgStatus("approved");
+          clearInterval(timer);
+          const session = await api.exchangeTelegramLoginRequest(tgToken);
+          if (cancelled) return;
+          router.push(redirectAfterLogin(session.user, nextPath));
+          router.refresh();
+        } else if (poll.status === "denied" || poll.status === "expired") {
+          setTgStatus(poll.status);
+          clearInterval(timer);
+        }
+      } catch {
+        // Keep polling gracefully on transient error
       }
-    };
-
-    const script = document.createElement("script");
-    script.src = "https://telegram.org/js/telegram-widget.js?22";
-    script.async = true;
-    script.setAttribute("data-telegram-login", BOT_USERNAME.replace(/^@/, ""));
-    script.setAttribute("data-size", "large");
-    script.setAttribute("data-radius", "10");
-    script.setAttribute("data-onauth", "stocklyOnTelegramAuth(user)");
-    script.setAttribute("data-request-access", "write");
-    container.appendChild(script);
+    }, 2000);
 
     return () => {
-      container.innerHTML = "";
+      cancelled = true;
+      clearInterval(timer);
     };
-  }, [tab, nextPath, router]);
+  }, [tgToken, tgStatus, nextPath, router]);
 
   async function handleEmailLogin(e: React.FormEvent) {
     e.preventDefault();
@@ -83,16 +93,24 @@ function LoginFormInner() {
     }
   }
 
-  async function handleTelegramCodeLogin(e: React.FormEvent) {
-    e.preventDefault();
+  async function startTelegramApprovalLogin() {
     setLoading(true);
     setError("");
     try {
-      const res = await api.verifyTelegramCode(tgCode.trim());
-      router.push(redirectAfterLogin(res.user, nextPath));
-      router.refresh();
+      const challenge = await api.createTelegramLoginRequest();
+      setTgToken(challenge.token);
+      setTgDeepLink(challenge.deep_link || null);
+      setTgStatus("pending");
+
+      if (challenge.deep_link) {
+        window.open(challenge.deep_link, "_blank", "noopener,noreferrer");
+      } else {
+        setError(
+          "Bot username is not configured on this server (NEXT_PUBLIC_TELEGRAM_BOT_USERNAME)."
+        );
+      }
     } catch (err) {
-      setError(parseApiError(err, "Invalid or expired 6-digit Telegram code"));
+      setError(parseApiError(err, "Unable to initiate Telegram sign-in"));
     } finally {
       setLoading(false);
     }
@@ -257,74 +275,107 @@ function LoginFormInner() {
             </form>
           ) : (
             <div className="space-y-4">
-              {BOT_USERNAME ? (
-                <div className="p-4 rounded-[12px] border border-[var(--border)] bg-[var(--surface-raised)] flex flex-col items-center gap-2 text-center">
-                  <div className="text-[11px] font-mono uppercase tracking-[0.08em] text-[var(--text-secondary)]">
-                    Telegram Login Widget
+              {tgStatus === "idle" && (
+                <div className="p-4 rounded-[12px] border border-[var(--border)] bg-[var(--surface-raised)] space-y-3 text-center">
+                  <div className="text-xs text-[var(--text-primary)] leading-relaxed">
+                    Open Telegram and tap <b>Approve Sign-In</b> inside the Stockly Bot. No domain widget errors or manual codes required.
                   </div>
-                  <div ref={widgetRef} className="min-h-[40px] flex items-center justify-center" />
-                </div>
-              ) : (
-                <div className="p-3.5 rounded-[12px] border border-[var(--border)] bg-[var(--surface-raised)] text-xs text-[var(--text-secondary)] leading-relaxed">
-                  Send <span className="font-mono text-[var(--text-display)]">/login</span> to the
-                  Stockly Telegram Bot (or run <span className="font-mono text-[var(--text-display)]">/login</span>{" "}
-                  from the Bot simulator) to receive a 6-digit single-use sign-in code valid for 5 minutes.
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={startTelegramApprovalLogin}
+                    className="nd-btn-primary w-full h-11 justify-center gap-2"
+                  >
+                    <Send className="w-4 h-4" />
+                    {loading ? "Generating Request..." : "Sign in with Telegram"}
+                  </button>
                 </div>
               )}
 
-              <form onSubmit={handleTelegramCodeLogin} className="space-y-3">
-                <div>
-                  <label className="block text-[11px] font-mono uppercase tracking-[0.08em] text-[var(--text-secondary)] mb-1.5">
-                    One-Time 6-Digit Telegram Code
-                  </label>
-                  <div className="relative">
-                    <KeyRound className="w-4 h-4 text-[var(--text-secondary)] absolute left-3.5 top-3.5" />
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      maxLength={6}
-                      required
-                      value={tgCode}
-                      onChange={(e) => setTgCode(e.target.value.replace(/[^0-9]/g, ""))}
-                      placeholder="e.g. 482910"
-                      className="h-11 w-full pl-10 pr-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm font-mono tracking-[0.2em] text-[var(--text-display)]"
-                    />
+              {tgStatus === "pending" && (
+                <div className="p-5 rounded-[12px] border border-[var(--border-visible)] bg-[var(--surface-raised)] space-y-4 text-center">
+                  <div className="flex items-center justify-center gap-2 text-xs font-mono uppercase tracking-[0.06em] text-[var(--text-display)]">
+                    <Loader2 className="w-4 h-4 animate-spin text-[var(--accent)]" />
+                    <span>Waiting for Approval in Telegram...</span>
+                  </div>
+                  <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                    Tap <b>Start</b> in the Stockly Telegram Bot and choose <b>Approve Sign-In</b>. This page will sign you in automatically.
+                  </p>
+                  {tgDeepLink && (
+                    <a
+                      href={tgDeepLink}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="nd-btn-secondary w-full h-10 inline-flex items-center justify-center gap-2"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      Open Telegram App
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTgStatus("idle");
+                      setTgToken(null);
+                      setTgDeepLink(null);
+                    }}
+                    className="text-xs font-mono text-[var(--text-secondary)] hover:text-[var(--text-display)]"
+                  >
+                    Cancel request
+                  </button>
+                </div>
+              )}
+
+              {tgStatus === "approved" && (
+                <div className="p-5 rounded-[12px] border border-[var(--success)]/40 bg-[var(--success)]/10 text-center space-y-2">
+                  <CheckCircle2 className="w-6 h-6 text-[var(--success)] mx-auto" />
+                  <div className="text-xs font-mono uppercase tracking-[0.06em] text-[var(--success)]">
+                    Approved! Redirecting to Stockly...
                   </div>
                 </div>
-                <button
-                  type="submit"
-                  disabled={loading || tgCode.length !== 6}
-                  className="nd-btn-primary w-full h-11 justify-center gap-2"
-                >
-                  <MessageSquare className="w-4 h-4" />
-                  {loading ? "Verifying..." : "Verify Telegram Code"}
-                </button>
-              </form>
+              )}
+
+              {(tgStatus === "denied" || tgStatus === "expired") && (
+                <div className="p-4 rounded-[12px] border border-[var(--accent)]/40 bg-[var(--accent-subtle)] space-y-3 text-center">
+                  <div className="text-xs font-mono text-[var(--accent)]">
+                    {tgStatus === "denied"
+                      ? "Sign-in request was denied in Telegram."
+                      : "Sign-in request expired after 5 minutes."}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={startTelegramApprovalLogin}
+                    className="nd-btn-primary w-full h-10 justify-center gap-2"
+                  >
+                    Try Again with Telegram
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
           {ENABLE_DEMO && (
-            <div className="pt-4 border-t border-[var(--border)] space-y-2.5">
+            <div className="pt-4 border-t border-[var(--border)] space-y-2">
               <div className="label-tech">Development Quick Fill</div>
               <div className="grid grid-cols-3 gap-2">
                 <button
                   type="button"
                   onClick={() => fillDemo("superadmin")}
-                  className="nd-btn-secondary h-10 px-2 justify-center text-[10px] whitespace-nowrap"
+                  className="h-9 px-2 rounded-full border border-[var(--border-visible)] text-[10px] font-mono uppercase hover:border-[var(--text-display)] text-[var(--text-primary)]"
                 >
                   Super Admin
                 </button>
                 <button
                   type="button"
                   onClick={() => fillDemo("admin")}
-                  className="nd-btn-secondary h-10 px-2 justify-center text-[10px] whitespace-nowrap"
+                  className="h-9 px-2 rounded-full border border-[var(--border-visible)] text-[10px] font-mono uppercase hover:border-[var(--text-display)] text-[var(--text-primary)]"
                 >
                   Demo Admin
                 </button>
                 <button
                   type="button"
                   onClick={() => fillDemo("customer")}
-                  className="nd-btn-secondary h-10 px-2 justify-center text-[10px] whitespace-nowrap"
+                  className="h-9 px-2 rounded-full border border-[var(--border-visible)] text-[10px] font-mono uppercase hover:border-[var(--text-display)] text-[var(--text-primary)]"
                 >
                   Customer
                 </button>
@@ -332,12 +383,9 @@ function LoginFormInner() {
             </div>
           )}
 
-          <div className="pt-2 flex items-center justify-between text-xs text-[var(--text-secondary)]">
-            <span>New customer?</span>
-            <Link
-              href="/register"
-              className="font-mono uppercase tracking-[0.06em] text-[var(--text-display)] hover:underline"
-            >
+          <div className="pt-3 border-t border-[var(--border)] flex items-center justify-between text-xs font-mono">
+            <span className="text-[var(--text-secondary)]">New customer?</span>
+            <Link href="/register" className="text-[var(--text-display)] hover:text-[var(--accent)]">
               Create Account →
             </Link>
           </div>
@@ -349,7 +397,13 @@ function LoginFormInner() {
 
 export default function LoginPage() {
   return (
-    <Suspense fallback={<div className="min-h-screen bg-[var(--black)]" />}>
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-[var(--black)] flex items-center justify-center text-xs font-mono text-[var(--text-secondary)]">
+          Loading sign-in portal...
+        </div>
+      }
+    >
       <LoginFormInner />
     </Suspense>
   );

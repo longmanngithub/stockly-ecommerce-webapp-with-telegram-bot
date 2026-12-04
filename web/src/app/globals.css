@@ -466,3 +466,8 @@ tbody tr {
     transition-duration: 0.01ms !important;
   }
 }
+
+html[data-tg-webapp="true"],
+html[data-tg-webapp="true"] body {
+  overscroll-behavior-y: none;
+}

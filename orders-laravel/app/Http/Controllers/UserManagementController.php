@@ -17,17 +17,31 @@ final class UserManagementController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
-        $query = User::with(['customRole', 'permissionOverrides'])->latest('id');
+        $query = User::with(['customRole', 'roles', 'permissionOverrides', 'partner'])->latest('id');
 
         if ($search = trim((string) $request->query('search', ''))) {
             $query->where(function ($q) use ($search) {
                 $q->where('name', 'like', "%{$search}%")
-                  ->orWhere('email', 'like', "%{$search}%");
+                    ->orWhere('email', 'like', "%{$search}%");
+            });
+        }
+
+        $type = trim((string) $request->query('type', ''));
+        if ($type === 'customer') {
+            $query->where('role', UserRole::Customer->value)
+                ->whereDoesntHave('roles', fn ($rq) => $rq->where('slug', '!=', UserRole::Customer->value));
+        } elseif ($type === 'staff') {
+            $query->where(function ($sq) {
+                $sq->where('role', '!=', UserRole::Customer->value)
+                    ->orWhereHas('roles', fn ($rq) => $rq->where('slug', '!=', UserRole::Customer->value));
             });
         }
 
         if ($role = trim((string) $request->query('role', ''))) {
-            $query->where('role', $role);
+            $query->where(function ($rq) use ($role) {
+                $rq->where('role', $role)
+                    ->orWhereHas('roles', fn ($sub) => $sub->where('slug', $role));
+            });
         }
 
         $perPage = min(100, max(5, (int) $request->query('per_page', 15)));
@@ -58,7 +72,9 @@ final class UserManagementController extends Controller
                 'string',
                 new StrongPassword($request->input('email'), $request->input('name')),
             ],
-            'role' => ['required', 'string', Rule::in($roles)],
+            'role' => ['nullable', 'string', Rule::in($roles)],
+            'role_ids' => ['nullable', 'array', 'min:1'],
+            'role_ids.*' => ['integer', 'exists:roles,id'],
             'custom_role_id' => ['nullable', 'integer', 'exists:roles,id'],
             'avatar_url' => ['nullable', 'string', 'max:512'],
             'is_active' => ['nullable', 'boolean'],
@@ -68,15 +84,23 @@ final class UserManagementController extends Controller
         ]);
 
         $user = DB::transaction(function () use ($data) {
+            $roleIds = $this->resolveRequestedRoleIds($data);
+            $primaryEnum = $this->derivePrimaryRoleEnum($roleIds, $data['role'] ?? 'viewer');
+            $customRoleId = $data['custom_role_id'] ?? $this->findFirstCustomRoleId($roleIds);
+
             $u = User::create([
                 'name' => $data['name'],
                 'email' => strtolower($data['email']),
                 'password' => $data['password'],
-                'role' => UserRole::from($data['role']),
-                'custom_role_id' => $data['custom_role_id'] ?? null,
+                'role' => $primaryEnum,
+                'custom_role_id' => $customRoleId,
                 'avatar_url' => $data['avatar_url'] ?? null,
                 'is_active' => $data['is_active'] ?? true,
             ]);
+
+            if (!empty($roleIds)) {
+                $u->roles()->sync($roleIds);
+            }
 
             if (!empty($data['permission_overrides'])) {
                 $this->syncOverrides($u, $data['permission_overrides']);
@@ -89,17 +113,19 @@ final class UserManagementController extends Controller
             'role' => $user->role->value,
         ], $request->attributes->get('auth_user'), $request);
 
-        return response()->json($this->serialize($user->load(['customRole', 'permissionOverrides'])), 201);
+        return response()->json($this->serialize($user->load(['customRole', 'roles', 'permissionOverrides', 'partner'])), 201);
     }
 
     public function update(int $id, Request $request): JsonResponse
     {
-        $user = User::findOrFail($id);
+        $user = User::with('roles')->findOrFail($id);
         $roles = array_map(fn (UserRole $r) => $r->value, UserRole::cases());
 
         $data = $request->validate([
             'name' => ['nullable', 'string', 'max:120'],
             'role' => ['nullable', 'string', Rule::in($roles)],
+            'role_ids' => ['nullable', 'array', 'min:1'],
+            'role_ids.*' => ['integer', 'exists:roles,id'],
             'custom_role_id' => ['nullable', 'integer', 'exists:roles,id'],
             'clear_custom_role' => ['nullable', 'boolean'],
             'avatar_url' => ['nullable', 'string', 'max:512'],
@@ -118,13 +144,26 @@ final class UserManagementController extends Controller
             if (isset($data['name'])) {
                 $user->name = $data['name'];
             }
-            if (isset($data['role'])) {
-                $user->role = UserRole::from($data['role']);
-            }
-            if (!empty($data['clear_custom_role'])) {
-                $user->custom_role_id = null;
-            } elseif (array_key_exists('custom_role_id', $data)) {
-                $user->custom_role_id = $data['custom_role_id'];
+            if (array_key_exists('role_ids', $data) && is_array($data['role_ids'])) {
+                $roleIds = array_values(array_unique(array_map('intval', $data['role_ids'])));
+                $user->roles()->sync($roleIds);
+                $user->role = $this->derivePrimaryRoleEnum($roleIds, $data['role'] ?? $user->role->value);
+                $user->custom_role_id = $this->findFirstCustomRoleId($roleIds);
+            } else {
+                if (isset($data['role'])) {
+                    $user->role = UserRole::from($data['role']);
+                    if ($roleModel = Role::where('slug', $data['role'])->first()) {
+                        $user->roles()->syncWithoutDetaching([$roleModel->id]);
+                    }
+                }
+                if (!empty($data['clear_custom_role'])) {
+                    $user->custom_role_id = null;
+                } elseif (array_key_exists('custom_role_id', $data)) {
+                    $user->custom_role_id = $data['custom_role_id'];
+                    if ($data['custom_role_id']) {
+                        $user->roles()->syncWithoutDetaching([(int) $data['custom_role_id']]);
+                    }
+                }
             }
             if (array_key_exists('avatar_url', $data)) {
                 $user->avatar_url = $data['avatar_url'];
@@ -147,7 +186,7 @@ final class UserManagementController extends Controller
             'is_active' => $user->is_active,
         ], $request->attributes->get('auth_user'), $request);
 
-        return response()->json($this->serialize($user->fresh(['customRole', 'permissionOverrides'])));
+        return response()->json($this->serialize($user->fresh(['customRole', 'roles', 'permissionOverrides', 'partner'])));
     }
 
     public function destroy(int $id, Request $request): JsonResponse
@@ -166,6 +205,48 @@ final class UserManagementController extends Controller
         AuditLogger::record('user.deactivated', 'user', (string) $target->id, ['email' => $target->email], $actor, $request);
 
         return response()->json(['deactivated' => true, 'id' => $target->id]);
+    }
+
+    private function resolveRequestedRoleIds(array $data): array
+    {
+        $ids = [];
+        if (!empty($data['role_ids'])) {
+            $ids = array_map('intval', $data['role_ids']);
+        } else {
+            $slug = $data['role'] ?? 'viewer';
+            if ($primary = Role::where('slug', $slug)->first()) {
+                $ids[] = $primary->id;
+            }
+            if (!empty($data['custom_role_id'])) {
+                $ids[] = (int) $data['custom_role_id'];
+            }
+        }
+        return array_values(array_unique($ids));
+    }
+
+    private function derivePrimaryRoleEnum(array $roleIds, string $fallback): UserRole
+    {
+        if (!empty($roleIds)) {
+            $roles = Role::whereIn('id', $roleIds)->get();
+            foreach (['super_admin', 'admin', 'sales_manager', 'inventory_manager', 'purchasing_manager', 'salesman', 'inventory_user', 'viewer', 'customer'] as $prioritySlug) {
+                if ($roles->contains('slug', $prioritySlug)) {
+                    return UserRole::from($prioritySlug);
+                }
+            }
+            if ($roles->isNotEmpty()) {
+                return UserRole::Viewer;
+            }
+        }
+        return UserRole::tryFrom($fallback) ?? UserRole::Viewer;
+    }
+
+    private function findFirstCustomRoleId(array $roleIds): ?int
+    {
+        if (empty($roleIds)) {
+            return null;
+        }
+        $custom = Role::whereIn('id', $roleIds)->where('is_system', false)->first();
+        return $custom?->id;
     }
 
     private function syncOverrides(User $user, array $overrides): void
@@ -190,11 +271,20 @@ final class UserManagementController extends Controller
             'name' => $u->name,
             'email' => $u->email,
             'role' => $u->role->value,
+            'roles' => $u->roles->map(fn (Role $r) => [
+                'id' => $r->id,
+                'slug' => $r->slug,
+                'name' => $r->name,
+                'color' => $r->color ?: '#2563EB',
+                'is_system' => $r->is_system,
+            ])->values(),
             'custom_role_id' => $u->custom_role_id,
             'custom_role_name' => $u->customRole?->name,
             'avatar_url' => $u->avatar_url,
             'is_active' => $u->is_active ?? true,
             'last_login_at' => $u->last_login_at?->toIso8601String(),
+            'telegram_chat_id' => $u->partner?->telegram_chat_id,
+            'telegram_username' => $u->partner?->telegram_username,
             'permissions' => $u->effectivePermissions(),
             'overrides' => $u->permissionOverrides->map(fn ($p) => [
                 'key' => $p->key,

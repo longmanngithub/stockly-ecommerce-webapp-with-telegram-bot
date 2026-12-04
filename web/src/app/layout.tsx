@@ -15,6 +15,10 @@ const themeInitScript = `
     var mode = localStorage.getItem('stockly-theme');
     if (mode === 'light' || mode === 'dark') {
       document.documentElement.setAttribute('data-theme', mode);
+      document.documentElement.style.colorScheme = mode;
+    } else {
+      document.documentElement.removeAttribute('data-theme');
+      document.documentElement.style.colorScheme = 'light dark';
     }
   } catch (e) {}
 })();

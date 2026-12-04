@@ -109,6 +109,7 @@ final class OrderService
                 'fiscal_position_id' => $data['fiscal_position_id'] ?? null,
                 'invoicing_policy' => $data['invoicing_policy'] ?? 'ordered',
                 'invoice_status' => 'nothing',
+                'payment_state' => $autoConfirm ? 'paid' : ($data['payment_state'] ?? 'unpaid'),
                 'client_order_ref' => $data['client_order_ref'] ?? null,
                 'salesperson_id' => $data['salesperson_id'] ?? null,
                 'template_id' => $data['template_id'] ?? null,

@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { Search, ArrowRight, Package, ShoppingCart, X } from "lucide-react";
+import { acquireScrollLock, releaseScrollLock } from "@/lib/scrollLock";
 import { api, type Product, type SaleOrder } from "@/lib/api";
 
 export function CommandPalette({
@@ -61,11 +62,15 @@ export function CommandPalette({
       setQuery("");
       return;
     }
+    acquireScrollLock();
     function onKey(e: KeyboardEvent) {
       if (e.key === "Escape") onClose();
     }
     document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
+    return () => {
+      releaseScrollLock();
+      document.removeEventListener("keydown", onKey);
+    };
   }, [open, onClose]);
 
   useEffect(() => {
@@ -128,7 +133,7 @@ export function CommandPalette({
       aria-label="Global Search"
     >
       <div
-        className={`fixed inset-0 bg-black/55 transition-opacity duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+        className={`fixed inset-0 bg-black/55 touch-none transition-opacity duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] ${
           visible ? "opacity-100" : "opacity-0"
         }`}
         onClick={onClose}
@@ -160,7 +165,7 @@ export function CommandPalette({
           </button>
         </div>
 
-        <div className="max-h-[65vh] overflow-y-auto p-3 space-y-4">
+        <div className="max-h-[65vh] overflow-y-auto overscroll-contain p-3 space-y-4">
           {products.length > 0 && (
             <div>
               <div className="px-2 pb-1.5 text-[10px] font-mono uppercase tracking-[0.08em] text-[var(--text-secondary)]">

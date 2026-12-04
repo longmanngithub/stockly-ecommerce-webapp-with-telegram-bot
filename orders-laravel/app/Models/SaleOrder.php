@@ -36,6 +36,7 @@ class SaleOrder extends Model
         'fiscal_position_id',
         'invoicing_policy',
         'invoice_status',
+        'payment_state',
         'utm_campaign',
         'utm_medium',
         'utm_source',

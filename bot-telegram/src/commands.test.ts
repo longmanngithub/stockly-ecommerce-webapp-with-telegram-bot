@@ -135,6 +135,15 @@ function makeMockClient(): StocklyClient {
       items_ordered: 1,
       purchase_orders: [{ name: "PO00001", supplier_name: "Shenzhen Precision Acoustics", amount_total: 420 }],
     }),
+    decideTelegramLogin: vi.fn().mockResolvedValue({
+      status: "approved",
+      user_name: "Elena",
+      role: "customer",
+    }),
+    acceptStaffInvitation: vi.fn().mockResolvedValue({
+      accepted: true,
+      user: { id: 9, name: "Invited Staff", email: "staff@stockly.io", role: "sales_manager", roles: ["sales_manager"] },
+    }),
   };
 }
 
@@ -202,7 +211,8 @@ describe("Telegram Bot Customer & Admin Commands", () => {
       client
     );
     expect(custStart.keyboardMode).toBe("customer");
-    expect(custStart.text).toContain("HARDWARE STORE");
+    expect(custStart.text).toContain("Welcome to Stockly");
+    expect(custStart.text).not.toContain("STOCKLY //");
     expect(custStart.text).not.toContain("/admin_stats");
     const hasWebAppLocal = (custStart.buttons || []).flat().some((b) => Boolean(b.webAppUrl));
     expect(hasWebAppLocal).toBe(false);
@@ -272,5 +282,85 @@ describe("Telegram Bot Customer & Admin Commands", () => {
     );
     expect(emptySearch.text).toContain("&lt;script&gt;");
     expect(emptySearch.text).not.toContain("<script>");
+  });
+
+  it("enforces fine-grained permissions, rejects uninvited admins, and handles login/invite approvals", async () => {
+    const client = makeMockClient();
+
+    // 1. Unlinked customer identity cannot access admin operations
+    const unlinkedReply = await handleBotCommand(
+      "/admin_orders",
+      {
+        chatId: "1001",
+        identity: {
+          linked: false,
+          is_staff: false,
+          role: "customer",
+          roles: ["customer"],
+          permissions: ["catalog.read"],
+          orders_count: 0,
+        },
+      },
+      client
+    );
+    expect(unlinkedReply.text).toContain("FORBIDDEN");
+
+    // 2. Staff with `orders.read` only can view `/admin_orders`, but is denied `/replenish` and `/admin_stats`
+    const salesClerkCtx = {
+      chatId: "2002",
+      identity: {
+        linked: true,
+        is_staff: true,
+        role: "salesman",
+        roles: ["salesman"],
+        permissions: ["catalog.read", "orders.read"],
+        orders_count: 0,
+      },
+    };
+    const ordersOk = await handleBotCommand("/admin_orders", salesClerkCtx, client);
+    expect(ordersOk.text).toContain("SO00042");
+
+    const repDenied = await handleBotCommand("/replenish", salesClerkCtx, client);
+    expect(repDenied.text).toContain("PERMISSION DENIED");
+    expect(repDenied.text).toContain("purchasing.receive");
+
+    const statsDenied = await handleBotCommand("/admin_stats", salesClerkCtx, client);
+    expect(statsDenied.text).toContain("PERMISSION DENIED");
+    expect(statsDenied.text).toContain("reports.read");
+
+    // 3. `/start login_<token>` asks for approval and `tgauth:approve:` confirms login
+    const loginPrompt = await handleBotCommand(
+      "/start login_abc123token",
+      { chatId: "1001", firstName: "Elena" },
+      client
+    );
+    expect(loginPrompt.text).toContain("SIGN-IN APPROVAL REQUEST");
+    expect(loginPrompt.buttons?.flat().some((b) => b.callbackData === "tgauth:approve:abc123token")).toBe(true);
+
+    const loginApprove = await handleBotCommand(
+      "tgauth:approve:abc123token",
+      { chatId: "1001", firstName: "Elena" },
+      client
+    );
+    expect(loginApprove.text).toContain("WEB SIGN-IN APPROVED");
+    expect(client.decideTelegramLogin).toHaveBeenCalledWith("abc123token", "approve", "1001", undefined, "Elena");
+
+    // 4. `/start invite_<token>` accepts staff invitation via bot
+    const invPrompt = await handleBotCommand(
+      "/start invite_invtoken99",
+      { chatId: "3003", firstName: "Sora" },
+      client
+    );
+    expect(invPrompt.text).toContain("STOCKLY STAFF INVITATION");
+    expect(invPrompt.buttons?.flat().some((b) => b.callbackData === "tginvite:accept:invtoken99")).toBe(true);
+
+    const invAccept = await handleBotCommand(
+      "tginvite:accept:invtoken99",
+      { chatId: "3003", firstName: "Sora" },
+      client
+    );
+    expect(invAccept.text).toContain("STAFF INVITATION ACCEPTED");
+    expect(invAccept.keyboardMode).toBe("admin_ops");
+    expect(client.acceptStaffInvitation).toHaveBeenCalledWith("invtoken99", "3003", undefined, "Sora");
   });
 });

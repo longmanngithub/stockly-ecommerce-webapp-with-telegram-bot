@@ -33,13 +33,18 @@ class DatabaseSeeder extends Seeder
         // Idempotent RBAC permissions & system roles seeding
         $permMap = [];
         foreach (RbacCatalog::PERMISSIONS as $p) {
-            $permModel = Permission::firstOrCreate(['key' => $p['key']], $p);
+            $permModel = Permission::updateOrCreate(['key' => $p['key']], $p);
             $permMap[$p['key']] = $permModel->id;
         }
         foreach (RbacCatalog::roleDefaults() as $slug => $cfg) {
             $role = Role::firstOrCreate(
                 ['slug' => $slug],
-                ['name' => $cfg['name'], 'description' => $cfg['description'], 'is_system' => true]
+                [
+                    'name' => $cfg['name'],
+                    'description' => $cfg['description'],
+                    'color' => $cfg['color'] ?? '#2563EB',
+                    'is_system' => true,
+                ]
             );
             $role->permissions()->syncWithoutDetaching(array_values(array_intersect_key($permMap, array_flip($cfg['permissions']))));
         }

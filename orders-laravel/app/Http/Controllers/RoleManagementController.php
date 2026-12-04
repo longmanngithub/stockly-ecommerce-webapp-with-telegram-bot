@@ -2,8 +2,10 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\UserRole;
 use App\Models\Permission;
 use App\Models\Role;
+use App\Models\User;
 use App\Services\AuditLogger;
 use App\Services\RbacCatalog;
 use Illuminate\Http\JsonResponse;
@@ -14,24 +16,18 @@ final class RoleManagementController extends Controller
 {
     public function permissions(): JsonResponse
     {
-        if (Permission::count() === 0) {
-            foreach (RbacCatalog::PERMISSIONS as $p) {
-                Permission::firstOrCreate(['key' => $p['key']], $p);
-            }
+        foreach (RbacCatalog::PERMISSIONS as $p) {
+            Permission::updateOrCreate(['key' => $p['key']], $p);
         }
         return response()->json(['data' => Permission::orderBy('group')->orderBy('key')->get()]);
     }
 
     public function index(): JsonResponse
     {
-        $roles = Role::with('permissions')->orderBy('id')->get()->map(fn (Role $r) => [
-            'id' => $r->id,
-            'slug' => $r->slug,
-            'name' => $r->name,
-            'description' => $r->description,
-            'is_system' => $r->is_system,
-            'permissions' => $r->permissions->pluck('key')->values(),
-        ]);
+        $roles = Role::with(['permissions', 'users'])
+            ->orderBy('id')
+            ->get()
+            ->map(fn (Role $r) => $this->serializeRole($r));
 
         return response()->json(['data' => $roles]);
     }
@@ -42,70 +38,138 @@ final class RoleManagementController extends Controller
             'name' => ['required', 'string', 'max:100'],
             'slug' => ['nullable', 'string', 'max:64', 'unique:roles,slug'],
             'description' => ['nullable', 'string', 'max:255'],
-            'permissions' => ['required', 'array', 'min:1'],
+            'color' => ['nullable', 'string', 'regex:/^#[0-9A-Fa-f]{6}$/'],
+            'permissions' => ['nullable', 'array'],
             'permissions.*' => ['string'],
         ]);
 
         $slug = $data['slug'] ?? Str::slug($data['name'], '_');
-        if (Role::where('slug', $slug)->exists()) {
-            $slug .= '_' . Str::random(4);
+        if ($slug === '' || Role::where('slug', $slug)->exists()) {
+            $slug = ($slug ?: 'role') . '_' . Str::random(4);
         }
 
         $role = Role::create([
             'slug' => $slug,
             'name' => $data['name'],
             'description' => $data['description'] ?? null,
+            'color' => $data['color'] ?? '#2563EB',
             'is_system' => false,
         ]);
 
-        $permIds = Permission::whereIn('key', $data['permissions'])->pluck('id')->all();
-        $role->permissions()->sync($permIds);
-
-        AuditLogger::record('role.created', 'role', (string) $role->id, ['slug' => $role->slug], $request->attributes->get('auth_user'), $request);
-
-        return response()->json([
-            'id' => $role->id,
-            'slug' => $role->slug,
-            'name' => $role->name,
-            'description' => $role->description,
-            'is_system' => $role->is_system,
-            'permissions' => $role->permissions()->pluck('key')->values(),
-        ], 201);
-    }
-
-    public function update(int $id, Request $request): JsonResponse
-    {
-        $role = Role::findOrFail($id);
-        $data = $request->validate([
-            'name' => ['nullable', 'string', 'max:100'],
-            'description' => ['nullable', 'string', 'max:255'],
-            'permissions' => ['nullable', 'array'],
-            'permissions.*' => ['string'],
-        ]);
-
-        if (isset($data['name']) && !$role->is_system) {
-            $role->name = $data['name'];
-        }
-        if (array_key_exists('description', $data)) {
-            $role->description = $data['description'];
-        }
-        $role->save();
-
-        if (array_key_exists('permissions', $data)) {
+        if (!empty($data['permissions'])) {
             $permIds = Permission::whereIn('key', $data['permissions'])->pluck('id')->all();
             $role->permissions()->sync($permIds);
         }
 
+        AuditLogger::record('role.created', 'role', (string) $role->id, ['slug' => $role->slug], $request->attributes->get('auth_user'), $request);
+
+        return response()->json($this->serializeRole($role->fresh(['permissions', 'users'])), 201);
+    }
+
+    public function update(int $id, Request $request): JsonResponse
+    {
+        $role = Role::with(['permissions', 'users'])->findOrFail($id);
+        $data = $request->validate([
+            'name' => ['nullable', 'string', 'max:100'],
+            'description' => ['nullable', 'string', 'max:255'],
+            'color' => ['nullable', 'string', 'regex:/^#[0-9A-Fa-f]{6}$/'],
+            'permissions' => ['nullable', 'array'],
+            'permissions.*' => ['string'],
+        ]);
+
+        if ($role->is_system) {
+            if (isset($data['name']) && trim($data['name']) !== '' && $data['name'] !== $role->name) {
+                return response()->json([
+                    'error' => 'system_role_immutable',
+                    'message' => 'System role names are fixed and cannot be renamed.',
+                ], 422);
+            }
+            if (array_key_exists('permissions', $data) && $data['permissions'] !== null) {
+                $current = $role->permissions->pluck('key')->sort()->values()->all();
+                $incoming = collect($data['permissions'])->unique()->sort()->values()->all();
+                if ($current !== $incoming) {
+                    return response()->json([
+                        'error' => 'system_role_immutable',
+                        'message' => 'This is a system role — its permissions are fixed. You can still update its display color and members.',
+                    ], 422);
+                }
+            }
+        } else {
+            if (isset($data['name']) && trim($data['name']) !== '') {
+                $role->name = trim($data['name']);
+            }
+            if (array_key_exists('permissions', $data) && is_array($data['permissions'])) {
+                $permIds = Permission::whereIn('key', $data['permissions'])->pluck('id')->all();
+                $role->permissions()->sync($permIds);
+            }
+        }
+
+        if (array_key_exists('description', $data)) {
+            $role->description = $data['description'];
+        }
+        if (!empty($data['color'])) {
+            $role->color = $data['color'];
+        }
+        $role->save();
+
         AuditLogger::record('role.updated', 'role', (string) $role->id, ['slug' => $role->slug], $request->attributes->get('auth_user'), $request);
 
-        return response()->json([
-            'id' => $role->id,
-            'slug' => $role->slug,
-            'name' => $role->name,
-            'description' => $role->description,
-            'is_system' => $role->is_system,
-            'permissions' => $role->permissions()->pluck('key')->values(),
+        return response()->json($this->serializeRole($role->fresh(['permissions', 'users'])));
+    }
+
+    public function addMember(int $id, Request $request): JsonResponse
+    {
+        $role = Role::findOrFail($id);
+        $data = $request->validate([
+            'user_id' => ['required', 'integer', 'exists:users,id'],
         ]);
+
+        /** @var User $target */
+        $target = User::with('roles')->findOrFail($data['user_id']);
+        $role->users()->syncWithoutDetaching([$target->id]);
+
+        // If a customer receives a staff role, ensure primary role reflects non-customer
+        if ($target->role === UserRole::Customer && $role->slug !== 'customer') {
+            $enum = UserRole::tryFrom($role->slug);
+            $target->role = $enum ?? UserRole::Viewer;
+            if (!$enum) {
+                $target->custom_role_id = $role->id;
+            }
+            $target->save();
+        }
+
+        AuditLogger::record('role.member_added', 'role', (string) $role->id, ['user_id' => $target->id, 'slug' => $role->slug], $request->attributes->get('auth_user'), $request);
+
+        return response()->json($this->serializeRole($role->fresh(['permissions', 'users'])));
+    }
+
+    public function removeMember(int $id, int $userId, Request $request): JsonResponse
+    {
+        $role = Role::with('users')->findOrFail($id);
+        if ($role->slug === 'super_admin' && $role->users()->count() <= 1 && $role->users()->where('users.id', $userId)->exists()) {
+            return response()->json([
+                'error' => 'last_super_admin',
+                'message' => 'Cannot remove the last Super Administrator.',
+            ], 422);
+        }
+
+        $role->users()->detach($userId);
+
+        /** @var User|null $target */
+        $target = User::with('roles')->find($userId);
+        if ($target && $target->role->value === $role->slug) {
+            $fallback = $target->roles->first(fn (Role $r) => UserRole::tryFrom($r->slug) !== null);
+            $target->role = $fallback ? UserRole::from($fallback->slug) : UserRole::Customer;
+            $target->save();
+        }
+        if ($target && $target->custom_role_id === $role->id) {
+            $target->custom_role_id = null;
+            $target->save();
+        }
+
+        AuditLogger::record('role.member_removed', 'role', (string) $role->id, ['user_id' => $userId, 'slug' => $role->slug], $request->attributes->get('auth_user'), $request);
+
+        return response()->json($this->serializeRole($role->fresh(['permissions', 'users'])));
     }
 
     public function destroy(int $id, Request $request): JsonResponse
@@ -117,5 +181,28 @@ final class RoleManagementController extends Controller
         $role->delete();
         AuditLogger::record('role.deleted', 'role', (string) $id, [], $request->attributes->get('auth_user'), $request);
         return response()->json(['deleted' => true]);
+    }
+
+    private function serializeRole(Role $r): array
+    {
+        $members = $r->users->map(fn (User $u) => [
+            'id' => $u->id,
+            'name' => $u->name,
+            'email' => $u->email,
+            'avatar_url' => $u->avatar_url,
+            'is_active' => $u->is_active ?? true,
+        ])->values();
+
+        return [
+            'id' => $r->id,
+            'slug' => $r->slug,
+            'name' => $r->name,
+            'description' => $r->description,
+            'color' => $r->color ?: '#2563EB',
+            'is_system' => $r->is_system,
+            'permissions' => $r->permissions->pluck('key')->values(),
+            'members_count' => $members->count(),
+            'members' => $members,
+        ];
     }
 }

@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
+import { acquireScrollLock, releaseScrollLock } from "@/lib/scrollLock";
 
 export function SlideDrawer({
   open,
@@ -61,14 +62,13 @@ export function SlideDrawer({
 
   useEffect(() => {
     if (!open) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    acquireScrollLock();
     function onKey(e: KeyboardEvent) {
       if (e.key === "Escape") onClose();
     }
     document.addEventListener("keydown", onKey);
     return () => {
-      document.body.style.overflow = prevOverflow;
+      releaseScrollLock();
       document.removeEventListener("keydown", onKey);
     };
   }, [open, onClose]);
@@ -83,7 +83,7 @@ export function SlideDrawer({
       aria-label={title}
     >
       <div
-        className={`fixed inset-0 bg-black/55 transition-opacity duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+        className={`fixed inset-0 bg-black/55 touch-none transition-opacity duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] ${
           visible ? "opacity-100" : "opacity-0"
         }`}
         onClick={onClose}
@@ -117,7 +117,7 @@ export function SlideDrawer({
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-5 space-y-5">{children}</div>
+        <div className="flex-1 overflow-y-auto overscroll-contain p-5 space-y-5">{children}</div>
 
         {footer && (
           <div className="px-5 py-4 border-t border-[var(--border)] bg-[var(--surface)] shrink-0">

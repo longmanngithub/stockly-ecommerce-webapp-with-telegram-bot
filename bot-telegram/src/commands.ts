@@ -25,7 +25,7 @@ export interface BotContextInfo {
   chatId: string;
   username?: string;
   firstName?: string;
-  adminChatIds: string[];
+  adminChatIds?: string[];
   frontendUrl?: string;
   mode?: "shop" | "ops";
   identity?: TelegramIdentityDTO;
@@ -50,12 +50,25 @@ export interface CommandReply {
   setPending?: { action: PendingAction } | null;
 }
 
-export function isAdminChat(chatId: string, adminChatIds: string[]): boolean {
-  return adminChatIds.includes(String(chatId).trim());
+export function isAdminChat(chatId: string, adminChatIds?: string[]): boolean {
+  return Boolean(adminChatIds?.includes(String(chatId).trim()));
 }
 
 export function isStaffUser(ctx: BotContextInfo): boolean {
-  return isAdminChat(ctx.chatId, ctx.adminChatIds) || Boolean(ctx.identity?.is_staff);
+  if (ctx.identity) {
+    return ctx.identity.is_staff;
+  }
+  return isAdminChat(ctx.chatId, ctx.adminChatIds);
+}
+
+export function hasBotPermission(ctx: BotContextInfo, permission: string): boolean {
+  if (!isStaffUser(ctx)) return false;
+  if (!ctx.identity) {
+    // Simulator / mock fallback without identity object
+    return isAdminChat(ctx.chatId, ctx.adminChatIds);
+  }
+  if (ctx.identity.role === "super_admin") return true;
+  return ctx.identity.permissions.includes(permission);
 }
 
 export function isHttpsUrl(url?: string): boolean {
@@ -162,6 +175,12 @@ async function buildProductCardReply(
   });
 }
 
+function permissionDeniedReply(permission: string): CommandReply {
+  return finalizeReply({
+    text: `⛔ <b>PERMISSION DENIED</b>\nYour account is missing the required permission: <code>${escHtml(permission)}</code>.\nAsk a Super Administrator or Admin to grant access.`,
+  });
+}
+
 export async function handleBotCommand(
   rawInput: string,
   ctx: BotContextInfo,
@@ -181,6 +200,60 @@ export async function handleBotCommand(
     // 1. Handle internal callback actions first
     if (trimmed === "noop") {
       return finalizeReply({ text: "OK" });
+    }
+
+    if (trimmed.startsWith("tgauth:approve:") || trimmed.startsWith("tgauth:deny:")) {
+      const approve = trimmed.startsWith("tgauth:approve:");
+      const loginToken = trimmed.slice(approve ? "tgauth:approve:".length : "tgauth:deny:".length).trim();
+      if (!client.decideTelegramLogin) {
+        return finalizeReply({ text: "⚠️ Sign-in approval endpoint is unavailable." });
+      }
+      const res = await client.decideTelegramLogin(
+        loginToken,
+        approve ? "approve" : "deny",
+        ctx.chatId,
+        ctx.username,
+        ctx.firstName || ctx.username
+      );
+      return finalizeReply({
+        editInPlace: true,
+        text: approve
+          ? `🟢 <b>WEB SIGN-IN APPROVED</b>\n━━━━━━━━━━━━━━\nSigned in as <b>${escHtml(res.user_name || ctx.firstName || "User")}</b> (<code>${escHtml((res.role || "customer").toUpperCase())}</code>).\n\nYou can return to your browser now — it will finish signing in automatically.`
+          : "🔴 <b>WEB SIGN-IN DENIED</b>\n━━━━━━━━━━━━━━\nThis browser sign-in request was rejected.",
+      });
+    }
+
+    if (trimmed.startsWith("tginvite:accept:") || trimmed.startsWith("tginvite:decline:")) {
+      const accept = trimmed.startsWith("tginvite:accept:");
+      const inviteToken = trimmed.slice(accept ? "tginvite:accept:".length : "tginvite:decline:".length).trim();
+      if (!accept) {
+        return finalizeReply({
+          editInPlace: true,
+          text: "⚪ Staff invitation declined.",
+        });
+      }
+      if (!client.acceptStaffInvitation) {
+        return finalizeReply({ text: "⚠️ Staff invitation endpoint is unavailable." });
+      }
+      const res = await client.acceptStaffInvitation(
+        inviteToken,
+        ctx.chatId,
+        ctx.username,
+        ctx.firstName || ctx.username
+      );
+      return finalizeReply({
+        editInPlace: true,
+        keyboardMode: "admin_ops",
+        text: [
+          "🟢 <b>STAFF INVITATION ACCEPTED</b>",
+          "━━━━━━━━━━━━━━",
+          `Welcome aboard, <b>${escHtml(res.user.name)}</b>!`,
+          `Account: <code>${escHtml(res.user.email)}</code>`,
+          `Assigned role(s): <b>${escHtml(res.user.roles.join(", ") || res.user.role)}</b>`,
+          "",
+          "Send /start to load your personalized Operations keyboard.",
+        ].join("\n"),
+      });
     }
 
     if (trimmed === "cb:cancel_prompt") {
@@ -253,7 +326,6 @@ export async function handleBotCommand(
           normalizedInput = `/link ${normalizedInput.split(/\s+/)[0]}`;
         }
       } else if (normalizedInput.length > 0) {
-        // Treat free-form non-command text smoothly as a catalog search
         return buildProductCardReply(normalizedInput, 0, false, ctx, client);
       }
     }
@@ -262,7 +334,49 @@ export async function handleBotCommand(
     const cmd = (rawCmd || "").split("@")[0].toLowerCase();
 
     switch (cmd) {
-      case "/start":
+      case "/start": {
+        const startParam = (args[0] || "").trim();
+        if (startParam.startsWith("login_")) {
+          const loginToken = startParam.slice("login_".length);
+          const display = ctx.firstName || ctx.username || `Telegram ${ctx.chatId}`;
+          return finalizeReply({
+            text: [
+              "🔐 <b>SIGN-IN APPROVAL REQUEST</b>",
+              "━━━━━━━━━━━━━━",
+              `Someone requested to sign in to <b>Stockly Web</b> using your Telegram account (<b>${escHtml(display)}</b>).`,
+              "",
+              "Do you want to approve this login?",
+            ].join("\n"),
+            buttons: [
+              [
+                { label: "✅ Approve Sign-In", callbackData: `tgauth:approve:${loginToken}` },
+                { label: "❌ Deny", callbackData: `tgauth:deny:${loginToken}` },
+              ],
+            ],
+            keyboardMode,
+          });
+        }
+        if (startParam.startsWith("invite_")) {
+          const inviteToken = startParam.slice("invite_".length);
+          return finalizeReply({
+            text: [
+              "🪪 <b>STOCKLY STAFF INVITATION</b>",
+              "━━━━━━━━━━━━━━",
+              "You were invited to join the Stockly Store Management team.",
+              "Tap below to bind your Telegram account and activate your assigned staff role(s).",
+            ].join("\n"),
+            buttons: [
+              [
+                { label: "✅ Accept Staff Invite", callbackData: `tginvite:accept:${inviteToken}` },
+                { label: "❌ Decline", callbackData: `tginvite:decline:${inviteToken}` },
+              ],
+            ],
+            keyboardMode,
+          });
+        }
+        // fallthrough to regular welcome card
+      }
+      // eslint-disable-next-line no-fallthrough
       case "/help": {
         const buttons: Array<Array<CommandButton>> = [];
         const shopUrl = buildWebAppUrl(ctx, "/shop");
@@ -273,14 +387,16 @@ export async function handleBotCommand(
           if (erpUrl) heroRow.push({ label: "📊 Open ERP Console", webAppUrl: erpUrl });
           if (shopUrl) heroRow.push({ label: "🛍 Preview Shop", webAppUrl: shopUrl });
           if (heroRow.length > 0) buttons.push(heroRow);
-          buttons.push([
-            { label: "📋 Recent Orders", callbackData: "/admin_orders" },
-            { label: "⚠️ Low Stock", callbackData: "/admin_lowstock" },
-          ]);
-          buttons.push([
-            { label: "📊 KPI Stats", callbackData: "/admin_stats" },
-            { label: "🛍 Switch to Shop", callbackData: "/mode shop" },
-          ]);
+
+          const opsRow1: Array<CommandButton> = [];
+          if (hasBotPermission(ctx, "orders.read")) opsRow1.push({ label: "📋 Recent Orders", callbackData: "/admin_orders" });
+          if (hasBotPermission(ctx, "inventory.read")) opsRow1.push({ label: "⚠️ Low Stock", callbackData: "/admin_lowstock" });
+          if (opsRow1.length > 0) buttons.push(opsRow1);
+
+          const opsRow2: Array<CommandButton> = [];
+          if (hasBotPermission(ctx, "reports.read")) opsRow2.push({ label: "📊 KPI Stats", callbackData: "/admin_stats" });
+          opsRow2.push({ label: "🛍 Switch to Shop", callbackData: "/mode shop" });
+          buttons.push(opsRow2);
         } else {
           if (shopUrl) {
             buttons.push([{ label: "🛍 Open Stockly Shop", webAppUrl: shopUrl }]);
@@ -330,7 +446,7 @@ export async function handleBotCommand(
           keyboardMode: nextKb,
           buttons: [
             nextMode === "ops"
-              ? [{ label: "📊 KPI Stats", callbackData: "/admin_stats" }, { label: "🛍 Switch to Shop", callbackData: "/mode shop" }]
+              ? [{ label: "📊 Operations Menu", callbackData: "/admin" }, { label: "🛍 Switch to Shop", callbackData: "/mode shop" }]
               : [{ label: "📦 Browse Catalog", callbackData: "cat:view:0:" }, { label: "⚙️ Operations Mode", callbackData: "/mode ops" }],
           ],
         });
@@ -394,8 +510,7 @@ export async function handleBotCommand(
             "🔑 <b>WEB SIGN-IN CODE</b>",
             "━━━━━━━━━━━━━━",
             `Code: <code>${escHtml(res.code)}</code>`,
-            "Use this on Stockly Web if you are signing in from an external desktop browser.",
-            "<i>Expires in 5 minutes · Single use. Opening Mini App inside Telegram signs in automatically.</i>",
+            "<i>Use Sign in with Telegram on the web login page for instant approval without typing a code.</i>",
           ].join("\n"),
           buttons: loginUrl ? [[{ label: "🔐 Open Sign-In Page", webAppUrl: loginUrl }]] : undefined,
         });
@@ -530,7 +645,7 @@ export async function handleBotCommand(
         });
       }
 
-      // ======================== ADMIN / OPS COMMANDS ========================
+      // ======================== RBAC-PROTECTED STAFF OPERATIONS ========================
       case "/admin":
       case "/admin_orders":
       case "/neworders":
@@ -546,18 +661,18 @@ export async function handleBotCommand(
       case "/replenish": {
         if (!isStaff) {
           return finalizeReply({
-            text: `⛔ <b>FORBIDDEN</b>\nChat <code>${escHtml(ctx.chatId)}</code> is not authorized for store management commands. Add your ID to <code>TELEGRAM_ADMIN_CHAT_IDS</code>.`,
+            text: `⛔ <b>FORBIDDEN</b>\nChat <code>${escHtml(ctx.chatId)}</code> does not hold a staff role. Staff accounts must be invited by a Super Administrator or Admin.`,
           });
         }
 
         if (cmd === "/suppliers") {
+          if (!hasBotPermission(ctx, "suppliers.read")) return permissionDeniedReply("suppliers.read");
           const sups = await client.listSuppliers();
-          return finalizeReply({
-            text: formatSuppliersCard(sups),
-          });
+          return finalizeReply({ text: formatSuppliersCard(sups) });
         }
 
         if (cmd === "/replenish") {
+          if (!hasBotPermission(ctx, "purchasing.receive")) return permissionDeniedReply("purchasing.receive");
           const res = await client.runReplenishment();
           const pos = (res.purchase_orders || []).map(
             (p) => `• <code>${escHtml(p.name)}</code> → ${escHtml(p.supplier_name)} (<b>${money(p.amount_total)}</b>)`
@@ -576,32 +691,36 @@ export async function handleBotCommand(
           const erpUrl = buildWebAppUrl(ctx, "/");
           const buttons: Array<Array<CommandButton>> = [];
           if (erpUrl) buttons.push([{ label: "📊 Open ERP Console", webAppUrl: erpUrl }]);
-          buttons.push(
-            [
-              { label: "📋 Recent Orders", callbackData: "/admin_orders" },
-              { label: "📦 Inventory", callbackData: "/admin_inventory" },
-            ],
-            [
-              { label: "⚠️ Low Stock", callbackData: "/admin_lowstock" },
-              { label: "📈 Daily Sales", callbackData: "/admin_sales" },
-            ],
-            [
-              { label: "🏭 Suppliers", callbackData: "/suppliers" },
-              { label: "🔄 Replenish", callbackData: "/replenish" },
-            ],
-            [
-              { label: "📊 Order Stats", callbackData: "/admin_stats" },
-              { label: "🛍 Switch to Shop", callbackData: "/mode shop" },
-            ]
-          );
+
+          const row1: Array<CommandButton> = [];
+          if (hasBotPermission(ctx, "orders.read")) row1.push({ label: "📋 Recent Orders", callbackData: "/admin_orders" });
+          if (hasBotPermission(ctx, "inventory.read")) row1.push({ label: "📦 Inventory", callbackData: "/admin_inventory" });
+          if (row1.length) buttons.push(row1);
+
+          const row2: Array<CommandButton> = [];
+          if (hasBotPermission(ctx, "inventory.read")) row2.push({ label: "⚠️ Low Stock", callbackData: "/admin_lowstock" });
+          if (hasBotPermission(ctx, "reports.read")) row2.push({ label: "📈 Daily Sales", callbackData: "/admin_sales" });
+          if (row2.length) buttons.push(row2);
+
+          const row3: Array<CommandButton> = [];
+          if (hasBotPermission(ctx, "suppliers.read")) row3.push({ label: "🏭 Suppliers", callbackData: "/suppliers" });
+          if (hasBotPermission(ctx, "purchasing.receive")) row3.push({ label: "🔄 Replenish", callbackData: "/replenish" });
+          if (row3.length) buttons.push(row3);
+
+          const row4: Array<CommandButton> = [];
+          if (hasBotPermission(ctx, "reports.read")) row4.push({ label: "📊 Order Stats", callbackData: "/admin_stats" });
+          row4.push({ label: "🛍 Switch to Shop", callbackData: "/mode shop" });
+          buttons.push(row4);
+
           return finalizeReply({
-            text: "⚙️ <b>ADMIN OPERATIONS CONSOLE</b>\n━━━━━━━━━━━━━━\nChoose a live module below or launch the full ERP web workspace:",
+            text: "⚙️ <b>STORE MANAGEMENT CONSOLE</b>\n━━━━━━━━━━━━━━\nActions below are filtered by your assigned RBAC permissions:",
             buttons,
             keyboardMode: "admin_ops",
           });
         }
 
         if (cmd === "/admin_orders" || cmd === "/neworders") {
+          if (!hasBotPermission(ctx, "orders.read")) return permissionDeniedReply("orders.read");
           const orders = await client.listOrders();
           const erpOrders = buildWebAppUrl(ctx, "/orders");
           return finalizeReply({
@@ -611,6 +730,7 @@ export async function handleBotCommand(
         }
 
         if (cmd === "/admin_inventory" || cmd === "/inventory") {
+          if (!hasBotPermission(ctx, "inventory.read")) return permissionDeniedReply("inventory.read");
           const quants = await client.listQuants();
           const erpInv = buildWebAppUrl(ctx, "/inventory");
           return finalizeReply({
@@ -620,17 +740,19 @@ export async function handleBotCommand(
         }
 
         if (cmd === "/admin_lowstock" || cmd === "/lowstock") {
+          if (!hasBotPermission(ctx, "inventory.read")) return permissionDeniedReply("inventory.read");
           const alerts = await client.listLowStock();
           return finalizeReply({
             text: formatLowStockAlerts(alerts),
             buttons:
-              alerts.length > 0
+              alerts.length > 0 && hasBotPermission(ctx, "purchasing.receive")
                 ? [[{ label: "🔄 Run Auto-Replenishment Now", callbackData: "/replenish" }]]
                 : undefined,
           });
         }
 
         if (cmd === "/admin_sales" || cmd === "/daily") {
+          if (!hasBotPermission(ctx, "reports.read")) return permissionDeniedReply("reports.read");
           const rows = await client.getDailySales();
           const erpReports = buildWebAppUrl(ctx, "/reports");
           return finalizeReply({
@@ -639,6 +761,7 @@ export async function handleBotCommand(
           });
         }
 
+        if (!hasBotPermission(ctx, "reports.read")) return permissionDeniedReply("reports.read");
         const stats = await client.getSummary();
         const erpUrl = buildWebAppUrl(ctx, "/");
         return finalizeReply({
@@ -646,9 +769,9 @@ export async function handleBotCommand(
           buttons: [
             ...(erpUrl ? [[{ label: "📊 Open ERP Command Center", webAppUrl: erpUrl }]] : []),
             [
-              { label: "📋 Recent Orders", callbackData: "/admin_orders" },
-              { label: "⚠️ Low Stock", callbackData: "/admin_lowstock" },
-            ],
+              ...(hasBotPermission(ctx, "orders.read") ? [{ label: "📋 Recent Orders", callbackData: "/admin_orders" }] : []),
+              ...(hasBotPermission(ctx, "inventory.read") ? [{ label: "⚠️ Low Stock", callbackData: "/admin_lowstock" }] : []),
+            ].filter(Boolean),
           ],
         });
       }

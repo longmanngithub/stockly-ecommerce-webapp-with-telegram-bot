@@ -49,29 +49,29 @@ export function formatWelcomeCard(params: {
   mode: "shop" | "ops";
   name?: string | null;
 }): string {
-  const greeting = params.name ? `Hi <b>${escHtml(params.name)}</b>,` : "Welcome to <b>STOCKLY</b>,";
+  const first = params.name ? escHtml(params.name) : "there";
   if (params.isStaff && params.mode === "ops") {
     return [
-      "⚙️ <b>STOCKLY // OPERATIONS COMMAND</b>",
+      `👋 <b>Welcome back to Stockly, ${first}!</b>`,
       DIVIDER,
-      `${greeting} your Telegram session is authorized for <b>Store Management</b>.`,
+      "Your account is verified for <b>Store Management &amp; Operations</b>.",
       "",
-      "• Tap <b>Open ERP</b> to launch the full workspace with auto sign-in",
-      "• Use the persistent keyboard below for instant orders, ledger & KPIs",
-      "• Switch anytime via <code>/mode shop</code> to preview the customer storefront",
+      "• Tap <b>Open ERP</b> to manage inventory, orders, and RBAC on the web",
+      "• Use the shortcuts below to inspect orders, stock, or alerts",
+      "• Send <code>/mode shop</code> anytime to browse as a customer",
     ].join("\n");
   }
 
   const staffNote = params.isStaff
-    ? "\n\n<i>Previewing Storefront Mode — send /mode ops to return to ERP tools.</i>"
+    ? "\n\n<i>Previewing Storefront Mode — send /mode ops to return to staff operations.</i>"
     : "";
 
   return [
-    "🛍 <b>STOCKLY // HARDWARE STORE</b>",
+    `👋 <b>Welcome to Stockly, ${first}!</b>`,
     DIVIDER,
-    `${greeting} browse live inventory, track deliveries, or place instant orders.`,
+    "Browse Nothing hardware, check live stock, place orders, and track deliveries right here.",
     "",
-    "• Tap <b>Open Shop</b> for the interactive storefront (auto signed in)",
+    "• Tap <b>Open Shop</b> for the full storefront (signed in automatically)",
     "• Use the keyboard below to search products, track orders, or view your account" + staffNote,
   ].join("\n");
 }

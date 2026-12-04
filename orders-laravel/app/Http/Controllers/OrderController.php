@@ -21,7 +21,7 @@ final class OrderController extends Controller
         $isInternal = $request->attributes->get('is_internal_service') === true;
 
         // Customer BOLA/IDOR isolation: customers only ever see their own partner's orders
-        if (!$isInternal && $authUser && $authUser->role === UserRole::Customer) {
+        if (!$isInternal && $authUser && !$authUser->isStaff()) {
             $query->where('partner_id', (int) ($authUser->partner_id ?? 0));
         } elseif ($partnerId = $request->query('partner_id')) {
             $query->where('partner_id', (int) $partnerId);
@@ -206,6 +206,7 @@ final class OrderController extends Controller
             'delivery_status' => $order->delivery_status->value,
             'invoicing_policy' => $order->invoicing_policy ?? 'ordered',
             'invoice_status' => $order->invoice_status ?? ($order->state->isConfirmed() ? 'to_invoice' : 'nothing'),
+            'payment_state' => $order->payment_state ?? ($order->state->isConfirmed() ? 'paid' : 'unpaid'),
             'pricelist_id' => $order->pricelist_id,
             'payment_terms' => $order->payment_terms ?? 'immediate',
             'payment_term_id' => $order->payment_term_id,

@@ -45,7 +45,23 @@ return [
 
     'telegram' => [
         'token' => env('TELEGRAM_BOT_TOKEN', ''),
+        'bot_username' => env('TELEGRAM_BOT_USERNAME', env('NEXT_PUBLIC_TELEGRAM_BOT_USERNAME', '')),
         'admin_chat_ids' => array_values(array_filter(array_map('trim', explode(',', (string) env('TELEGRAM_ADMIN_CHAT_IDS', ''))))),
+    ],
+
+    'opa' => [
+        'url' => env('OPA_URL', ''),
+    ],
+
+    'stripe' => [
+        'secret_key' => env('STRIPE_SECRET_KEY', ''),
+        'webhook_secret' => env('STRIPE_WEBHOOK_SECRET', ''),
+    ],
+
+    'cutluy' => [
+        'base_url' => env('CUTLUY_BASE_URL', 'https://cutluy.com'),
+        'api_key' => env('CUTLUY_API_KEY', ''),
+        'webhook_secret' => env('CUTLUY_WEBHOOK_SECRET', ''),
     ],
 
     'internal_secret' => env('INTERNAL_SERVICE_SECRET', ''),

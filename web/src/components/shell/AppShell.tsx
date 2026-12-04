@@ -10,6 +10,7 @@ import {
   ChevronRight,
   Compass,
   Contact,
+  KeyRound,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -28,10 +29,12 @@ import {
   Sun,
   Truck,
   User,
+  UserCheck,
   Users,
   X,
 } from "lucide-react";
 import { api, type AuthUser, type SystemStatusResponse } from "@/lib/api";
+import { acquireScrollLock, releaseScrollLock } from "@/lib/scrollLock";
 import { CommandPalette } from "@/components/ui/CommandPalette";
 import { SlideDrawer } from "@/components/ui/SlideDrawer";
 import { StatusBadge } from "@/components/ui/StatusBadge";
@@ -57,14 +60,15 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/contacts", label: "Contacts", short: "Contacts", group: "REVENUE", icon: Contact, permission: "orders.read" },
   { href: "/reports", label: "Analytics", short: "Reports", group: "REVENUE", icon: Activity, permission: "reports.read" },
   { href: "/bot", label: "Bot & Alerts", short: "Bot", group: "SYSTEM", icon: Bot, permission: "bot.manage" },
-  { href: "/users", label: "Users & RBAC", short: "Users", group: "SYSTEM", icon: Users, permission: "users.read" },
+  { href: "/staff", label: "Staff", short: "Staff", group: "SYSTEM", icon: UserCheck, permission: "users.read" },
+  { href: "/customers", label: "Customers", short: "Customers", group: "SYSTEM", icon: Users, permission: "users.read" },
+  { href: "/rbac", label: "Roles & Permissions", short: "RBAC", group: "SYSTEM", icon: KeyRound, permission: "users.read" },
   { href: "/audit", label: "Audit Log", short: "Audit", group: "SYSTEM", icon: ShieldCheck, permission: "audit.read" },
   { href: "/settings", label: "Settings", short: "Config", group: "SYSTEM", icon: Settings },
 ];
 
 export function AppShell({
   title = "Retail Inventory",
-  subtitle,
   lowStockCount = 0,
   children,
 }: {
@@ -97,6 +101,13 @@ export function AppShell({
       const saved = localStorage.getItem("stockly-theme") as ThemePref | null;
       if (saved === "light" || saved === "dark" || saved === "system") {
         setThemePref(saved);
+        if (saved === "system") {
+          document.documentElement.removeAttribute("data-theme");
+          document.documentElement.style.colorScheme = "light dark";
+        } else {
+          document.documentElement.setAttribute("data-theme", saved);
+          document.documentElement.style.colorScheme = saved;
+        }
       }
     } catch {
       // ignore storage access issues
@@ -135,6 +146,7 @@ export function AppShell({
 
   useEffect(() => {
     if (!statusOpen && !accountOpen) return;
+    acquireScrollLock();
     function onDocClick(e: MouseEvent) {
       if (statusRef.current && !statusRef.current.contains(e.target as Node)) {
         setStatusOpen(false);
@@ -156,6 +168,7 @@ export function AppShell({
     document.addEventListener("mousedown", onDocClick);
     document.addEventListener("keydown", onEsc);
     return () => {
+      releaseScrollLock();
       document.removeEventListener("mousedown", onDocClick);
       document.removeEventListener("keydown", onEsc);
     };
@@ -164,12 +177,13 @@ export function AppShell({
   const applyTheme = (next: ThemePref) => {
     setThemePref(next);
     try {
+      localStorage.setItem("stockly-theme", next);
       if (next === "system") {
-        localStorage.removeItem("stockly-theme");
         document.documentElement.removeAttribute("data-theme");
+        document.documentElement.style.colorScheme = "light dark";
       } else {
-        localStorage.setItem("stockly-theme", next);
         document.documentElement.setAttribute("data-theme", next);
+        document.documentElement.style.colorScheme = next;
       }
     } catch {
       // ignore storage errors
@@ -367,11 +381,6 @@ export function AppShell({
             <h1 className="font-doto text-2xl sm:text-3xl font-bold text-[var(--text-display)] tracking-[-0.02em] leading-none">
               {title}
             </h1>
-            {subtitle && (
-              <p className="hidden lg:block text-[11px] font-mono uppercase tracking-[0.06em] text-[var(--text-secondary)] mt-1.5">
-                {subtitle}
-              </p>
-            )}
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
@@ -426,7 +435,7 @@ export function AppShell({
               </button>
 
               {statusOpen && (
-                <div className="absolute right-0 mt-2 w-72 rounded-[14px] border border-[var(--border-visible)] bg-[var(--surface)] p-4 space-y-3 z-50 anim-popover-in">
+                <div className="absolute right-0 mt-2 w-72 rounded-[14px] border border-[var(--border-visible)] bg-[var(--surface)] p-4 space-y-3 z-50 anim-popover-in overscroll-contain">
                   <div className="flex items-center justify-between">
                     <span className="label-tech">Service Readiness</span>
                     <button
@@ -530,7 +539,7 @@ export function AppShell({
               </button>
 
               {accountOpen && (
-                <div className="absolute right-0 mt-2 w-68 rounded-[14px] border border-[var(--border-visible)] bg-[var(--surface)] p-4 space-y-3 z-50 anim-popover-in">
+                <div className="absolute right-0 mt-2 w-68 rounded-[14px] border border-[var(--border-visible)] bg-[var(--surface)] p-4 space-y-3 z-50 anim-popover-in overscroll-contain max-h-[82vh] overflow-y-auto">
                   <div className="pb-3 border-b border-[var(--border)] space-y-1">
                     <div className="text-sm font-medium text-[var(--text-display)] truncate">
                       {user?.name || "Operator"}

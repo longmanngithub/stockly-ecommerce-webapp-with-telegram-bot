@@ -9,11 +9,20 @@ export type UserRoleName =
   | "viewer"
   | "customer";
 
+export interface RoleSummary {
+  id: number;
+  slug: string;
+  name: string;
+  color: string;
+  is_system: boolean;
+}
+
 export interface AuthUser {
   id: number;
   name: string;
   email: string;
   role: UserRoleName;
+  roles?: RoleSummary[];
   permissions?: string[];
   partner_id?: number | null;
   avatar_url?: string | null;
@@ -192,6 +201,7 @@ export interface SaleOrder {
   delivery_status: string;
   invoicing_policy?: string;
   invoice_status?: string;
+  payment_state?: string;
   payment_terms?: string;
   payment_term_id?: number | null;
   fiscal_position_id?: number | null;
@@ -672,9 +682,12 @@ export interface ManagedUser {
   name: string;
   email: string;
   role: UserRoleName;
+  roles?: RoleSummary[];
   custom_role_id?: number | null;
   custom_role_name?: string | null;
   avatar_url?: string | null;
+  telegram_chat_id?: string | null;
+  telegram_username?: string | null;
   is_active: boolean;
   last_login_at?: string | null;
   permissions: string[];
@@ -690,13 +703,62 @@ export interface PermissionDef {
   description?: string;
 }
 
+export interface RoleMember {
+  id: number;
+  name: string;
+  email: string;
+  avatar_url?: string | null;
+  is_active?: boolean;
+}
+
 export interface RoleDef {
   id: number;
   slug: string;
   name: string;
-  description?: string;
+  description?: string | null;
+  color: string;
   is_system: boolean;
   permissions: string[];
+  members_count?: number;
+  members?: RoleMember[];
+}
+
+export interface StaffInvitationItem {
+  id: number;
+  email: string;
+  name: string;
+  primary_role: string;
+  roles: RoleSummary[];
+  invited_by?: string | null;
+  status: "pending" | "accepted" | "expired";
+  accepted_at?: string | null;
+  expires_at: string;
+  created_at?: string | null;
+}
+
+export interface PaymentCheckoutResponse {
+  payment_id: string;
+  status: string;
+  amount: number;
+  currency: string;
+  checkout_url?: string | null;
+  qr_string?: string | null;
+  order_name: string;
+}
+
+export interface PaymentStatusResponse {
+  order_name: string;
+  order_state: string;
+  payment_state: string;
+  provider: string | null;
+  payment_id?: string | null;
+  status: string;
+  checkout_url?: string | null;
+  qr_string?: string | null;
+  amount?: number;
+  currency?: string;
+  paid_at?: string | null;
+  paid: boolean;
 }
 
 export interface PlatformSettings {
@@ -892,6 +954,42 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ code }),
     }),
+  createTelegramLoginRequest: () =>
+    apiFetch<{
+      token: string;
+      status: string;
+      bot_username?: string | null;
+      deep_link?: string | null;
+      expires_at: string;
+    }>("/api/auth/telegram-login", { method: "POST" }),
+  pollTelegramLoginRequest: (token: string) =>
+    apiFetch<{ status: "pending" | "approved" | "denied" | "expired"; expires_at?: string }>(
+      `/api/auth/telegram-login/${encodeURIComponent(token)}`
+    ),
+  exchangeTelegramLoginRequest: (token: string) =>
+    apiFetch<{ user: AuthUser; expires_at: string }>(
+      `/api/auth/telegram-login/${encodeURIComponent(token)}`,
+      { method: "POST" }
+    ),
+  verifyStaffInvitation: (token: string) =>
+    apiFetch<{
+      valid: boolean;
+      email: string;
+      name: string;
+      inviter_name?: string | null;
+      roles: RoleSummary[];
+      expires_at: string;
+    }>(`/api/auth/invitations?token=${encodeURIComponent(token)}`),
+  acceptStaffInvitation: (body: {
+    token: string;
+    name?: string;
+    password: string;
+    password_confirmation: string;
+  }) =>
+    apiFetch<{ user: AuthUser; expires_at: string }>("/api/auth/invitations", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
   requestPasswordReset: (email: string) =>
     apiFetch<{ message?: string }>("/api/auth/forgot-password", {
       method: "POST",
@@ -1020,6 +1118,7 @@ export const api = {
     optional_lines?: Array<{ sku: string; product_name?: string; quantity: number; price_unit: number }>;
     lines: Array<{ sku: string; quantity: number; discount?: number; tax_id?: number; uom_name?: string }>;
     auto_confirm?: boolean;
+    payment_state?: "unpaid" | "pending" | "paid";
     source?: "web" | "telegram" | "api";
     note?: string;
   }) =>
@@ -1414,7 +1513,13 @@ export const api = {
     apiFetch<ActivityItem>(`/api/proxy/orders/api/activities/${id}/complete`, { method: "PATCH" }),
 
   // RBAC Users & Roles
-  listUsers: (params?: { page?: number; per_page?: number; search?: string; role?: string }) =>
+  listUsers: (params?: {
+    page?: number;
+    per_page?: number;
+    search?: string;
+    role?: string;
+    type?: "staff" | "customer";
+  }) =>
     apiFetch<{ data: ManagedUser[]; meta?: PaginationMeta }>(
       `/api/proxy/orders/api/users${buildQuery(params)}`
     ),
@@ -1422,7 +1527,8 @@ export const api = {
     name: string;
     email: string;
     password: string;
-    role: UserRoleName;
+    role?: UserRoleName;
+    role_ids?: number[];
     custom_role_id?: number | null;
     avatar_url?: string | null;
     permission_overrides?: Array<{ key: string; effect: "grant" | "revoke" }>;
@@ -1436,6 +1542,7 @@ export const api = {
     body: Partial<{
       name: string;
       role: UserRoleName;
+      role_ids: number[];
       custom_role_id: number | null;
       clear_custom_role: boolean;
       avatar_url: string | null;
@@ -1453,18 +1560,76 @@ export const api = {
   listPermissions: () =>
     apiFetch<{ data: PermissionDef[] }>("/api/proxy/orders/api/permissions"),
   listRoles: () => apiFetch<{ data: RoleDef[] }>("/api/proxy/orders/api/roles"),
-  createRole: (body: { name: string; description?: string; permissions: string[] }) =>
+  createRole: (body: { name: string; description?: string; color?: string; permissions?: string[] }) =>
     apiFetch<RoleDef>("/api/proxy/orders/api/roles", {
       method: "POST",
       body: JSON.stringify(body),
     }),
-  updateRole: (id: number, body: { name?: string; description?: string; permissions?: string[] }) =>
+  updateRole: (
+    id: number,
+    body: { name?: string; description?: string | null; color?: string; permissions?: string[] }
+  ) =>
     apiFetch<RoleDef>(`/api/proxy/orders/api/roles/${id}`, {
       method: "PATCH",
       body: JSON.stringify(body),
     }),
   deleteRole: (id: number) =>
     apiFetch<{ deleted: boolean }>(`/api/proxy/orders/api/roles/${id}`, { method: "DELETE" }),
+  addRoleMember: (roleId: number, userId: number) =>
+    apiFetch<RoleDef>(`/api/proxy/orders/api/roles/${roleId}/members`, {
+      method: "POST",
+      body: JSON.stringify({ user_id: userId }),
+    }),
+  removeRoleMember: (roleId: number, userId: number) =>
+    apiFetch<RoleDef>(`/api/proxy/orders/api/roles/${roleId}/members/${userId}`, {
+      method: "DELETE",
+    }),
+
+  // Staff Invitations
+  listStaffInvitations: () =>
+    apiFetch<{ data: StaffInvitationItem[] }>("/api/proxy/orders/api/staff/invitations"),
+  createStaffInvitation: (body: { name: string; email: string; role_ids: number[] }) =>
+    apiFetch<{
+      invitation: StaffInvitationItem;
+      invite_url: string;
+      telegram_invite_url?: string | null;
+    }>("/api/proxy/orders/api/staff/invitations", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  revokeStaffInvitation: (id: number) =>
+    apiFetch<{ revoked: boolean }>(`/api/proxy/orders/api/staff/invitations/${id}`, {
+      method: "DELETE",
+    }),
+
+  // Payments (Stripe Sandbox & CutLuy KHQR USD)
+  createStripeCheckout: (orderRef: string) =>
+    apiFetch<PaymentCheckoutResponse>("/api/proxy/orders/api/payments/stripe/checkout", {
+      method: "POST",
+      body: JSON.stringify({ order_ref: orderRef }),
+    }),
+  verifyStripeSession: (sessionId: string, orderRef?: string) =>
+    apiFetch<PaymentStatusResponse>(
+      `/api/proxy/orders/api/payments/stripe/verify${buildQuery({ session_id: sessionId, order_ref: orderRef })}`
+    ),
+  createCutLuyPayment: (orderRef: string) =>
+    apiFetch<PaymentCheckoutResponse>("/api/proxy/orders/api/payments/cutluy/create", {
+      method: "POST",
+      body: JSON.stringify({ order_ref: orderRef }),
+    }),
+  getPaymentStatus: (orderRef: string, refresh = false) =>
+    apiFetch<PaymentStatusResponse>(
+      `/api/proxy/orders/api/payments/status/${encodeURIComponent(orderRef)}${refresh ? "?refresh=1" : ""}`
+    ),
+  getCutLuyUsage: () =>
+    apiFetch<{
+      plan?: string;
+      limit?: number;
+      used?: number;
+      remaining?: number;
+      period_start?: string;
+      period_end?: string;
+    }>("/api/proxy/orders/api/payments/cutluy/usage"),
 
   // Onboarding, Settings, Account & Scheduled Jobs
   onboardingStatus: () =>

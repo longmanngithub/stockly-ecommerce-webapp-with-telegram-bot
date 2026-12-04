@@ -7,30 +7,36 @@ export function ToggleSwitch({
   onChange,
   label,
   hint,
+  disabled = false,
 }: {
   checked: boolean;
   onChange: (checked: boolean) => void;
-  label: string;
+  label?: string;
   hint?: string;
+  disabled?: boolean;
 }) {
   return (
     <button
       type="button"
       role="switch"
       aria-checked={checked}
-      onClick={() => onChange(!checked)}
-      className="w-full flex items-center justify-between gap-3 py-1.5 text-left group"
+      aria-label={label || "Toggle setting"}
+      disabled={disabled}
+      onClick={() => !disabled && onChange(!checked)}
+      className={`${label ? "w-full justify-between" : "justify-center"} flex items-center gap-3 py-1.5 text-left group disabled:opacity-55 disabled:cursor-not-allowed`}
     >
-      <div className="min-w-0">
-        <div className="text-xs font-mono uppercase tracking-[0.06em] text-[var(--text-primary)]">
-          {label}
-        </div>
-        {hint && (
-          <div className="text-[11px] font-mono text-[var(--text-secondary)]">
-            {hint}
+      {label && (
+        <div className="min-w-0">
+          <div className="text-xs font-mono uppercase tracking-[0.06em] text-[var(--text-primary)]">
+            {label}
           </div>
-        )}
-      </div>
+          {hint && (
+            <div className="text-[11px] font-mono text-[var(--text-secondary)]">
+              {hint}
+            </div>
+          )}
+        </div>
+      )}
       <span
         className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border transition-colors duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] ${
           checked

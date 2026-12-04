@@ -7,8 +7,11 @@ import { api, type AuthUser } from "@/lib/api";
 interface TelegramWebAppInstance {
   initData?: string;
   colorScheme?: "light" | "dark";
+  isExpanded?: boolean;
   ready?: () => void;
   expand?: () => void;
+  disableVerticalSwipes?: () => void;
+  requestFullscreen?: () => void;
 }
 
 function getTelegramWebApp(): TelegramWebAppInstance | undefined {
@@ -34,21 +37,31 @@ export function TelegramWebAppBootstrap() {
       const tg = getTelegramWebApp();
       if (!tg) return false;
 
-      tg.ready?.();
-      tg.expand?.();
+      const initData = (tg.initData || "").trim();
+      // Only run Mini App initialization when genuinely opened inside Telegram (non-empty initData).
+      // Outside Telegram (regular desktop/mobile browsers), never let telegram-web-app.js alter theme or scroll.
+      if (!initData) {
+        return true;
+      }
 
-      // Sync dark/light theme if the user hasn't stored an explicit override
+      document.documentElement.setAttribute("data-tg-webapp", "true");
       try {
-        if (!localStorage.getItem("stockly-theme") && tg.colorScheme) {
+        tg.ready?.();
+        tg.expand?.();
+        tg.disableVerticalSwipes?.();
+        tg.requestFullscreen?.();
+      } catch {
+        // Older Telegram clients ignore unsupported methods gracefully
+      }
+
+      // Sync dark/light theme only if the user hasn't stored an explicit preference
+      try {
+        const saved = localStorage.getItem("stockly-theme");
+        if ((!saved || saved === "system") && tg.colorScheme) {
           document.documentElement.setAttribute("data-theme", tg.colorScheme);
         }
       } catch {
         // ignore storage restrictions
-      }
-
-      const initData = (tg.initData || "").trim();
-      if (!initData) {
-        return true; // Inside script without initData (normal web browser)
       }
 
       attemptedRef.current = true;

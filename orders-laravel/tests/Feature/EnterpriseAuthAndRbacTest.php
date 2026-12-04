@@ -231,7 +231,7 @@ class EnterpriseAuthAndRbacTest extends TestCase
         $payload['hash'] = hash_hmac('sha256', implode("\n", $fields), $secretKey);
 
         $widgetRes = $this->postJson('/api/auth/telegram', $payload)->assertOk();
-        $widgetRes->assertJsonPath('user.role', 'admin');
+        $widgetRes->assertJsonPath('user.role', 'customer');
         $this->assertNotEmpty($widgetRes->json('token'));
 
         // Tampered signature must fail with 401

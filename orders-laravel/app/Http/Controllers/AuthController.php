@@ -6,8 +6,10 @@ use App\Enums\UserRole;
 use App\Models\AuthToken;
 use App\Models\Partner;
 use App\Models\PlatformSetting;
+use App\Models\Role;
 use App\Models\SaleOrder;
 use App\Models\TelegramLoginCode;
+use App\Models\TelegramLoginRequest;
 use App\Models\User;
 use App\Rules\StrongPassword;
 use App\Services\AuditLogger;
@@ -441,6 +443,7 @@ final class AuthController extends Controller
 
     /**
      * Internal Telegram chat identity lookup for role-adaptive bot UX.
+     * Strictly resolves role & permissions from persisted database records (zero auto-admin).
      */
     public function telegramIdentity(Request $request): JsonResponse
     {
@@ -455,23 +458,169 @@ final class AuthController extends Controller
         ]);
 
         $chatId = trim($data['chat_id']);
-        $adminIds = config('services.telegram.admin_chat_ids', []);
-        $inAdminAllowlist = in_array($chatId, $adminIds, true);
-
         $partner = Partner::where('telegram_chat_id', $chatId)->first();
-        $user = $partner ? User::where('partner_id', $partner->id)->first() : null;
+        $user = $partner ? User::with(['roles', 'permissionOverrides'])->where('partner_id', $partner->id)->first() : null;
         $ordersCount = $partner ? SaleOrder::where('partner_id', $partner->id)->count() : 0;
 
-        $isStaff = $inAdminAllowlist || ($user !== null && $user->role !== UserRole::Customer);
-        $resolvedRole = $user?->role?->value ?? ($inAdminAllowlist ? UserRole::Admin->value : UserRole::Customer->value);
+        $isStaff = $user ? $user->isStaff() : false;
+        $resolvedRole = $user?->role?->value ?? UserRole::Customer->value;
+        $permissions = $user ? $user->effectivePermissions() : ['catalog.read'];
+        $roles = $user ? $user->roles->pluck('slug')->values()->all() : ['customer'];
 
         return response()->json([
             'linked' => $partner !== null,
             'is_staff' => $isStaff,
             'role' => $resolvedRole,
+            'roles' => $roles,
+            'permissions' => $permissions,
             'name' => $user?->name ?? $partner?->name,
             'email' => $partner?->email ?? $user?->email,
             'orders_count' => $ordersCount,
+        ]);
+    }
+
+    /**
+     * Creates a short-lived approval request for unified "Sign in with Telegram" redirect + bot prompt.
+     */
+    public function createTelegramLoginRequest(): JsonResponse
+    {
+        $token = bin2hex(random_bytes(24));
+        $expiresAt = now()->addMinutes(5);
+
+        TelegramLoginRequest::create([
+            'token' => $token,
+            'status' => 'pending',
+            'expires_at' => $expiresAt,
+        ]);
+
+        $botUsername = ltrim((string) config('services.telegram.bot_username', ''), '@');
+        if ($botUsername === '') {
+            try {
+                $botUsername = ltrim((string) (PlatformSetting::first()?->telegram_bot_username ?? ''), '@');
+            } catch (\Throwable) {
+                $botUsername = '';
+            }
+        }
+
+        $deepLink = $botUsername !== '' ? "https://t.me/{$botUsername}?start=login_{$token}" : null;
+
+        return response()->json([
+            'token' => $token,
+            'status' => 'pending',
+            'bot_username' => $botUsername ?: null,
+            'deep_link' => $deepLink,
+            'expires_at' => $expiresAt->toIso8601String(),
+        ], 201);
+    }
+
+    /**
+     * Polls whether the user tapped Approve / Deny inside the Telegram Bot.
+     */
+    public function pollTelegramLoginRequest(string $token): JsonResponse
+    {
+        $reqRow = TelegramLoginRequest::where('token', trim($token))->first();
+        if (!$reqRow) {
+            return response()->json(['status' => 'expired'], 404);
+        }
+
+        if ($reqRow->isExpired() && $reqRow->status === 'pending') {
+            $reqRow->status = 'expired';
+            $reqRow->save();
+        }
+
+        return response()->json([
+            'status' => $reqRow->status,
+            'expires_at' => $reqRow->expires_at->toIso8601String(),
+        ]);
+    }
+
+    /**
+     * Internal decision callback invoked by Telegram Bot after user taps Approve or Deny.
+     */
+    public function decideTelegramLoginRequest(string $token, Request $request): JsonResponse
+    {
+        $configuredSecret = trim((string) config('services.internal_secret', ''));
+        $providedSecret = trim((string) $request->header('X-Internal-Secret', ''));
+        if ($configuredSecret !== '' && !hash_equals($configuredSecret, $providedSecret)) {
+            return response()->json(['error' => 'unauthorized'], 401);
+        }
+
+        $data = $request->validate([
+            'decision' => ['required', 'string', 'in:approve,deny'],
+            'telegram_chat_id' => ['required', 'string', 'max:64'],
+            'telegram_username' => ['nullable', 'string', 'max:64'],
+            'telegram_name' => ['nullable', 'string', 'max:120'],
+        ]);
+
+        $reqRow = TelegramLoginRequest::where('token', trim($token))->first();
+        if (!$reqRow || $reqRow->isExpired() || $reqRow->status !== 'pending') {
+            return response()->json([
+                'error' => 'login_request_expired',
+                'message' => 'This sign-in request has expired or was already handled.',
+            ], 422);
+        }
+
+        $reqRow->telegram_chat_id = $data['telegram_chat_id'];
+        $reqRow->telegram_username = $data['telegram_username'] ?? null;
+        $reqRow->telegram_name = $data['telegram_name'] ?? null;
+
+        if ($data['decision'] === 'deny') {
+            $reqRow->status = 'denied';
+            $reqRow->save();
+            return response()->json(['status' => 'denied']);
+        }
+
+        $user = $this->findOrCreateTelegramUser(
+            $data['telegram_chat_id'],
+            $data['telegram_username'] ?? null,
+            $data['telegram_name'] ?: ($data['telegram_username'] ?? 'Telegram User')
+        );
+
+        $reqRow->status = 'approved';
+        $reqRow->user_id = $user->id;
+        $reqRow->approved_at = now();
+        $reqRow->save();
+
+        return response()->json([
+            'status' => 'approved',
+            'user_name' => $user->name,
+            'role' => $user->role->value,
+        ]);
+    }
+
+    /**
+     * Exchanges an approved Telegram login challenge for a single-use session token.
+     */
+    public function exchangeTelegramLoginRequest(string $token, Request $request): JsonResponse
+    {
+        $reqRow = TelegramLoginRequest::where('token', trim($token))->first();
+        if (!$reqRow || $reqRow->isExpired() || $reqRow->status !== 'approved' || !$reqRow->user_id) {
+            return response()->json([
+                'error' => 'login_not_approved',
+                'message' => 'Telegram sign-in has not been approved yet or has expired.',
+            ], 401);
+        }
+
+        $user = User::with(['partner', 'roles'])->findOrFail($reqRow->user_id);
+        if (!($user->is_active ?? true)) {
+            return response()->json(['error' => 'account_disabled', 'message' => 'This account is disabled.'], 403);
+        }
+
+        $reqRow->status = 'consumed';
+        $reqRow->save();
+
+        $user->last_login_at = now();
+        $user->save();
+
+        $issued = $this->issueToken($user, 'telegram-approval');
+        AuditLogger::record('auth.telegram_approval_login', 'user', (string) $user->id, [
+            'telegram_chat_id' => $reqRow->telegram_chat_id,
+        ], $user, $request);
+
+        return response()->json([
+            'user' => $this->serializeUser($user),
+            'token' => $issued['plain'],
+            'expires_at' => $issued['expires_at']->toIso8601String(),
         ]);
     }
 
@@ -546,9 +695,6 @@ final class AuthController extends Controller
 
     private function findOrCreateTelegramUser(string $chatId, ?string $username, string $displayName): User
     {
-        $adminIds = config('services.telegram.admin_chat_ids', []);
-        $role = in_array($chatId, $adminIds, true) ? UserRole::Admin : UserRole::Customer;
-
         $partner = Partner::where('telegram_chat_id', $chatId)->first();
         if (!$partner) {
             $partner = Partner::create([
@@ -563,6 +709,8 @@ final class AuthController extends Controller
             $partner->save();
         }
 
+        // Security rule: never auto-promote new Telegram sign-ins to staff/admin.
+        // Staff roles are granted exclusively via Super Admin / Admin invitation or manual RBAC assignment.
         $user = User::where('partner_id', $partner->id)->first();
         if (!$user) {
             $email = $partner->email ?: "tg_{$chatId}@telegram.stockly.local";
@@ -570,17 +718,17 @@ final class AuthController extends Controller
                 ['email' => $email],
                 [
                     'name' => $partner->name,
-                    'password' => Str::random(32),
-                    'role' => $role,
+                    'password' => Str::random(32) . '!Aa1',
+                    'role' => UserRole::Customer,
                     'partner_id' => $partner->id,
                 ]
             );
-        } elseif ($role === UserRole::Admin && $user->role === UserRole::Customer) {
-            $user->role = UserRole::Admin;
-            $user->save();
+            if ($custRole = Role::where('slug', UserRole::Customer->value)->first()) {
+                $user->roles()->syncWithoutDetaching([$custRole->id]);
+            }
         }
 
-        return $user->load('partner');
+        return $user->load(['partner', 'roles']);
     }
 
     private function issueToken(User $user, string $name): array
@@ -600,6 +748,7 @@ final class AuthController extends Controller
 
     private function serializeUser(User $user): array
     {
+        $user->loadMissing(['roles', 'partner']);
         $settings = null;
         try {
             $settings = PlatformSetting::first();
@@ -612,6 +761,13 @@ final class AuthController extends Controller
             'name' => $user->name,
             'email' => $user->email,
             'role' => $user->role->value,
+            'roles' => $user->roles->map(fn (Role $r) => [
+                'id' => $r->id,
+                'slug' => $r->slug,
+                'name' => $r->name,
+                'color' => $r->color ?: '#2563EB',
+                'is_system' => $r->is_system,
+            ])->values(),
             'custom_role_id' => $user->custom_role_id,
             'permissions' => $user->effectivePermissions(),
             'partner_id' => $user->partner_id,

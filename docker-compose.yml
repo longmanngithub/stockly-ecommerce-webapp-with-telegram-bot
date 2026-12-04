@@ -26,6 +26,14 @@ services:
       timeout: 3s
       retries: 10
 
+  opa:
+    image: openpolicyagent/opa:1.4.2-static
+    command: ["run", "--server", "--addr", ":8181", "/policies"]
+    ports:
+      - "8181:8181"
+    volumes:
+      - ./infra/opa:/policies:ro
+
   inventory:
     build: ./inventory-go
     ports:
@@ -64,6 +72,7 @@ services:
       REDIS_HOST: redis
       REDIS_PORT: "6379"
       INVENTORY_URL: http://inventory:8080
+      OPA_URL: http://opa:8181
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
       MAIL_MAILER: ${MAIL_MAILER:-log}
       MAIL_HOST: ${MAIL_HOST:-smtp.gmail.com}
@@ -74,7 +83,13 @@ services:
       MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS:-}
       MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Stockly}
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_BOT_USERNAME: ${NEXT_PUBLIC_TELEGRAM_BOT_USERNAME:-}
       TELEGRAM_ADMIN_CHAT_IDS: ${TELEGRAM_ADMIN_CHAT_IDS:-}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      CUTLUY_API_KEY: ${CUTLUY_API_KEY:-}
+      CUTLUY_WEBHOOK_SECRET: ${CUTLUY_WEBHOOK_SECRET:-}
+      CUTLUY_BASE_URL: ${CUTLUY_BASE_URL:-https://cutluy.com}
       INTERNAL_SERVICE_SECRET: ${INTERNAL_SERVICE_SECRET:-stockly_dev_internal_secret}
     depends_on:
       db:
@@ -83,6 +98,8 @@ services:
         condition: service_healthy
       inventory:
         condition: service_healthy
+      opa:
+        condition: service_started
     healthcheck:
       test: ["CMD-SHELL", "php -r \"exit(@file_get_contents('http://localhost:8000/api/readyz') ? 0 : 1);\""]
       interval: 5s
@@ -107,6 +124,7 @@ services:
       REDIS_HOST: redis
       REDIS_PORT: "6379"
       INVENTORY_URL: http://inventory:8080
+      OPA_URL: http://opa:8181
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
       MAIL_MAILER: ${MAIL_MAILER:-log}
       MAIL_HOST: ${MAIL_HOST:-smtp.gmail.com}
@@ -117,7 +135,13 @@ services:
       MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS:-}
       MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Stockly}
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_BOT_USERNAME: ${NEXT_PUBLIC_TELEGRAM_BOT_USERNAME:-}
       TELEGRAM_ADMIN_CHAT_IDS: ${TELEGRAM_ADMIN_CHAT_IDS:-}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      CUTLUY_API_KEY: ${CUTLUY_API_KEY:-}
+      CUTLUY_WEBHOOK_SECRET: ${CUTLUY_WEBHOOK_SECRET:-}
+      CUTLUY_BASE_URL: ${CUTLUY_BASE_URL:-https://cutluy.com}
       INTERNAL_SERVICE_SECRET: ${INTERNAL_SERVICE_SECRET:-stockly_dev_internal_secret}
     depends_on:
       orders:

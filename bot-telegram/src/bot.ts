@@ -2,7 +2,6 @@ import { Bot, Context, InlineKeyboard, InputFile, Keyboard, webhookCallback } fr
 import type { StocklyClient, TelegramIdentityDTO } from "./api.js";
 import {
   handleBotCommand,
-  isAdminChat,
   isHttpsUrl,
   type CommandReply,
   type PendingAction,
@@ -14,6 +13,15 @@ interface ChatSessionState {
   syncedChromeKey?: string;
 }
 
+const DEFAULT_CUSTOMER_IDENTITY: TelegramIdentityDTO = {
+  linked: false,
+  is_staff: false,
+  role: "customer",
+  roles: ["customer"],
+  permissions: ["catalog.read"],
+  orders_count: 0,
+};
+
 const CUSTOMER_MENU_COMMANDS = [
   { command: "start", description: "Launch Stockly Shop & menu" },
   { command: "products", description: "Browse hardware catalog" },
@@ -24,54 +32,83 @@ const CUSTOMER_MENU_COMMANDS = [
   { command: "help", description: "Show store help" },
 ];
 
-const ADMIN_OPS_MENU_COMMANDS = [
-  ...CUSTOMER_MENU_COMMANDS,
-  { command: "admin", description: "Open Store Management menu" },
-  { command: "admin_orders", description: "Latest customer sales orders" },
-  { command: "admin_inventory", description: "Warehouse stock ledger" },
-  { command: "admin_lowstock", description: "Low-stock orderpoint alerts" },
-  { command: "replenish", description: "Run auto-replenishment POs" },
-  { command: "admin_stats", description: "30-day revenue & KPI summary" },
-  { command: "mode", description: "Toggle Operations / Shop mode" },
-];
+function getMenuCommandsForIdentity(identity: TelegramIdentityDTO, mode: "shop" | "ops") {
+  if (!identity.is_staff || mode !== "ops") {
+    return CUSTOMER_MENU_COMMANDS;
+  }
+  const cmds = [...CUSTOMER_MENU_COMMANDS, { command: "admin", description: "Open Store Management menu" }];
+  const has = (p: string) => identity.role === "super_admin" || identity.permissions.includes(p);
+  if (has("orders.read")) cmds.push({ command: "admin_orders", description: "Latest sales orders" });
+  if (has("inventory.read")) {
+    cmds.push({ command: "admin_inventory", description: "Warehouse stock ledger" });
+    cmds.push({ command: "admin_lowstock", description: "Low-stock orderpoint alerts" });
+  }
+  if (has("purchasing.receive")) cmds.push({ command: "replenish", description: "Run auto-replenishment POs" });
+  if (has("reports.read")) cmds.push({ command: "admin_stats", description: "30-day revenue & KPI summary" });
+  cmds.push({ command: "mode", description: "Toggle Operations / Shop mode" });
+  return cmds;
+}
 
-export { CUSTOMER_MENU_COMMANDS, ADMIN_OPS_MENU_COMMANDS };
+export { CUSTOMER_MENU_COMMANDS };
 
 function toInlineKeyboard(reply: CommandReply): InlineKeyboard | undefined {
   if (!reply.buttons || reply.buttons.length === 0) return undefined;
   const kb = new InlineKeyboard();
+  let addedAny = false;
   reply.buttons.forEach((row, idx) => {
+    if (row.length === 0) return;
     for (const btn of row) {
       if (btn.webAppUrl) {
         kb.webApp(btn.label, btn.webAppUrl);
+        addedAny = true;
       } else if (btn.url) {
         kb.url(btn.label, btn.url);
+        addedAny = true;
       } else if (btn.callbackData) {
         kb.text(btn.label, btn.callbackData);
+        addedAny = true;
       }
     }
     if (idx < reply.buttons!.length - 1) kb.row();
   });
-  return kb;
+  return addedAny ? kb : undefined;
 }
 
 function buildPersistentKeyboard(
   mode: "customer" | "admin_ops" | "admin_shop",
+  identity: TelegramIdentityDTO,
   frontendUrl?: string
 ): Keyboard {
   const kb = new Keyboard().resized().persistent();
   const base = (frontendUrl || "").trim().replace(/\/$/, "");
   const httpsEnabled = isHttpsUrl(base);
+  const has = (p: string) => identity.role === "super_admin" || identity.permissions.includes(p);
 
-  if (mode === "admin_ops") {
+  if (mode === "admin_ops" && identity.is_staff) {
     if (httpsEnabled) {
       kb.webApp("📊 Open ERP", `${base}/`).row();
-    } else {
+    } else if (has("reports.read")) {
       kb.text("📊 Open ERP").row();
     }
-    kb.text("📋 Recent Orders").text("📦 Inventory").row();
-    kb.text("⚠️ Low Stock").text("🔄 Replenish").row();
-    kb.text("📊 KPI Stats").text("🛍 Switch to Shop");
+
+    const row1: string[] = [];
+    if (has("orders.read")) row1.push("📋 Recent Orders");
+    if (has("inventory.read")) row1.push("📦 Inventory");
+    if (row1.length) {
+      row1.forEach((lbl) => kb.text(lbl));
+      kb.row();
+    }
+
+    const row2: string[] = [];
+    if (has("inventory.read")) row2.push("⚠️ Low Stock");
+    if (has("purchasing.receive")) row2.push("🔄 Replenish");
+    if (row2.length) {
+      row2.forEach((lbl) => kb.text(lbl));
+      kb.row();
+    }
+
+    if (has("reports.read")) kb.text("📊 KPI Stats");
+    kb.text("🛍 Switch to Shop");
     return kb;
   }
 
@@ -81,7 +118,7 @@ function buildPersistentKeyboard(
   kb.text("📦 Browse Catalog").text("🔍 Search").row();
   kb.text("🧾 My Orders").text("📍 Track Order").row();
   kb.text("👤 Account");
-  if (mode === "admin_shop") {
+  if (identity.is_staff && mode === "admin_shop") {
     kb.row().text("⚙️ Operations Mode");
   }
   return kb;
@@ -117,15 +154,16 @@ async function resolvePhotoInput(photoUrl?: string): Promise<InputFile | string 
 async function syncChatChrome(
   ctx: Context,
   session: ChatSessionState,
-  isStaff: boolean,
+  identity: TelegramIdentityDTO,
   frontendUrl?: string
 ): Promise<void> {
   if (!ctx.chat) return;
-  const chromeKey = `${isStaff ? session.mode : "customer"}|${frontendUrl || ""}`;
+  const permsKey = identity.permissions.slice().sort().join(",");
+  const chromeKey = `${identity.is_staff ? session.mode : "customer"}|${identity.role}|${permsKey}|${frontendUrl || ""}`;
   if (session.syncedChromeKey === chromeKey) return;
   session.syncedChromeKey = chromeKey;
 
-  const commands = isStaff && session.mode === "ops" ? ADMIN_OPS_MENU_COMMANDS : CUSTOMER_MENU_COMMANDS;
+  const commands = getMenuCommandsForIdentity(identity, session.mode);
   try {
     await ctx.api.setMyCommands(commands, {
       scope: { type: "chat", chat_id: ctx.chat.id },
@@ -136,8 +174,8 @@ async function syncChatChrome(
 
   if (isHttpsUrl(frontendUrl)) {
     const base = frontendUrl!.trim().replace(/\/$/, "");
-    const targetUrl = isStaff && session.mode === "ops" ? `${base}/` : `${base}/shop`;
-    const buttonText = isStaff && session.mode === "ops" ? "Open ERP" : "Open Shop";
+    const targetUrl = identity.is_staff && session.mode === "ops" ? `${base}/` : `${base}/shop`;
+    const buttonText = identity.is_staff && session.mode === "ops" ? "Open ERP" : "Open Shop";
     try {
       await ctx.api.setChatMenuButton({
         chat_id: ctx.chat.id,
@@ -156,26 +194,28 @@ async function syncChatChrome(
 export function createStocklyBot(
   token: string,
   client: StocklyClient,
-  adminChatIds: string[],
+  _unusedAdminChatIds: string[] = [],
   frontendUrl = process.env.FRONTEND_URL || "http://localhost:3000"
 ): Bot {
   const bot = new Bot(token);
   const sessions = new Map<string, ChatSessionState>();
 
-  async function resolveIdentity(chatId: string): Promise<TelegramIdentityDTO | undefined> {
-    if (!client.getTelegramIdentity) return undefined;
+  async function resolveIdentity(chatId: string): Promise<TelegramIdentityDTO> {
+    if (!client.getTelegramIdentity) return DEFAULT_CUSTOMER_IDENTITY;
     try {
       return await client.getTelegramIdentity(chatId);
     } catch {
-      return undefined;
+      return DEFAULT_CUSTOMER_IDENTITY;
     }
   }
 
-  function getSession(chatId: string, isStaff: boolean): ChatSessionState {
+  function getSession(chatId: string, identity: TelegramIdentityDTO): ChatSessionState {
     let s = sessions.get(chatId);
     if (!s) {
-      s = { mode: isStaff ? "ops" : "shop" };
+      s = { mode: identity.is_staff ? "ops" : "shop" };
       sessions.set(chatId, s);
+    } else if (!identity.is_staff && s.mode === "ops") {
+      s.mode = "shop";
     }
     return s;
   }
@@ -207,7 +247,6 @@ export function createStocklyBot(
           reply_markup: inlineKb ?? markup,
         });
         if (forceReplyKeyboard && inlineKb) {
-          // Attach updated persistent keyboard softly if both inline and reply keyboard changed
           await ctx.reply("⌨️ <i>Keyboard shortcuts updated.</i>", {
             parse_mode: "HTML",
             reply_markup: forceReplyKeyboard,
@@ -234,8 +273,7 @@ export function createStocklyBot(
   bot.on("message:text", async (ctx) => {
     const chatId = String(ctx.chat.id);
     const identity = await resolveIdentity(chatId);
-    const isStaff = isAdminChat(chatId, adminChatIds) || Boolean(identity?.is_staff);
-    const session = getSession(chatId, isStaff);
+    const session = getSession(chatId, identity);
 
     const reply = await handleBotCommand(
       ctx.message.text,
@@ -243,7 +281,6 @@ export function createStocklyBot(
         chatId,
         username: ctx.from?.username,
         firstName: ctx.from?.first_name,
-        adminChatIds,
         frontendUrl,
         mode: session.mode,
         identity,
@@ -254,13 +291,14 @@ export function createStocklyBot(
 
     const prevMode = session.mode;
     applySessionUpdates(session, reply);
-    await syncChatChrome(ctx, session, isStaff, frontendUrl);
+    await syncChatChrome(ctx, session, identity, frontendUrl);
 
     const shouldAttachReplyKb =
       Boolean(reply.keyboardMode) || prevMode !== session.mode || ctx.message.text.trim().startsWith("/start");
     const replyKb = shouldAttachReplyKb
       ? buildPersistentKeyboard(
-          reply.keyboardMode || (isStaff ? (session.mode === "ops" ? "admin_ops" : "admin_shop") : "customer"),
+          reply.keyboardMode || (identity.is_staff ? (session.mode === "ops" ? "admin_ops" : "admin_shop") : "customer"),
+          identity,
           frontendUrl
         )
       : undefined;
@@ -277,9 +315,8 @@ export function createStocklyBot(
       return;
     }
 
-    const identity = await resolveIdentity(chatId);
-    const isStaff = isAdminChat(chatId, adminChatIds) || Boolean(identity?.is_staff);
-    const session = getSession(chatId, isStaff);
+    let identity = await resolveIdentity(chatId);
+    const session = getSession(chatId, identity);
 
     const reply = await handleBotCommand(
       data,
@@ -287,7 +324,6 @@ export function createStocklyBot(
         chatId,
         username: ctx.from.username,
         firstName: ctx.from.first_name,
-        adminChatIds,
         frontendUrl,
         mode: session.mode,
         identity,
@@ -296,13 +332,19 @@ export function createStocklyBot(
       client
     );
 
+    // If user just accepted a staff invite, re-fetch updated roles & permissions immediately
+    if (data.startsWith("tginvite:accept:") && reply.keyboardMode === "admin_ops") {
+      identity = await resolveIdentity(chatId);
+      session.syncedChromeKey = undefined;
+    }
+
     applySessionUpdates(session, reply);
-    await syncChatChrome(ctx, session, isStaff, frontendUrl);
+    await syncChatChrome(ctx, session, identity, frontendUrl);
     await ctx.answerCallbackQuery();
 
     const inlineKb = toInlineKeyboard(reply);
     const replyKb = reply.keyboardMode
-      ? buildPersistentKeyboard(reply.keyboardMode, frontendUrl)
+      ? buildPersistentKeyboard(reply.keyboardMode, identity, frontendUrl)
       : undefined;
 
     if (reply.editInPlace) {
@@ -325,6 +367,12 @@ export function createStocklyBot(
             parse_mode: "HTML",
             reply_markup: inlineKb,
           });
+          if (replyKb) {
+            await ctx.reply("⌨️ <i>Operations keyboard unlocked below.</i>", {
+              parse_mode: "HTML",
+              reply_markup: replyKb,
+            });
+          }
           return;
         }
       } catch (err) {
@@ -332,7 +380,6 @@ export function createStocklyBot(
         if (msg.includes("message is not modified")) {
           return;
         }
-        // Fall through to clean reply if message media type cannot transition in place
       }
     }
 

@@ -3,20 +3,25 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import QRCode from "qrcode";
 import {
   Check,
   ChevronLeft,
   ChevronRight,
   CreditCard,
   Ear,
+  ExternalLink,
   Headphones,
   LayoutDashboard,
+  Loader2,
   LogOut,
   Menu,
   Minus,
   Package,
   Plug,
   Plus,
+  QrCode,
+  RefreshCw,
   RotateCcw,
   Search,
   ShieldCheck,
@@ -33,6 +38,7 @@ import {
 import { SlideDrawer } from "@/components/ui/SlideDrawer";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { useInfiniteScroll } from "@/hooks/useInfiniteScroll";
+import { acquireScrollLock, releaseScrollLock } from "@/lib/scrollLock";
 import {
   api,
   parseApiError,
@@ -360,6 +366,18 @@ export default function ShopPage() {
   const [bagOpen, setBagOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [cancelTarget, setCancelTarget] = useState<SaleOrder | null>(null);
+  const [paymentMethod, setPaymentMethod] = useState<"cutluy" | "stripe">("cutluy");
+  const [cutluyModal, setCutluyModal] = useState<{
+    orderName: string;
+    paymentId: string;
+    amount: number;
+    status: string;
+    checkoutUrl?: string | null;
+    qrString?: string | null;
+    qrDataUrl?: string;
+    paid?: boolean;
+  } | null>(null);
+  const [checkingPayment, setCheckingPayment] = useState(false);
 
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
@@ -416,23 +434,75 @@ export default function ShopPage() {
     };
   }, [loadAccountAndOrders]);
 
-  const deepLinkAppliedRef = useRef(false);
   useEffect(() => {
-    if (deepLinkAppliedRef.current || allProducts.length === 0) return;
+    if (!mobileMenuOpen && !filterModalOpen && !cutluyModal) return;
+    acquireScrollLock();
+    return () => releaseScrollLock();
+  }, [mobileMenuOpen, filterModalOpen, cutluyModal]);
+
+  // Verify Stripe Sandbox return redirect (?payment=stripe&session_id=...&order=...)
+  const stripeVerifyRanRef = useRef(false);
+  useEffect(() => {
+    if (stripeVerifyRanRef.current) return;
     const params = new URLSearchParams(window.location.search);
-    const q = (params.get("search") || "").trim();
-    if (!q) return;
-    deepLinkAppliedRef.current = true;
-    const qLower = q.toLowerCase();
-    const matched =
-      allProducts.find((p) => p.sku.toLowerCase() === qLower) ||
-      allProducts.find((p) => p.name.toLowerCase().includes(qLower));
-    if (matched) {
-      setViewMode("collection");
-      setQuickViewProduct(matched);
-      setQvQty(1);
+    const paymentParam = params.get("payment");
+    if (!paymentParam) return;
+    stripeVerifyRanRef.current = true;
+
+    if (paymentParam === "cancelled") {
+      setNotice("Stripe checkout was cancelled. Your order remains unpaid until completed.");
+      window.history.replaceState({}, "", "/shop");
+      return;
     }
-  }, [allProducts]);
+
+    const sessionId = params.get("session_id");
+    const orderRef = params.get("order") || undefined;
+    if (paymentParam === "stripe" && sessionId) {
+      setBusy(true);
+      api
+        .verifyStripeSession(sessionId, orderRef)
+        .then(async (res) => {
+          if (res.paid) {
+            setBag([]);
+            setNotice(`[PAID & CONFIRMED] Order ${res.order_name} verified via Stripe and stock reserved.`);
+            setAccountOpen(true);
+            await Promise.all([fetchShopPage(1, false), loadAccountAndOrders()]);
+          } else {
+            setNotice(`[PAYMENT ${res.status.toUpperCase()}] Awaiting Stripe settlement for ${res.order_name}.`);
+          }
+        })
+        .catch((err) => {
+          setError(parseApiError(err, "Unable to verify Stripe payment"));
+        })
+        .finally(() => {
+          setBusy(false);
+          window.history.replaceState({}, "", "/shop");
+        });
+    }
+  }, [fetchShopPage, loadAccountAndOrders]);
+
+  // Gently poll local backend payment status while CutLuy QR modal is open (updated instantly by webhook)
+  useEffect(() => {
+    if (!cutluyModal || cutluyModal.paid) return;
+    const orderName = cutluyModal.orderName;
+    const timer = setInterval(async () => {
+      try {
+        const res = await api.getPaymentStatus(orderName, false);
+        setCutluyModal((prev) =>
+          prev && prev.orderName === orderName
+            ? { ...prev, status: res.status, paid: res.paid }
+            : prev
+        );
+        if (res.paid) {
+          setNotice(`[PAID & CONFIRMED] KHQR payment verified for ${res.order_name} and stock reserved.`);
+          await Promise.all([fetchShopPage(1, false), loadAccountAndOrders()]);
+        }
+      } catch {
+        // Ignore transient status check errors
+      }
+    }, 4000);
+    return () => clearInterval(timer);
+  }, [cutluyModal, fetchShopPage, loadAccountAndOrders]);
 
   const sentinelRef = useInfiniteScroll({
     hasMore,
@@ -615,6 +685,24 @@ export default function ShopPage() {
     );
   }
 
+  const deepLinkAppliedRef = useRef(false);
+  useEffect(() => {
+    if (deepLinkAppliedRef.current || allProducts.length === 0) return;
+    const params = new URLSearchParams(window.location.search);
+    const q = (params.get("search") || "").trim();
+    if (!q) return;
+    deepLinkAppliedRef.current = true;
+    const qLower = q.toLowerCase();
+    const matched =
+      allProducts.find((p) => p.sku.toLowerCase() === qLower) ||
+      allProducts.find((p) => p.name.toLowerCase().includes(qLower));
+    if (matched) {
+      setViewMode("collection");
+      setQuickViewProduct(matched);
+      setQvQty(1);
+    }
+  }, [allProducts]);
+
   async function checkoutBag() {
     if (!user) {
       router.push("/login?next=/shop");
@@ -626,20 +714,73 @@ export default function ShopPage() {
     setError("");
     setNotice("");
     try {
+      // Order stays draft/unpaid until Stripe or CutLuy payment actually completes
       const created = await api.createOrder({
         lines: bag.map((b) => ({ sku: b.sku, quantity: b.quantity })),
-        auto_confirm: true,
+        auto_confirm: false,
+        payment_state: "unpaid",
         source: "web",
       });
+
+      if (paymentMethod === "stripe") {
+        const stripeRes = await api.createStripeCheckout(created.name);
+        if (stripeRes.checkout_url) {
+          window.location.href = stripeRes.checkout_url;
+          return;
+        }
+        throw new Error("Stripe Checkout URL was not returned.");
+      }
+
+      const clRes = await api.createCutLuyPayment(created.name);
+      let qrDataUrl: string | undefined;
+      if (clRes.qr_string) {
+        qrDataUrl = await QRCode.toDataURL(clRes.qr_string, { width: 260, margin: 2 });
+      }
       setBag([]);
       setBagOpen(false);
-      setNotice(`[CONFIRMED] Order ${created.name} placed and warehouse stock reserved.`);
-      setAccountOpen(true);
-      await Promise.all([fetchShopPage(1, false), loadAccountAndOrders()]);
+      setCutluyModal({
+        orderName: created.name,
+        paymentId: clRes.payment_id,
+        amount: clRes.amount || created.amount_total,
+        status: clRes.status || "pending",
+        checkoutUrl: clRes.checkout_url,
+        qrString: clRes.qr_string,
+        qrDataUrl,
+        paid: clRes.status === "paid",
+      });
+      await loadAccountAndOrders();
     } catch (err) {
-      setError(parseApiError(err, "Checkout failed"));
+      setError(parseApiError(err, "Checkout payment failed"));
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function verifyCutLuyManual() {
+    if (!cutluyModal) return;
+    setCheckingPayment(true);
+    setError("");
+    try {
+      const res = await api.getPaymentStatus(cutluyModal.orderName, true);
+      setCutluyModal((prev) =>
+        prev
+          ? {
+              ...prev,
+              status: res.status,
+              paid: res.paid,
+            }
+          : null
+      );
+      if (res.paid) {
+        setNotice(`[PAID & CONFIRMED] Payment verified for ${res.order_name} and stock reserved.`);
+        await Promise.all([fetchShopPage(1, false), loadAccountAndOrders()]);
+      } else if (res.status === "scanned") {
+        setNotice("KHQR scanned in your banking app — please finish confirming the transfer.");
+      }
+    } catch (err) {
+      setError(parseApiError(err, "Unable to verify payment status yet"));
+    } finally {
+      setCheckingPayment(false);
     }
   }
 
@@ -2090,6 +2231,39 @@ export default function ShopPage() {
                 ${bagSubtotal.toFixed(2)}
               </span>
             </div>
+
+            <div className="space-y-1.5">
+              <div className="text-[10px] font-mono uppercase tracking-[0.08em] text-[var(--text-secondary)]">
+                Payment Method (Order confirmed after settlement)
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPaymentMethod("cutluy")}
+                  className={`h-10 px-2.5 rounded-[4px] border text-[11px] font-mono uppercase flex items-center justify-center gap-1.5 transition-colors ${
+                    paymentMethod === "cutluy"
+                      ? "bg-black text-white border-black"
+                      : "border-[var(--border-visible)] text-[var(--text-primary)] hover:border-black"
+                  }`}
+                >
+                  <QrCode className="w-3.5 h-3.5" />
+                  CutLuy KHQR
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPaymentMethod("stripe")}
+                  className={`h-10 px-2.5 rounded-[4px] border text-[11px] font-mono uppercase flex items-center justify-center gap-1.5 transition-colors ${
+                    paymentMethod === "stripe"
+                      ? "bg-black text-white border-black"
+                      : "border-[var(--border-visible)] text-[var(--text-primary)] hover:border-black"
+                  }`}
+                >
+                  <CreditCard className="w-3.5 h-3.5" />
+                  Stripe Sandbox
+                </button>
+              </div>
+            </div>
+
             <button
               type="button"
               disabled={busy || bag.length === 0}
@@ -2098,10 +2272,12 @@ export default function ShopPage() {
             >
               <span>
                 {busy
-                  ? "RESERVING STOCK..."
-                  : user
-                  ? "PLACE ORDER & RESERVE STOCK"
-                  : "SIGN IN TO CHECKOUT"}
+                  ? "CREATING PAYMENT..."
+                  : !user
+                  ? "SIGN IN TO CHECKOUT"
+                  : paymentMethod === "stripe"
+                  ? "PAY WITH STRIPE (SANDBOX)"
+                  : "PAY WITH CUTLUY KHQR (USD)"}
               </span>
               <ChevronRight className="w-4 h-4" />
             </button>
@@ -2226,9 +2402,12 @@ export default function ShopPage() {
                         ${o.amount_total.toFixed(2)}
                       </span>
                     </div>
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <StatusBadge value={o.state} />
                       <StatusBadge value={o.delivery_status} />
+                      {o.payment_state && o.payment_state !== "paid" && o.state !== "cancel" && (
+                        <StatusBadge value={`payment:${o.payment_state}`} />
+                      )}
                     </div>
                     <div className="text-xs font-mono text-[var(--text-secondary)]">
                       {(o.lines || [])
@@ -2285,6 +2464,97 @@ export default function ShopPage() {
           voids the reservation and returns all stock units back to warehouse availability.
         </div>
       </SlideDrawer>
+
+      {/* CutLuy KHQR Payment Verification Modal */}
+      {cutluyModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="CutLuy KHQR Payment"
+        >
+          <div
+            className="fixed inset-0 bg-black/60 backdrop-blur-xs touch-none"
+            onClick={() => setCutluyModal(null)}
+          />
+          <div className="relative z-10 w-full max-w-sm rounded-[12px] border border-[var(--border-visible)] bg-[var(--surface)] p-6 space-y-4 text-center overscroll-contain">
+            <div className="flex items-start justify-between gap-2 text-left">
+              <div>
+                <div className="label-tech">CutLuy KHQR · USD</div>
+                <h2 className="font-doto text-xl font-bold text-[var(--text-display)]">
+                  Order {cutluyModal.orderName}
+                </h2>
+              </div>
+              <button
+                type="button"
+                aria-label="Close payment modal"
+                onClick={() => setCutluyModal(null)}
+                className="h-8 w-8 rounded-full border border-[var(--border)] flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="font-doto text-3xl font-bold tabular-nums text-[var(--text-display)]">
+              ${Number(cutluyModal.amount).toFixed(2)} USD
+            </div>
+
+            {cutluyModal.paid ? (
+              <div className="p-4 rounded-[8px] border border-[var(--success)]/40 bg-[var(--success)]/10 text-xs font-mono text-[var(--success)] space-y-2">
+                <div className="font-bold uppercase">Payment Received &amp; Order Confirmed</div>
+                <div>Warehouse inventory has been reserved for {cutluyModal.orderName}.</div>
+              </div>
+            ) : (
+              <>
+                {cutluyModal.qrDataUrl && (
+                  <div className="mx-auto w-fit p-3 rounded-[10px] bg-white border border-black/10">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={cutluyModal.qrDataUrl}
+                      alt="CutLuy KHQR Code"
+                      className="w-52 h-52 object-contain"
+                    />
+                  </div>
+                )}
+
+                <div className="px-3 py-2 rounded-[6px] border border-[var(--border)] bg-[var(--surface-raised)] text-xs font-mono text-[var(--text-primary)] flex items-center justify-center gap-2">
+                  {cutluyModal.status === "scanned" ? (
+                    <span>QR scanned in banking app — awaiting transfer confirmation</span>
+                  ) : (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Status: {cutluyModal.status.toUpperCase()} — waiting for payment</span>
+                    </>
+                  )}
+                </div>
+
+                <div className="space-y-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={checkingPayment}
+                    onClick={verifyCutLuyManual}
+                    className="w-full h-11 rounded-[4px] bg-black text-white font-mono text-xs uppercase tracking-[0.06em] inline-flex items-center justify-center gap-2"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${checkingPayment ? "animate-spin" : ""}`} />
+                    {checkingPayment ? "CHECKING..." : "VERIFY PAYMENT STATUS"}
+                  </button>
+                  {cutluyModal.checkoutUrl && (
+                    <a
+                      href={cutluyModal.checkoutUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="w-full h-10 rounded-[4px] border border-[var(--border-visible)] font-mono text-xs uppercase inline-flex items-center justify-center gap-1.5 text-[var(--text-display)]"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      Open CutLuy Checkout
+                    </a>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Unused lucide check guard */}
       <span className="sr-only" aria-hidden="true">

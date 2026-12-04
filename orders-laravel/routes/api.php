@@ -9,10 +9,12 @@ use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\OnboardingController;
 use App\Http\Controllers\OrderController;
 use App\Http\Controllers\PartnerController;
+use App\Http\Controllers\PaymentController;
 use App\Http\Controllers\QuotationTemplateController;
 use App\Http\Controllers\RoleManagementController;
 use App\Http\Controllers\ScheduledJobController;
 use App\Http\Controllers\SettingsController;
+use App\Http\Controllers\StaffInvitationController;
 use App\Http\Controllers\UserManagementController;
 use App\Http\Middleware\AuthenticateEnterpriseRequest;
 use Illuminate\Support\Facades\DB;
@@ -55,11 +57,22 @@ Route::prefix('auth')->group(function (): void {
         Route::get('/telegram-identity', [AuthController::class, 'telegramIdentity']);
         Route::post('/telegram-code/issue', [AuthController::class, 'issueTelegramCode']);
         Route::post('/telegram-code/verify', [AuthController::class, 'verifyTelegramCode']);
+        Route::post('/telegram-login-request', [AuthController::class, 'createTelegramLoginRequest']);
+        Route::get('/telegram-login-request/{token}', [AuthController::class, 'pollTelegramLoginRequest']);
+        Route::post('/telegram-login-request/{token}/decide', [AuthController::class, 'decideTelegramLoginRequest']);
+        Route::post('/telegram-login-request/{token}/exchange', [AuthController::class, 'exchangeTelegramLoginRequest']);
+        Route::get('/invitations/verify', [StaffInvitationController::class, 'verify']);
+        Route::post('/invitations/accept', [StaffInvitationController::class, 'accept']);
+        Route::post('/invitations/accept-telegram', [StaffInvitationController::class, 'acceptViaTelegram']);
     });
     Route::post('/forgot-password', [AuthController::class, 'forgotPassword'])->middleware('throttle:5,1,auth_forgot');
     Route::get('/reset-password/verify', [AuthController::class, 'verifyResetToken'])->middleware('throttle:15,1,auth_reset_verify');
     Route::post('/reset-password', [AuthController::class, 'resetPassword'])->middleware('throttle:10,1,auth_reset');
 });
+
+// Public signed webhook endpoints (verified cryptographically over raw payload)
+Route::post('/webhooks/cutluy', [PaymentController::class, 'cutLuyWebhook']);
+Route::post('/webhooks/stripe', [PaymentController::class, 'stripeWebhook']);
 
 // Authenticated session & enterprise API routes
 Route::middleware([AuthenticateEnterpriseRequest::class, 'throttle:120,1'])->group(function (): void {
@@ -82,6 +95,13 @@ Route::middleware([AuthenticateEnterpriseRequest::class, 'throttle:120,1'])->gro
     Route::get('/orders/{idOrRef}', [OrderController::class, 'show']);
     Route::post('/orders/{idOrRef}/cancel', [OrderController::class, 'cancel']);
     Route::get('/invoices', [InvoiceController::class, 'index']);
+
+    // Customer & Staff Checkout Payments (Stripe Sandbox & CutLuy KHQR USD)
+    Route::post('/payments/stripe/checkout', [PaymentController::class, 'createStripeCheckout']);
+    Route::get('/payments/stripe/verify', [PaymentController::class, 'verifyStripeSession']);
+    Route::post('/payments/cutluy/create', [PaymentController::class, 'createCutLuyPayment']);
+    Route::get('/payments/status/{orderRef}', [PaymentController::class, 'paymentStatus']);
+    Route::get('/payments/cutluy/usage', [PaymentController::class, 'cutLuyUsage'])->middleware('permission:accounting.read');
 
     // Fine-grained permission-protected operational & administrative routes
     Route::post('/orders/{idOrRef}/confirm', [OrderController::class, 'confirm'])->middleware('permission:orders.write');
@@ -148,6 +168,12 @@ Route::middleware([AuthenticateEnterpriseRequest::class, 'throttle:120,1'])->gro
     Route::post('/roles', [RoleManagementController::class, 'store'])->middleware('permission:roles.manage');
     Route::patch('/roles/{id}', [RoleManagementController::class, 'update'])->middleware('permission:roles.manage');
     Route::delete('/roles/{id}', [RoleManagementController::class, 'destroy'])->middleware('permission:roles.manage');
+    Route::post('/roles/{id}/members', [RoleManagementController::class, 'addMember'])->middleware('permission:roles.manage');
+    Route::delete('/roles/{id}/members/{userId}', [RoleManagementController::class, 'removeMember'])->middleware('permission:roles.manage');
+
+    Route::get('/staff/invitations', [StaffInvitationController::class, 'index'])->middleware('permission:users.read');
+    Route::post('/staff/invitations', [StaffInvitationController::class, 'store'])->middleware('permission:users.manage');
+    Route::delete('/staff/invitations/{id}', [StaffInvitationController::class, 'revoke'])->middleware('permission:users.manage');
 
     // Super Admin Onboarding, Platform Settings & Scheduled Automation
     Route::get('/onboarding/status', [OnboardingController::class, 'status'])->middleware('permission:catalog.read');

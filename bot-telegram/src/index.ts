@@ -73,10 +73,9 @@ const server = http.createServer(async (req, res) => {
       const chatId = body.chat_id || (body.role === "admin" ? adminChatIds[0] || "admin-demo" : "cust-demo");
       const internalSecret = (process.env.INTERNAL_SERVICE_SECRET || "").trim();
       const providedSecret = String(req.headers["x-internal-secret"] || "");
-      const allowAdminElevation =
+      const isSimAdmin =
         body.role === "admin" &&
         (internalSecret === "" || providedSecret === internalSecret);
-      const effectiveAdmins = allowAdminElevation ? [...adminChatIds, chatId] : adminChatIds;
 
       const reply = await handleBotCommand(
         body.command || "/help",
@@ -84,9 +83,9 @@ const server = http.createServer(async (req, res) => {
           chatId,
           username: body.username || (body.role === "admin" ? "stockly_admin" : "elena_vance"),
           firstName: body.role === "admin" ? "Admin" : "Customer",
-          adminChatIds: effectiveAdmins,
+          adminChatIds: isSimAdmin ? [chatId] : [],
           frontendUrl,
-          mode: body.role === "admin" ? "ops" : "shop",
+          mode: isSimAdmin ? "ops" : "shop",
         },
         client
       );
