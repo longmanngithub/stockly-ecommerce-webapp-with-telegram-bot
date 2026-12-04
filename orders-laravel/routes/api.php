@@ -46,14 +46,16 @@ Route::get('/readyz', function () {
 });
 
 // Public auth endpoints with brute-force throttling
-Route::prefix('auth')->middleware('throttle:30,1')->group(function (): void {
-    Route::post('/register', [AuthController::class, 'register']);
-    Route::post('/login', [AuthController::class, 'login']);
-    Route::post('/forgot-password', [AuthController::class, 'forgotPassword']);
-    Route::post('/reset-password', [AuthController::class, 'resetPassword']);
-    Route::post('/telegram', [AuthController::class, 'telegramWidgetLogin']);
-    Route::post('/telegram-code/issue', [AuthController::class, 'issueTelegramCode']);
-    Route::post('/telegram-code/verify', [AuthController::class, 'verifyTelegramCode']);
+Route::prefix('auth')->group(function (): void {
+    Route::middleware('throttle:30,1,auth_public')->group(function (): void {
+        Route::post('/register', [AuthController::class, 'register']);
+        Route::post('/login', [AuthController::class, 'login']);
+        Route::post('/telegram', [AuthController::class, 'telegramWidgetLogin']);
+        Route::post('/telegram-code/issue', [AuthController::class, 'issueTelegramCode']);
+        Route::post('/telegram-code/verify', [AuthController::class, 'verifyTelegramCode']);
+    });
+    Route::post('/forgot-password', [AuthController::class, 'forgotPassword'])->middleware('throttle:5,1,auth_forgot');
+    Route::post('/reset-password', [AuthController::class, 'resetPassword'])->middleware('throttle:5,1,auth_reset');
 });
 
 // Authenticated session & enterprise API routes

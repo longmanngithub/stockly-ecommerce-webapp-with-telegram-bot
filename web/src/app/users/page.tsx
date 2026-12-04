@@ -4,6 +4,10 @@ import React, { useCallback, useEffect, useState } from "react";
 import { Plus, Search, Shield } from "lucide-react";
 import { AppShell } from "@/components/shell/AppShell";
 import { ActionMenu } from "@/components/ui/ActionMenu";
+import {
+  PasswordStrengthField,
+  isStrongPassword,
+} from "@/components/ui/PasswordStrengthField";
 import { PhotoUploader } from "@/components/ui/PhotoUploader";
 import { PopoverSelect } from "@/components/ui/PopoverSelect";
 import { SkeletonBox, SkeletonProvider } from "@/components/ui/Skeleton";
@@ -147,8 +151,14 @@ export default function UsersRbacPage() {
 
   async function handleCreateUser(e: React.FormEvent) {
     e.preventDefault();
-    setBusy(true);
     setError("");
+    if (!isStrongPassword(newPass, { email: newEmail, name: newName })) {
+      setError(
+        "Password must be 12–128 characters with uppercase, lowercase, number, and symbol, avoiding the user's name/email or common patterns."
+      );
+      return;
+    }
+    setBusy(true);
     try {
       const created = await api.createUser({
         name: newName.trim(),
@@ -511,17 +521,16 @@ export default function UsersRbacPage() {
               className="h-11 w-full px-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm text-[var(--text-display)]"
             />
           </div>
-          <div>
-            <label className="label-tech block mb-1.5">Initial Password</label>
-            <input
-              type="password"
-              minLength={8}
-              required
-              value={newPass}
-              onChange={(e) => setNewPass(e.target.value)}
-              className="h-11 w-full px-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm text-[var(--text-display)]"
-            />
-          </div>
+          <PasswordStrengthField
+            id="user-initial-password"
+            label="Initial Password"
+            value={newPass}
+            onChange={setNewPass}
+            showConfirm={false}
+            allowGenerate={true}
+            emailContext={newEmail}
+            nameContext={newName}
+          />
           <div>
             <label className="label-tech block mb-1.5">Assigned Role</label>
             <PopoverSelect

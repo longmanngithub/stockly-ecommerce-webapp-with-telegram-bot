@@ -2,8 +2,12 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Compass, Mail, Play, Send, Trash2 } from "lucide-react";
+import { Compass, Eye, EyeOff, Mail, Play, Send, Trash2 } from "lucide-react";
 import { AppShell } from "@/components/shell/AppShell";
+import {
+  PasswordStrengthField,
+  isStrongPassword,
+} from "@/components/ui/PasswordStrengthField";
 import { PhotoUploader } from "@/components/ui/PhotoUploader";
 import { PopoverSelect } from "@/components/ui/PopoverSelect";
 import { SkeletonBox, SkeletonProvider } from "@/components/ui/Skeleton";
@@ -28,7 +32,9 @@ export default function SettingsPage() {
   const [name, setName] = useState("");
   const [avatarUrl, setAvatarUrl] = useState("");
   const [curPass, setCurPass] = useState("");
+  const [showCurPass, setShowCurPass] = useState(false);
   const [newPass, setNewPass] = useState("");
+  const [confirmNewPass, setConfirmNewPass] = useState("");
 
   const [companyName, setCompanyName] = useState("");
   const [companyLogo, setCompanyLogo] = useState("");
@@ -107,14 +113,30 @@ export default function SettingsPage() {
 
   async function handlePasswordChange(e: React.FormEvent) {
     e.preventDefault();
-    setBusy(true);
     setError("");
     setNotice("");
+    if (newPass !== confirmNewPass) {
+      setError("New password and confirmation do not match.");
+      return;
+    }
+    if (!isStrongPassword(newPass, { email: user?.email, name: user?.name })) {
+      setError(
+        "New password must be 12+ characters with uppercase, lowercase, number, and symbol, avoiding your name/email or common patterns."
+      );
+      return;
+    }
+    setBusy(true);
     try {
-      await api.changePassword({ current_password: curPass, new_password: newPass });
+      await api.changePassword({
+        current_password: curPass,
+        new_password: newPass,
+        new_password_confirmation: confirmNewPass,
+      });
       setCurPass("");
       setNewPass("");
-      setNotice("[SAVED] Password rotated cleanly.");
+      setConfirmNewPass("");
+      setNotice("[SAVED] Password rotated and other sessions revoked.");
+      await loadAll();
     } catch (err) {
       setError(parseApiError(err, "Password update failed"));
     } finally {
@@ -264,29 +286,49 @@ export default function SettingsPage() {
               Security & Active Sessions
             </h2>
 
-            <form onSubmit={handlePasswordChange} className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+            <form onSubmit={handlePasswordChange} className="space-y-4 max-w-xl">
               <div>
                 <label className="label-tech block mb-1.5">Current Password</label>
-                <input
-                  type="password"
-                  required
-                  value={curPass}
-                  onChange={(e) => setCurPass(e.target.value)}
-                  className="h-11 w-full px-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm text-[var(--text-display)]"
-                />
+                <div className="relative">
+                  <input
+                    type={showCurPass ? "text" : "password"}
+                    required
+                    autoComplete="current-password"
+                    value={curPass}
+                    onChange={(e) => setCurPass(e.target.value)}
+                    className="h-11 w-full pl-3.5 pr-10 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm text-[var(--text-display)]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowCurPass((v) => !v)}
+                    aria-label={showCurPass ? "Hide current password" : "Show current password"}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-display)]"
+                  >
+                    {showCurPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
               </div>
-              <div>
-                <label className="label-tech block mb-1.5">New Password</label>
-                <input
-                  type="password"
-                  minLength={8}
-                  required
-                  value={newPass}
-                  onChange={(e) => setNewPass(e.target.value)}
-                  className="h-11 w-full px-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm text-[var(--text-display)]"
-                />
-              </div>
-              <button type="submit" disabled={busy} className="nd-btn-secondary h-11 px-4">
+              <PasswordStrengthField
+                id="settings-new-password"
+                label="New Password"
+                confirmLabel="Confirm New Password"
+                value={newPass}
+                onChange={setNewPass}
+                confirmValue={confirmNewPass}
+                onConfirmChange={setConfirmNewPass}
+                emailContext={user?.email}
+                nameContext={user?.name}
+              />
+              <button
+                type="submit"
+                disabled={
+                  busy ||
+                  !curPass ||
+                  !isStrongPassword(newPass, { email: user?.email, name: user?.name }) ||
+                  newPass !== confirmNewPass
+                }
+                className="nd-btn-secondary h-11 px-5 disabled:opacity-45 disabled:cursor-not-allowed"
+              >
                 Rotate Password
               </button>
             </form>

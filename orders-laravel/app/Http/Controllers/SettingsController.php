@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\AuthToken;
 use App\Models\PlatformSetting;
 use App\Models\User;
+use App\Rules\StrongPassword;
 use App\Services\AuditLogger;
 use App\Services\SmtpMailer;
 use Illuminate\Http\JsonResponse;
@@ -116,17 +117,43 @@ final class SettingsController extends Controller
     {
         /** @var User $user */
         $user = $request->attributes->get('auth_user');
+        /** @var AuthToken|null $curToken */
+        $curToken = $request->attributes->get('auth_token');
+
         $data = $request->validate([
             'current_password' => ['required', 'string'],
-            'new_password' => ['required', 'string', 'min:8'],
+            'new_password' => [
+                'required',
+                'string',
+                'confirmed',
+                new StrongPassword($user->email, $user->name),
+            ],
         ]);
 
         if (!Hash::check($data['current_password'], $user->password)) {
             return response()->json(['error' => 'invalid_password', 'message' => 'Current password does not match.'], 422);
         }
 
+        if (Hash::check($data['new_password'], $user->password)) {
+            return response()->json(['error' => 'password_reused', 'message' => 'New password must be different from your current password.'], 422);
+        }
+
         $user->password = $data['new_password'];
         $user->save();
+
+        // Revoke all other active sessions on password rotation
+        AuthToken::where('user_id', $user->id)
+            ->when($curToken, fn ($q) => $q->where('id', '!=', $curToken->id))
+            ->whereNull('revoked_at')
+            ->update(['revoked_at' => now()]);
+
+        SmtpMailer::send(
+            $user->email,
+            'Your Stockly Password Was Updated',
+            "Hello {$user->name},\n\nYour password was changed in Account & Settings and all other active sessions were signed out.",
+            'res.users',
+            $user->id,
+        );
 
         AuditLogger::record('account.password_changed', 'user', (string) $user->id, [], $user, $request);
 

@@ -4,14 +4,16 @@ namespace App\Http\Controllers;
 
 use App\Enums\UserRole;
 use App\Models\AuthToken;
-use App\Models\MailMessage;
 use App\Models\Partner;
 use App\Models\PlatformSetting;
 use App\Models\TelegramLoginCode;
 use App\Models\User;
+use App\Rules\StrongPassword;
 use App\Services\AuditLogger;
+use App\Services\SmtpMailer;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
@@ -25,7 +27,12 @@ final class AuthController extends Controller
         $data = $request->validate([
             'name' => ['required', 'string', 'max:120'],
             'email' => ['required', 'email', 'unique:users,email'],
-            'password' => ['required', 'string', 'min:8'],
+            'password' => [
+                'required',
+                'string',
+                'confirmed',
+                new StrongPassword($request->input('email'), $request->input('name')),
+            ],
             'country_code' => ['nullable', 'string', 'max:8'],
         ]);
 
@@ -138,66 +145,93 @@ final class AuthController extends Controller
     public function forgotPassword(Request $request): JsonResponse
     {
         $data = $request->validate(['email' => ['required', 'email']]);
-        $email = strtolower($data['email']);
+        $email = strtolower(trim($data['email']));
         $user = User::where('email', $email)->first();
 
-        $resetToken = null;
-        if ($user) {
-            $resetToken = Str::random(40);
-            DB::table('password_reset_tokens')->updateOrInsert(
-                ['email' => $email],
-                ['token' => hash('sha256', $resetToken), 'created_at' => now()]
-            );
+        if ($user && $user->is_active !== false) {
+            $existing = DB::table('password_reset_tokens')->where('email', $email)->first();
+            $onCooldown = $existing && Carbon::parse($existing->created_at)->addSeconds(60)->isFuture();
 
-            \App\Services\SmtpMailer::send(
-                $email,
-                'Stockly Password Reset Request',
-                "Reset token (valid 30 minutes): {$resetToken}",
-                'res.users',
-                $user->id,
-            );
+            if (!$onCooldown) {
+                $resetToken = bin2hex(random_bytes(32));
+                DB::table('password_reset_tokens')->updateOrInsert(
+                    ['email' => $email],
+                    ['token' => hash('sha256', $resetToken), 'created_at' => now()]
+                );
 
-            AuditLogger::record('auth.password_reset_requested', 'user', (string) $user->id, [], $user, $request);
+                $frontendBase = rtrim((string) config('app.frontend_url', 'http://localhost:3000'), '/');
+                $resetUrl = $frontendBase . '/forgot-password?token=' . urlencode($resetToken) . '&email=' . urlencode($email);
+
+                SmtpMailer::send(
+                    $email,
+                    'Reset Your Stockly Password',
+                    "Hello {$user->name},\n\nWe received a request to reset your Stockly password.\n\nClick the link below to choose a new password (expires in 30 minutes):\n{$resetUrl}\n\nVerification Token (if entering manually):\n{$resetToken}\n\nIf you did not request this, you can safely ignore this email.",
+                    'res.users',
+                    $user->id,
+                );
+
+                AuditLogger::record('auth.password_reset_requested', 'user', (string) $user->id, [], $user, $request);
+            }
         }
 
-        $resp = ['message' => 'If that email exists, a password reset link has been queued.'];
-        if (app()->environment('local', 'testing') && $resetToken !== null) {
-            $resp['dev_reset_token'] = $resetToken;
-        }
-
-        return response()->json($resp);
+        return response()->json([
+            'message' => 'If an account matches that email address, password reset instructions have been sent.',
+        ]);
     }
 
     public function resetPassword(Request $request): JsonResponse
     {
         $data = $request->validate([
             'email' => ['required', 'email'],
-            'token' => ['required', 'string'],
-            'password' => ['required', 'string', 'min:8'],
+            'token' => ['required', 'string', 'min:32'],
+            'password' => [
+                'required',
+                'string',
+                'confirmed',
+                new StrongPassword($request->input('email')),
+            ],
         ]);
 
-        $email = strtolower($data['email']);
+        $email = strtolower(trim($data['email']));
         $record = DB::table('password_reset_tokens')->where('email', $email)->first();
 
         if (
             !$record ||
-            !hash_equals($record->token, hash('sha256', $data['token'])) ||
-            now()->subMinutes(30)->gt($record->created_at)
+            !hash_equals($record->token, hash('sha256', trim($data['token']))) ||
+            Carbon::parse($record->created_at)->addMinutes(30)->isPast()
         ) {
-            return response()->json(['error' => 'invalid_reset_token', 'message' => 'Reset token is invalid or expired.'], 422);
+            return response()->json([
+                'error' => 'invalid_reset_token',
+                'message' => 'Reset link is invalid or has expired. Please request a new one.',
+            ], 422);
         }
 
         $user = User::where('email', $email)->first();
         if (!$user) {
-            return response()->json(['error' => 'not_found'], 404);
+            return response()->json(['error' => 'invalid_reset_token', 'message' => 'Reset link is invalid or has expired.'], 422);
+        }
+
+        if (Hash::check($data['password'], $user->password)) {
+            return response()->json([
+                'error' => 'password_reused',
+                'message' => 'Your new password must be different from your current password.',
+            ], 422);
         }
 
         $user->password = $data['password'];
         $user->save();
 
-        // Revoke all existing sessions on password reset
+        // Revoke all active sessions & invalidate the single-use reset token
         AuthToken::where('user_id', $user->id)->whereNull('revoked_at')->update(['revoked_at' => now()]);
         DB::table('password_reset_tokens')->where('email', $email)->delete();
+
+        SmtpMailer::send(
+            $email,
+            'Your Stockly Password Was Changed',
+            "Hello {$user->name},\n\nYour Stockly account password was successfully reset and all previous active sessions were signed out.\n\nIf you did not perform this action, contact your administrator immediately.",
+            'res.users',
+            $user->id,
+        );
 
         AuditLogger::record('auth.password_reset_completed', 'user', (string) $user->id, [], $user, $request);
 

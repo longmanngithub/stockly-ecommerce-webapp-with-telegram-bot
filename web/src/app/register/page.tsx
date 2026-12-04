@@ -3,28 +3,62 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, Globe, Lock, Mail, User } from "lucide-react";
+import {
+  PasswordStrengthField,
+  isStrongPassword,
+} from "@/components/ui/PasswordStrengthField";
 import { api, parseApiError } from "@/lib/api";
+
+const COUNTRIES = [
+  { code: "US", label: "United States" },
+  { code: "UK", label: "United Kingdom" },
+  { code: "CA", label: "Canada" },
+  { code: "SG", label: "Singapore" },
+  { code: "JP", label: "Japan" },
+  { code: "AU", label: "Australia" },
+  { code: "DE", label: "Germany" },
+  { code: "FR", label: "France" },
+];
 
 export default function RegisterPage() {
   const router = useRouter();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
+  const [country, setCountry] = useState("US");
   const [password, setPassword] = useState("");
-  const [countryCode, setCountryCode] = useState("USA");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    setLoading(true);
     setError("");
+
+    if (password !== confirmPassword) {
+      setError("Password confirmation does not match.");
+      return;
+    }
+
+    if (!isStrongPassword(password, { email, name })) {
+      setError(
+        "Password must be 12–128 characters with uppercase, lowercase, number, and symbol, and cannot contain your name, email, or common words."
+      );
+      return;
+    }
+
+    setLoading(true);
     try {
-      await api.register({ name, email, password, country_code: countryCode });
-      router.push("/shop");
-      router.refresh();
+      const res = await api.register({
+        name: name.trim(),
+        email: email.trim(),
+        password,
+        password_confirmation: confirmPassword,
+        country_code: country,
+      });
+      router.replace(res.user.role === "customer" ? "/shop" : "/");
     } catch (err) {
-      setError(parseApiError(err, "Unable to create account"));
+      setError(parseApiError(err, "Registration failed"));
     } finally {
       setLoading(false);
     }
@@ -32,15 +66,20 @@ export default function RegisterPage() {
 
   return (
     <div className="min-h-screen bg-[var(--black)] flex items-center justify-center p-4 sm:p-6">
-      <div className="w-full max-w-md space-y-5">
+      <div className="w-full max-w-md space-y-6">
         <div className="flex items-center justify-between">
           <Link href="/shop" className="flex items-center gap-3">
-            <span className="w-10 h-10 rounded-full bg-[var(--accent)] text-white flex items-center justify-center font-mono-tech font-bold">
+            <span className="w-10 h-10 rounded-full bg-[var(--accent)] text-white flex items-center justify-center font-doto font-bold text-lg">
               R
             </span>
-            <span className="text-lg font-medium text-[var(--text-display)] tracking-[-0.02em]">
-              Stockly
-            </span>
+            <div>
+              <div className="font-doto text-xl text-[var(--text-display)] tracking-[0.04em]">
+                STOCKLY
+              </div>
+              <div className="text-[10px] font-mono uppercase tracking-[0.08em] text-[var(--text-secondary)]">
+                Enterprise Retail OS
+              </div>
+            </div>
           </Link>
           <Link
             href="/login"
@@ -52,12 +91,13 @@ export default function RegisterPage() {
 
         <div className="nd-card p-6 space-y-5">
           <div>
-            <div className="text-[11px] font-mono uppercase tracking-[0.08em] text-[var(--text-secondary)]">
-              Customer Registration
-            </div>
-            <h1 className="text-2xl font-medium text-[var(--text-display)] tracking-[-0.02em] mt-1">
-              Create your account
+            <div className="label-tech">Customer Portal</div>
+            <h1 className="font-doto text-2xl font-bold text-[var(--text-display)] tracking-[-0.02em] mt-1">
+              Create Account
             </h1>
+            <p className="text-xs text-[var(--text-secondary)] mt-1">
+              Protected by 12+ character NIST/OWASP password requirements.
+            </p>
           </div>
 
           {error && (
@@ -74,69 +114,88 @@ export default function RegisterPage() {
               <label className="block text-[11px] font-mono uppercase tracking-[0.08em] text-[var(--text-secondary)] mb-1.5">
                 Full Name
               </label>
-              <input
-                type="text"
-                required
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="Alex Rivera"
-                className="h-11 w-full px-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm text-[var(--text-display)]"
-              />
+              <div className="relative">
+                <User className="w-4 h-4 text-[var(--text-secondary)] absolute left-3.5 top-3.5" />
+                <input
+                  type="text"
+                  required
+                  autoComplete="name"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Elena Vance"
+                  className="h-11 w-full pl-10 pr-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm text-[var(--text-display)]"
+                />
+              </div>
             </div>
 
             <div>
               <label className="block text-[11px] font-mono uppercase tracking-[0.08em] text-[var(--text-secondary)] mb-1.5">
                 Email Address
               </label>
-              <input
-                type="email"
-                required
-                autoComplete="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="alex@example.com"
-                className="h-11 w-full px-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm text-[var(--text-display)]"
-              />
+              <div className="relative">
+                <Mail className="w-4 h-4 text-[var(--text-secondary)] absolute left-3.5 top-3.5" />
+                <input
+                  type="email"
+                  required
+                  autoComplete="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="elena@atelier.us"
+                  className="h-11 w-full pl-10 pr-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm text-[var(--text-display)]"
+                />
+              </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div className="sm:col-span-2">
-                <label className="block text-[11px] font-mono uppercase tracking-[0.08em] text-[var(--text-secondary)] mb-1.5">
-                  Password (min 8 chars)
-                </label>
-                <input
-                  type="password"
-                  required
-                  minLength={8}
-                  autoComplete="new-password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="h-11 w-full px-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm text-[var(--text-display)]"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-mono uppercase tracking-[0.08em] text-[var(--text-secondary)] mb-1.5">
-                  Country
-                </label>
-                <input
-                  type="text"
-                  maxLength={3}
-                  value={countryCode}
-                  onChange={(e) => setCountryCode(e.target.value.toUpperCase())}
-                  className="h-11 w-full px-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm font-mono uppercase text-[var(--text-display)]"
-                />
+            <div>
+              <label className="block text-[11px] font-mono uppercase tracking-[0.08em] text-[var(--text-secondary)] mb-1.5">
+                Country / Region
+              </label>
+              <div className="relative">
+                <Globe className="w-4 h-4 text-[var(--text-secondary)] absolute left-3.5 top-3.5" />
+                <select
+                  value={country}
+                  onChange={(e) => setCountry(e.target.value)}
+                  className="h-11 w-full pl-10 pr-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm text-[var(--text-display)]"
+                >
+                  {COUNTRIES.map((c) => (
+                    <option key={c.code} value={c.code}>
+                      {c.label} ({c.code})
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
+
+            <PasswordStrengthField
+              id="register-password"
+              value={password}
+              onChange={setPassword}
+              confirmValue={confirmPassword}
+              onConfirmChange={setConfirmPassword}
+              emailContext={email}
+              nameContext={name}
+              leftIcon={<Lock className="w-4 h-4" />}
+            />
 
             <button
               type="submit"
               disabled={loading}
-              className="nd-btn-primary w-full h-11 justify-center gap-2"
+              className="nd-btn-primary w-full h-11 inline-flex items-center justify-center gap-2 disabled:opacity-50"
             >
-              {loading ? "Creating account..." : "Create Account"}
+              {loading ? "Creating Account..." : "Create Account"}
               <ArrowRight className="w-4 h-4" />
             </button>
           </form>
+
+          <div className="pt-3 border-t border-[var(--border)] flex items-center justify-between text-xs font-mono text-[var(--text-secondary)]">
+            <span>Already registered?</span>
+            <Link
+              href="/login"
+              className="text-[var(--text-display)] hover:underline"
+            >
+              Sign in instead →
+            </Link>
+          </div>
         </div>
       </div>
     </div>

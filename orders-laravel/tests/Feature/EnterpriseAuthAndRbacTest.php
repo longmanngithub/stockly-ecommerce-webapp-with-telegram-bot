@@ -24,10 +24,20 @@ class EnterpriseAuthAndRbacTest extends TestCase
 
     public function test_token_logout_revocation_and_password_reset(): void
     {
+        // Reject weak password on registration
+        $this->postJson('/api/auth/register', [
+            'name' => 'Clara Sterling',
+            'email' => 'clara@mayfair.co.uk',
+            'password' => 'weak1234',
+            'password_confirmation' => 'weak1234',
+            'country_code' => 'UK',
+        ])->assertStatus(422);
+
         $reg = $this->postJson('/api/auth/register', [
             'name' => 'Clara Sterling',
             'email' => 'clara@mayfair.co.uk',
-            'password' => 'InitialPass123!',
+            'password' => 'StocklyVault#2026!',
+            'password_confirmation' => 'StocklyVault#2026!',
             'country_code' => 'UK',
         ])->assertCreated();
 
@@ -41,20 +51,84 @@ class EnterpriseAuthAndRbacTest extends TestCase
         $this->postJson('/api/auth/logout', [], ['Authorization' => "Bearer {$token}"])->assertOk();
         $this->getJson('/api/auth/me', ['Authorization' => "Bearer {$token}"])->assertStatus(401);
 
-        // Forgot + reset password
+        // Forgot + reset password (must never leak dev_reset_token in HTTP response)
         $forgot = $this->postJson('/api/auth/forgot-password', ['email' => 'clara@mayfair.co.uk'])->assertOk();
-        $resetToken = $forgot->json('dev_reset_token');
+        $this->assertNull($forgot->json('dev_reset_token'));
+
+        $resetMail = \App\Models\MailMessage::query()
+            ->where('recipient', 'clara@mayfair.co.uk')
+            ->latest('id')
+            ->first();
+        $this->assertNotNull($resetMail);
+        $this->assertStringContainsString('/forgot-password?token=', $resetMail->body);
+        preg_match('/token=([a-f0-9]{64})/', $resetMail->body, $matches);
+        $resetToken = $matches[1] ?? '';
         $this->assertNotEmpty($resetToken);
+
+        // Reject reusing the exact same password
+        $this->postJson('/api/auth/reset-password', [
+            'email' => 'clara@mayfair.co.uk',
+            'token' => $resetToken,
+            'password' => 'StocklyVault#2026!',
+            'password_confirmation' => 'StocklyVault#2026!',
+        ])->assertStatus(422);
+
+        // Reject weak replacement password
+        $this->postJson('/api/auth/reset-password', [
+            'email' => 'clara@mayfair.co.uk',
+            'token' => $resetToken,
+            'password' => 'weak1234',
+            'password_confirmation' => 'weak1234',
+        ])->assertStatus(422);
 
         $this->postJson('/api/auth/reset-password', [
             'email' => 'clara@mayfair.co.uk',
             'token' => $resetToken,
-            'password' => 'NewSecurePass456!',
+            'password' => 'NewSecureVault#2026!',
+            'password_confirmation' => 'NewSecureVault#2026!',
         ])->assertOk();
 
-        // Old password fails, new password succeeds
-        $this->postJson('/api/auth/login', ['email' => 'clara@mayfair.co.uk', 'password' => 'InitialPass123!'])->assertStatus(401);
-        $this->postJson('/api/auth/login', ['email' => 'clara@mayfair.co.uk', 'password' => 'NewSecurePass456!'])->assertOk();
+        // Verify login works with the rotated strong password and old weak check does not
+        $this->postJson('/api/auth/login', [
+            'email' => 'clara@mayfair.co.uk',
+            'password' => 'StocklyVault#2026!',
+        ])->assertStatus(401);
+
+        // Reusing a single-use reset token must fail
+        $this->postJson('/api/auth/reset-password', [
+            'email' => 'clara@mayfair.co.uk',
+            'token' => $resetToken,
+            'password' => 'AnotherStrongVault#2026!',
+            'password_confirmation' => 'AnotherStrongVault#2026!',
+        ])->assertStatus(422);
+
+        $loginRes = $this->postJson('/api/auth/login', [
+            'email' => 'clara@mayfair.co.uk',
+            'password' => 'NewSecureVault#2026!',
+        ])->assertOk();
+
+        // Check that invalid/tampered reset token fails even for valid user
+        $this->postJson('/api/auth/reset-password', [
+            'email' => 'clara@mayfair.co.uk',
+            'token' => str_repeat('a', 64),
+            'password' => 'YetAnotherVault#2026!',
+            'password_confirmation' => 'YetAnotherVault#2026!',
+        ])->assertStatus(422);
+
+        // Self-service password change also revokes other active sessions
+        $tok2 = $this->postJson('/api/auth/login', [
+            'email' => 'clara@mayfair.co.uk',
+            'password' => 'NewSecureVault#2026!',
+        ])->assertOk()->json('token');
+
+        $this->postJson('/api/account/password', [
+            'current_password' => 'NewSecureVault#2026!',
+            'new_password' => 'FinalRotatedVault#2026!',
+            'new_password_confirmation' => 'FinalRotatedVault#2026!',
+        ], ['Authorization' => "Bearer {$tok2}"])->assertOk();
+
+        $this->getJson('/api/auth/me', ['Authorization' => "Bearer {$loginRes->json('token')}"])->assertStatus(401);
+        $this->getJson('/api/auth/me', ['Authorization' => "Bearer {$tok2}"])->assertOk();
     }
 
     public function test_expired_token_is_rejected(): void
@@ -85,14 +159,16 @@ class EnterpriseAuthAndRbacTest extends TestCase
         $regA = $this->postJson('/api/auth/register', [
             'name' => 'Customer A',
             'email' => 'cust-a@stockly.io',
-            'password' => 'Password123!',
+            'password' => 'CustSecureVault#2026!',
+            'password_confirmation' => 'CustSecureVault#2026!',
         ])->assertCreated();
         $tokenA = $regA->json('token');
 
         $regB = $this->postJson('/api/auth/register', [
             'name' => 'Customer B',
             'email' => 'cust-b@stockly.io',
-            'password' => 'Password123!',
+            'password' => 'CustBVaultSecure#2026!',
+            'password_confirmation' => 'CustBVaultSecure#2026!',
         ])->assertCreated();
         $tokenB = $regB->json('token');
 

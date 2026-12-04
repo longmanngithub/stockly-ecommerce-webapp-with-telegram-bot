@@ -6,6 +6,7 @@ use App\Enums\UserRole;
 use App\Models\Permission;
 use App\Models\Role;
 use App\Models\User;
+use App\Rules\StrongPassword;
 use App\Services\AuditLogger;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -52,7 +53,11 @@ final class UserManagementController extends Controller
         $data = $request->validate([
             'name' => ['required', 'string', 'max:120'],
             'email' => ['required', 'email', 'unique:users,email'],
-            'password' => ['required', 'string', 'min:8'],
+            'password' => [
+                'required',
+                'string',
+                new StrongPassword($request->input('email'), $request->input('name')),
+            ],
             'role' => ['required', 'string', Rule::in($roles)],
             'custom_role_id' => ['nullable', 'integer', 'exists:roles,id'],
             'avatar_url' => ['nullable', 'string', 'max:512'],
@@ -99,7 +104,11 @@ final class UserManagementController extends Controller
             'clear_custom_role' => ['nullable', 'boolean'],
             'avatar_url' => ['nullable', 'string', 'max:512'],
             'is_active' => ['nullable', 'boolean'],
-            'password' => ['nullable', 'string', 'min:8'],
+            'password' => [
+                'nullable',
+                'string',
+                new StrongPassword($user->email, $request->input('name') ?? $user->name),
+            ],
             'permission_overrides' => ['nullable', 'array'],
             'permission_overrides.*.key' => ['required', 'string'],
             'permission_overrides.*.effect' => ['required', 'string', Rule::in(['grant', 'revoke'])],

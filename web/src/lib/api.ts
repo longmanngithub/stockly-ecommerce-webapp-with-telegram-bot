@@ -864,7 +864,13 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
-  register: (body: { name: string; email: string; password: string; country_code?: string }) =>
+  register: (body: {
+    name: string;
+    email: string;
+    password: string;
+    password_confirmation: string;
+    country_code?: string;
+  }) =>
     apiFetch<{ user: AuthUser; expires_at: string }>("/api/auth/register", {
       method: "POST",
       body: JSON.stringify(body),
@@ -882,11 +888,16 @@ export const api = {
       body: JSON.stringify({ code }),
     }),
   requestPasswordReset: (email: string) =>
-    apiFetch<{ message?: string; dev_reset_token?: string }>("/api/auth/forgot-password", {
+    apiFetch<{ message?: string }>("/api/auth/forgot-password", {
       method: "POST",
       body: JSON.stringify({ email }),
     }),
-  resetPassword: (body: { email: string; token: string; password: string }) =>
+  resetPassword: (body: {
+    email: string;
+    token: string;
+    password: string;
+    password_confirmation: string;
+  }) =>
     apiFetch<{ reset?: boolean; message?: string }>("/api/auth/forgot-password", {
       method: "POST",
       body: JSON.stringify(body),
@@ -1486,7 +1497,11 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify(body),
     }),
-  changePassword: (body: { current_password: string; new_password: string }) =>
+  changePassword: (body: {
+    current_password: string;
+    new_password: string;
+    new_password_confirmation: string;
+  }) =>
     apiFetch<{ updated: boolean }>("/api/proxy/orders/api/account/password", {
       method: "POST",
       body: JSON.stringify(body),
