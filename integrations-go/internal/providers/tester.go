@@ -112,6 +112,21 @@ func TestConnection(ctx context.Context, provider string, pub map[string]string,
 						webhookInfo = " Webhook synced to " + frontendURL + "/api/telegram/webhook."
 					}
 				}
+				menuBody, _ := json.Marshal(map[string]any{
+					"menu_button": map[string]any{
+						"type":    "web_app",
+						"text":    "Open Shop",
+						"web_app": map[string]any{"url": frontendURL + "/shop"},
+					},
+				})
+				menuReq, _ := http.NewRequestWithContext(ctx, http.MethodPost, fmt.Sprintf("https://api.telegram.org/bot%s/setChatMenuButton", tok), bytes.NewReader(menuBody))
+				menuReq.Header.Set("Content-Type", "application/json")
+				if menuResp, menuErr := client.Do(menuReq); menuErr == nil {
+					_ = menuResp.Body.Close()
+					if menuResp.StatusCode == 200 {
+						webhookInfo += " Menu button updated to " + frontendURL + "/shop."
+					}
+				}
 			}
 			return okRes(start, fmt.Sprintf("Connected to @%s (id=%d).%s", parsed.Result.Username, parsed.Result.ID, webhookInfo), map[string]any{
 				"bot_username": parsed.Result.Username,
