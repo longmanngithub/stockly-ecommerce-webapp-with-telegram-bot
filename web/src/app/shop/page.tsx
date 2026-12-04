@@ -375,7 +375,7 @@ export default function ShopPage() {
     if (append) setLoadingMore(true);
     else setLoading(true);
     try {
-      const res = await api.listProducts({ page: pageNum, per_page: 24 });
+      const res = await api.listProducts({ page: pageNum, per_page: 100 });
       setAllProducts((prev) => (append ? [...prev, ...res.data] : res.data));
       setHasMore(Boolean(res.meta?.has_more));
       setPage(pageNum);
@@ -440,24 +440,53 @@ export default function ShopPage() {
     return m;
   }, [allProducts]);
 
+  const baseProducts = useMemo(
+    () => allProducts.filter((p) => !p.attributes?.ParentSKU),
+    [allProducts]
+  );
+
+  const familyByBaseSku = useMemo(() => {
+    const map = new Map<string, Product[]>();
+    for (const base of baseProducts) {
+      map.set(base.sku, [base]);
+    }
+    for (const p of allProducts) {
+      const parentSku = p.attributes?.ParentSKU;
+      if (!parentSku) continue;
+      const list = map.get(parentSku);
+      if (list) list.push(p);
+    }
+    return map;
+  }, [allProducts, baseProducts]);
+
   const availableColours = useMemo(() => {
     const counts = new Map<string, number>();
-    for (const p of allProducts) {
+    for (const p of baseProducts) {
       if (!matchesCollection(p, activeCollection)) continue;
-      const col = (p.attributes?.Color || "").trim();
-      if (col) counts.set(col, (counts.get(col) || 0) + 1);
+      const family = familyByBaseSku.get(p.sku) || [p];
+      const uniqueCols = new Set<string>();
+      for (const v of family) {
+        const col = (v.attributes?.Color || "").trim();
+        if (col) uniqueCols.add(col);
+      }
+      for (const col of uniqueCols) {
+        counts.set(col, (counts.get(col) || 0) + 1);
+      }
     }
     return Array.from(counts.entries())
       .map(([colour, count]) => ({ colour, count }))
       .sort((a, b) => a.colour.localeCompare(b.colour));
-  }, [allProducts, activeCollection]);
+  }, [baseProducts, familyByBaseSku, activeCollection]);
 
   const displayedProducts = useMemo(() => {
-    const filtered = allProducts.filter((p) => {
+    const filtered = baseProducts.filter((p) => {
       if (!matchesCollection(p, activeCollection)) return false;
       if (selectedColours.length > 0) {
-        const c = (p.attributes?.Color || "").trim();
-        if (!selectedColours.includes(c)) return false;
+        const family = familyByBaseSku.get(p.sku) || [p];
+        const hasMatch = family.some((v) =>
+          selectedColours.includes((v.attributes?.Color || "").trim())
+        );
+        if (!hasMatch) return false;
       }
       return true;
     });
@@ -466,7 +495,7 @@ export default function ShopPage() {
     else if (sortBy === "price_desc") sorted.sort((a, b) => b.price - a.price);
     else sorted.sort((a, b) => a.id - b.id);
     return sorted;
-  }, [allProducts, activeCollection, selectedColours, sortBy]);
+  }, [baseProducts, familyByBaseSku, activeCollection, selectedColours, sortBy]);
 
   function openCollection(key: CollectionKey, focusCollectionView = true) {
     cancelHoverClose();
@@ -758,7 +787,7 @@ export default function ShopPage() {
         {/* Desktop Hover Mega-Menu Panel (1:1 nothing.tech AUDIO / PHONES + Live Search) */}
         {activeMegaMenu && hoveredMenu && (() => {
           const q = megaSearch.trim().toLowerCase();
-          const scopedCatalog = allProducts.filter(
+          const scopedCatalog = baseProducts.filter(
             (p) =>
               matchesCollection(p, hoveredMenu) ||
               p.name.toLowerCase().includes(q) ||
@@ -909,7 +938,7 @@ export default function ShopPage() {
         {mobileMenuOpen && (() => {
           const mq = mobileSearch.trim().toLowerCase();
           const mobileMatchedProducts = mq
-            ? allProducts
+            ? baseProducts
                 .filter(
                   (p) =>
                     p.name.toLowerCase().includes(mq) ||
@@ -1438,15 +1467,29 @@ export default function ShopPage() {
               }`}
             >
               {displayedProducts.map((p) => {
-                const swatches = getSwatches(p);
-                const selectedIdx = activeSwatchBySku[p.sku] ?? 0;
-                const outOfStock = Math.round(p.free_qty) <= 0;
+                const family = familyByBaseSku.get(p.sku) || [p];
+                const finishOptions: Array<{ color: string; hex: string; variant: Product }> = [];
+                const seenColors = new Set<string>();
+                for (const v of family) {
+                  const color = (v.attributes?.Color || "Standard").trim();
+                  if (seenColors.has(color)) continue;
+                  seenColors.add(color);
+                  const hex = v.attributes?.ColorHex || getSwatches(v)[0] || "#1E232B";
+                  finishOptions.push({ color, hex, variant: v });
+                }
+                const selectedIdx = Math.min(
+                  activeSwatchBySku[p.sku] ?? 0,
+                  Math.max(0, finishOptions.length - 1)
+                );
+                const activeVariant = finishOptions[selectedIdx]?.variant || p;
+                const familyMinPrice = Math.min(...family.map((v) => v.price));
+                const anyInStock = family.some((v) => Math.round(v.free_qty) > 0);
 
                 return (
                   <article
                     key={p.sku}
                     onClick={() => {
-                      setQuickViewProduct(p);
+                      setQuickViewProduct(activeVariant);
                       setQvQty(1);
                     }}
                     className="relative flex flex-col items-center rounded-[8px] bg-[#ECECEC] pt-6 pb-10 lg:pt-8 lg:pb-12 cursor-pointer group transition-transform duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5"
@@ -1454,7 +1497,7 @@ export default function ShopPage() {
                     <div className="w-full px-10 sm:px-12 lg:px-14 aspect-square flex items-center justify-center">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
-                        src={p.image_url || OFFICIAL_MEDIA.categoryPhones}
+                        src={activeVariant.image_url || p.image_url || OFFICIAL_MEDIA.categoryPhones}
                         alt={p.name}
                         loading="lazy"
                         className="w-full h-full object-contain transition-transform duration-300 group-hover:scale-[1.03]"
@@ -1467,24 +1510,27 @@ export default function ShopPage() {
                       </h2>
 
                       <div className="font-mono text-xs uppercase tracking-[0.04em] text-black tabular-nums">
-                        {outOfStock ? "OUT OF STOCK" : `FROM $${Math.round(p.price)}`}
+                        {!anyInStock
+                          ? "OUT OF STOCK"
+                          : `FROM $${Math.round(Math.min(familyMinPrice, activeVariant.price))}`}
                       </div>
 
                       <div
                         className="flex items-center justify-center gap-2 pt-1.5"
                         onClick={(e) => e.stopPropagation()}
                       >
-                        {swatches.map((hex, idx) => {
+                        {finishOptions.map((opt, idx) => {
                           const isSelected = selectedIdx === idx;
                           return (
                             <button
-                              key={`${p.sku}-${hex}`}
+                              key={`${p.sku}-${opt.color}`}
                               type="button"
-                              aria-label={`Select color swatch ${idx + 1} for ${p.name}`}
+                              title={opt.color}
+                              aria-label={`Select ${opt.color} finish for ${p.name}`}
                               onClick={() =>
                                 setActiveSwatchBySku((prev) => ({ ...prev, [p.sku]: idx }))
                               }
-                              style={{ backgroundColor: hex }}
+                              style={{ backgroundColor: opt.hex }}
                               className={`w-3.5 h-3.5 rounded-full ring-1 ring-black/15 transition-all ${
                                 isSelected ? "outline outline-1 outline-offset-2 outline-black" : ""
                               }`}
@@ -1802,58 +1848,205 @@ export default function ShopPage() {
           )
         }
       >
-        {quickViewProduct && (
-          <div className="space-y-5">
-            <div className="aspect-square w-full rounded-[8px] bg-[#ECECEC] overflow-hidden flex items-center justify-center p-6">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={quickViewProduct.image_url || OFFICIAL_MEDIA.categoryPhones}
-                alt={quickViewProduct.name}
-                className="w-full h-full object-contain"
-              />
-            </div>
+        {quickViewProduct && (() => {
+          const baseSku = quickViewProduct.attributes?.ParentSKU || quickViewProduct.sku;
+          const qvFamily = familyByBaseSku.get(baseSku) || [quickViewProduct];
+          const uniqueFinishes: Array<{ color: string; hex: string }> = [];
+          const seenFinish = new Set<string>();
+          for (const v of qvFamily) {
+            const c = (v.attributes?.Color || "").trim();
+            if (!c || seenFinish.has(c)) continue;
+            seenFinish.add(c);
+            uniqueFinishes.push({
+              color: c,
+              hex: v.attributes?.ColorHex || getSwatches(v)[0] || "#1E232B",
+            });
+          }
+          const uniqueCapacities = Array.from(
+            new Set(qvFamily.map((v) => (v.attributes?.Capacity || "").trim()).filter(Boolean))
+          );
+          const uniquePlugs = Array.from(
+            new Set(qvFamily.map((v) => (v.attributes?.Plug || "").trim()).filter(Boolean))
+          );
+          const activeColor = (quickViewProduct.attributes?.Color || "").trim();
+          const activeCap = (quickViewProduct.attributes?.Capacity || "").trim();
+          const activePlug = (quickViewProduct.attributes?.Plug || "").trim();
 
-            <div className="flex items-center justify-between text-xs font-mono">
-              <span className="text-[var(--text-secondary)]">
-                AVAILABLE: {Math.round(quickViewProduct.free_qty)} UNITS
-              </span>
-              {quickViewProduct.old_price > quickViewProduct.price && (
-                <span className="line-through text-[var(--text-disabled)]">
-                  MSRP ${quickViewProduct.old_price.toFixed(2)}
+          const selectFinish = (color: string) => {
+            const exact =
+              qvFamily.find(
+                (v) =>
+                  (v.attributes?.Color || "").trim() === color &&
+                  (!activeCap || (v.attributes?.Capacity || "").trim() === activeCap) &&
+                  (!activePlug || (v.attributes?.Plug || "").trim() === activePlug)
+              ) || qvFamily.find((v) => (v.attributes?.Color || "").trim() === color);
+            if (exact) {
+              setQuickViewProduct(exact);
+              setQvQty(1);
+            }
+          };
+
+          const selectCapacity = (cap: string) => {
+            const exact =
+              qvFamily.find(
+                (v) =>
+                  (v.attributes?.Capacity || "").trim() === cap &&
+                  (v.attributes?.Color || "").trim() === activeColor
+              ) || qvFamily.find((v) => (v.attributes?.Capacity || "").trim() === cap);
+            if (exact) {
+              setQuickViewProduct(exact);
+              setQvQty(1);
+            }
+          };
+
+          const selectPlug = (plug: string) => {
+            const exact =
+              qvFamily.find(
+                (v) =>
+                  (v.attributes?.Plug || "").trim() === plug &&
+                  (v.attributes?.Color || "").trim() === activeColor
+              ) || qvFamily.find((v) => (v.attributes?.Plug || "").trim() === plug);
+            if (exact) {
+              setQuickViewProduct(exact);
+              setQvQty(1);
+            }
+          };
+
+          return (
+            <div className="space-y-5">
+              <div className="aspect-square w-full rounded-[8px] bg-[#ECECEC] overflow-hidden flex items-center justify-center p-6">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={quickViewProduct.image_url || OFFICIAL_MEDIA.categoryPhones}
+                  alt={quickViewProduct.name}
+                  className="w-full h-full object-contain"
+                />
+              </div>
+
+              <div className="flex items-center justify-between text-xs font-mono">
+                <span className="text-[var(--text-secondary)]">
+                  AVAILABLE: {Math.round(quickViewProduct.free_qty)} UNITS
                 </span>
-              )}
-            </div>
-
-            <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
-              {quickViewProduct.description}
-            </p>
-
-            <div className="space-y-2">
-              <div className="label-tech">Specifications</div>
-              <div className="grid grid-cols-2 gap-2">
-                {Object.entries(quickViewProduct.attributes || {})
-                  .filter(([k]) => k !== "Swatches")
-                  .map(([k, v]) => (
-                    <div
-                      key={k}
-                      className="p-3 rounded-[6px] border border-[var(--border)] bg-[var(--surface-raised)]"
-                    >
-                      <div className="text-[10px] font-mono uppercase text-[var(--text-secondary)]">{k}</div>
-                      <div className="text-xs font-mono font-bold text-[var(--text-display)] mt-0.5">{v}</div>
-                    </div>
-                  ))}
-                {Boolean(quickViewProduct.weight) && (
-                  <div className="p-3 rounded-[6px] border border-[var(--border)] bg-[var(--surface-raised)]">
-                    <div className="text-[10px] font-mono uppercase text-[var(--text-secondary)]">Weight</div>
-                    <div className="text-xs font-mono font-bold text-[var(--text-display)] mt-0.5">
-                      {Math.round(quickViewProduct.weight! * 1000)}g
-                    </div>
-                  </div>
+                {quickViewProduct.old_price > quickViewProduct.price && (
+                  <span className="line-through text-[var(--text-disabled)]">
+                    MSRP ${quickViewProduct.old_price.toFixed(2)}
+                  </span>
                 )}
               </div>
+
+              {/* Real Variant Selectors */}
+              {uniqueFinishes.length > 1 && (
+                <div className="space-y-2">
+                  <div className="label-tech">
+                    Finish — <span className="text-[var(--text-display)]">{activeColor}</span>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {uniqueFinishes.map((f) => {
+                      const active = f.color === activeColor;
+                      return (
+                        <button
+                          key={f.color}
+                          type="button"
+                          onClick={() => selectFinish(f.color)}
+                          className={`h-9 px-3 rounded-[4px] border font-mono text-[11px] uppercase tracking-[0.04em] inline-flex items-center gap-2 transition-all duration-150 ${
+                            active
+                              ? "border-black bg-black text-white"
+                              : "border-[var(--border-visible)] bg-[var(--surface)] text-[var(--text-primary)] hover:border-black"
+                          }`}
+                        >
+                          <span
+                            className="w-3 h-3 rounded-full border border-black/20 shrink-0"
+                            style={{ backgroundColor: f.hex }}
+                          />
+                          <span>{f.color}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {uniqueCapacities.length > 1 && (
+                <div className="space-y-2">
+                  <div className="label-tech">Storage &amp; RAM</div>
+                  <div className="flex flex-wrap gap-2">
+                    {uniqueCapacities.map((cap) => {
+                      const active = cap === activeCap;
+                      return (
+                        <button
+                          key={cap}
+                          type="button"
+                          onClick={() => selectCapacity(cap)}
+                          className={`h-9 px-3.5 rounded-[4px] border font-mono text-[11px] uppercase tracking-[0.04em] transition-all duration-150 ${
+                            active
+                              ? "border-black bg-black text-white"
+                              : "border-[var(--border-visible)] bg-[var(--surface)] text-[var(--text-primary)] hover:border-black"
+                          }`}
+                        >
+                          {cap}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {uniquePlugs.length > 1 && (
+                <div className="space-y-2">
+                  <div className="label-tech">Plug / Region</div>
+                  <div className="flex flex-wrap gap-2">
+                    {uniquePlugs.map((plug) => {
+                      const active = plug === activePlug;
+                      return (
+                        <button
+                          key={plug}
+                          type="button"
+                          onClick={() => selectPlug(plug)}
+                          className={`h-9 px-3.5 rounded-[4px] border font-mono text-[11px] uppercase tracking-[0.04em] transition-all duration-150 ${
+                            active
+                              ? "border-black bg-black text-white"
+                              : "border-[var(--border-visible)] bg-[var(--surface)] text-[var(--text-primary)] hover:border-black"
+                          }`}
+                        >
+                          {plug}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
+                {quickViewProduct.description}
+              </p>
+
+              <div className="space-y-2">
+                <div className="label-tech">Specifications</div>
+                <div className="grid grid-cols-2 gap-2">
+                  {Object.entries(quickViewProduct.attributes || {})
+                    .filter(([k]) => k !== "Swatches" && k !== "ColorHex" && k !== "ParentSKU")
+                    .map(([k, v]) => (
+                      <div
+                        key={k}
+                        className="p-3 rounded-[6px] border border-[var(--border)] bg-[var(--surface-raised)]"
+                      >
+                        <div className="text-[10px] font-mono uppercase text-[var(--text-secondary)]">{k}</div>
+                        <div className="text-xs font-mono font-bold text-[var(--text-display)] mt-0.5">{v}</div>
+                      </div>
+                    ))}
+                  {Boolean(quickViewProduct.weight) && (
+                    <div className="p-3 rounded-[6px] border border-[var(--border)] bg-[var(--surface-raised)]">
+                      <div className="text-[10px] font-mono uppercase text-[var(--text-secondary)]">Weight</div>
+                      <div className="text-xs font-mono font-bold text-[var(--text-display)] mt-0.5">
+                        {Math.round(quickViewProduct.weight! * 1000)}g
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
       </SlideDrawer>
 
       {/* Shopping Bag Drawer */}

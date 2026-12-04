@@ -152,7 +152,7 @@ function CatalogPageInner() {
       try {
         const res = await api.listProducts({
           page: pageNum,
-          per_page: 24,
+          per_page: 50,
           category_id: catFilter || undefined,
           search: search.trim() || undefined,
         });
@@ -482,10 +482,11 @@ function CatalogPageInner() {
 
   const lowStockCount = products.filter((p) => p.is_low_stock).length;
   const displayProducts = loading && products.length === 0 ? TEMPLATE_PRODUCTS : products;
-  const variantProducts = useMemo(
-    () => products.filter((p) => p.attributes && Object.keys(p.attributes).length > 0),
-    [products]
-  );
+  const variantProducts = useMemo(() => {
+    const childVariants = products.filter((p) => Boolean(p.attributes?.ParentSKU));
+    if (childVariants.length > 0) return childVariants;
+    return products.filter((p) => p.attributes && Object.keys(p.attributes).length > 0);
+  }, [products]);
 
   const kanbanColumns = useMemo(() => {
     const grouped = new Map<string, Product[]>();
@@ -923,7 +924,7 @@ function CatalogPageInner() {
                 <div>
                   <div className="label-tech">Product Attributes & Matrix Variants</div>
                   <div className="text-xs text-[var(--text-secondary)] mt-0.5">
-                    Define reusable attributes (Size, Color, Fabric) and spin up SKU variants from template products.
+                    Define reusable hardware attributes (Finish, Capacity, Plug / Region, Band / Fit) and spin up SKU variants from template products.
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
@@ -957,9 +958,15 @@ function CatalogPageInner() {
                       {(attr.values || []).map((val) => (
                         <span
                           key={val.id}
-                          className="text-[11px] font-mono px-2.5 py-0.5 rounded-full border border-[var(--border)] text-[var(--text-primary)]"
+                          className="inline-flex items-center gap-1.5 text-[11px] font-mono px-2.5 py-0.5 rounded-full border border-[var(--border)] text-[var(--text-primary)]"
                         >
-                          {val.name}
+                          {val.html_color && (
+                            <span
+                              className="w-2.5 h-2.5 rounded-full border border-black/20 shrink-0"
+                              style={{ backgroundColor: val.html_color }}
+                            />
+                          )}
+                          <span>{val.name}</span>
                         </span>
                       ))}
                     </div>
@@ -968,7 +975,7 @@ function CatalogPageInner() {
               </div>
 
               <div className="space-y-2">
-                <div className="label-tech">Catalog SKUs with Attribute Metadata ({variantProducts.length})</div>
+                <div className="label-tech">Product Variant SKUs ({variantProducts.length})</div>
                 <div className="overflow-x-auto border border-[var(--border)] rounded-[12px]">
                   <table className="w-full text-left border-collapse">
                     <thead>
@@ -990,17 +997,34 @@ function CatalogPageInner() {
                       ) : (
                         variantProducts.map((vp) => (
                           <tr key={vp.sku} className="hover:bg-[var(--surface)]">
-                            <td className="py-3 px-4 font-bold text-[var(--text-display)]">{vp.sku}</td>
+                            <td className="py-3 px-4 font-bold text-[var(--text-display)]">
+                              <div>{vp.sku}</div>
+                              {vp.attributes?.ParentSKU && (
+                                <div className="text-[10px] font-normal text-[var(--text-secondary)]">
+                                  BASE: {vp.attributes.ParentSKU}
+                                </div>
+                              )}
+                            </td>
                             <td className="py-3 px-3 font-sans text-sm text-[var(--text-display)]">{vp.name}</td>
                             <td className="py-3 px-3">
-                              {Object.entries(vp.attributes || {}).map(([k, v]) => (
-                                <span
-                                  key={k}
-                                  className="inline-block mr-1.5 px-2 py-0.5 rounded-full border border-[var(--border)] text-[10px]"
-                                >
-                                  {k}: {v}
-                                </span>
-                              ))}
+                              {Object.entries(vp.attributes || {})
+                                .filter(([k]) => k !== "Swatches" && k !== "ColorHex" && k !== "ParentSKU")
+                                .map(([k, v]) => (
+                                  <span
+                                    key={k}
+                                    className="inline-flex items-center gap-1 mr-1.5 mb-1 px-2 py-0.5 rounded-full border border-[var(--border)] text-[10px]"
+                                  >
+                                    {k === "Color" && vp.attributes?.ColorHex && (
+                                      <span
+                                        className="w-2 h-2 rounded-full border border-black/20 shrink-0"
+                                        style={{ backgroundColor: vp.attributes.ColorHex }}
+                                      />
+                                    )}
+                                    <span>
+                                      {k}: {v}
+                                    </span>
+                                  </span>
+                                ))}
                             </td>
                             <td className="py-3 px-3 font-bold">${vp.price.toFixed(2)}</td>
                             <td className="py-3 px-4 text-right tabular-nums">{Math.round(vp.free_qty)}</td>

@@ -44,19 +44,42 @@ func (m *MemoryRepository) seedFullERP() {
 
 	// Attributes
 	m.attributes[1] = domain.ProductAttribute{
-		ID: 1, Name: "Color", CreateMode: "always",
+		ID: 1, Name: "Finish", CreateMode: "always",
 		Values: []domain.ProductAttributeValue{
-			{ID: 1, AttributeID: 1, Name: "Obsidian", HTMLColor: "#111111"},
-			{ID: 2, AttributeID: 1, Name: "Chalk", HTMLColor: "#F5F5F5"},
-			{ID: 3, AttributeID: 1, Name: "Signal Red", HTMLColor: "#D71921"},
+			{ID: 1, AttributeID: 1, Name: "Pink", HTMLColor: "#E8DAE0"},
+			{ID: 2, AttributeID: 1, Name: "Black", HTMLColor: "#1E232B"},
+			{ID: 3, AttributeID: 1, Name: "White", HTMLColor: "#FBFBFB"},
+			{ID: 4, AttributeID: 1, Name: "Silver", HTMLColor: "#D9D9D9"},
+			{ID: 5, AttributeID: 1, Name: "Blue", HTMLColor: "#4990C2"},
+			{ID: 6, AttributeID: 1, Name: "Yellow", HTMLColor: "#EED723"},
+			{ID: 7, AttributeID: 1, Name: "Orange", HTMLColor: "#F9423A"},
+			{ID: 8, AttributeID: 1, Name: "Turquoise", HTMLColor: "#009E92"},
+			{ID: 9, AttributeID: 1, Name: "Light Green", HTMLColor: "#ABC4C0"},
+			{ID: 10, AttributeID: 1, Name: "Dark Grey", HTMLColor: "#2F3234"},
 		},
 	}
 	m.attributes[2] = domain.ProductAttribute{
-		ID: 2, Name: "Size", CreateMode: "always",
+		ID: 2, Name: "Capacity", CreateMode: "always",
 		Values: []domain.ProductAttributeValue{
-			{ID: 4, AttributeID: 2, Name: "S"},
-			{ID: 5, AttributeID: 2, Name: "M"},
-			{ID: 6, AttributeID: 2, Name: "L"},
+			{ID: 11, AttributeID: 2, Name: "8+128GB"},
+			{ID: 12, AttributeID: 2, Name: "12+256GB"},
+			{ID: 13, AttributeID: 2, Name: "16+512GB"},
+		},
+	}
+	m.attributes[3] = domain.ProductAttribute{
+		ID: 3, Name: "Plug / Region", CreateMode: "always",
+		Values: []domain.ProductAttributeValue{
+			{ID: 14, AttributeID: 3, Name: "UK 3-Pin"},
+			{ID: 15, AttributeID: 3, Name: "US / Type-A"},
+			{ID: 16, AttributeID: 3, Name: "EU / Type-C"},
+		},
+	}
+	m.attributes[4] = domain.ProductAttribute{
+		ID: 4, Name: "Band / Fit", CreateMode: "always",
+		Values: []domain.ProductAttributeValue{
+			{ID: 17, AttributeID: 4, Name: "Liquid Silicone"},
+			{ID: 18, AttributeID: 4, Name: "Fluoroelastomer"},
+			{ID: 19, AttributeID: 4, Name: "Open-Wear Titanium"},
 		},
 	}
 
@@ -909,6 +932,13 @@ func (m *MemoryRepository) CreateProductVariant(ctx context.Context, parentSKU s
 		sp = parent.StandardPrice
 	}
 	isStorable := parent.IsStorable
+	attrs := make(map[string]string, len(in.Attributes)+1)
+	for k, v := range in.Attributes {
+		attrs[k] = v
+	}
+	if _, ok := attrs["ParentSKU"]; !ok {
+		attrs["ParentSKU"] = parent.SKU
+	}
 	return m.CreateProduct(ctx, domain.CreateProductInput{
 		SKU:           sku,
 		Barcode:       in.Barcode,
@@ -923,7 +953,7 @@ func (m *MemoryRepository) CreateProductVariant(ctx context.Context, parentSKU s
 		InitialStock:  in.InitialStock,
 		ImageURL:      parent.ImageURL,
 		Tags:          parent.Tags,
-		Attributes:    in.Attributes,
+		Attributes:    attrs,
 		Weight:        parent.Weight,
 		Tracking:      parent.Tracking,
 	})

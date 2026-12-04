@@ -47,10 +47,32 @@ func (r *PostgresRepository) ensureFullERPSeed(ctx context.Context) error {
 	var attrCount int
 	if err := r.pool.QueryRow(ctx, `SELECT COUNT(*) FROM inventory.product_attributes`).Scan(&attrCount); err == nil && attrCount == 0 {
 		_, _ = r.pool.Exec(ctx, `
-			INSERT INTO inventory.product_attributes (id, name, create_mode) VALUES (1, 'Color', 'always'), (2, 'Size', 'always') ON CONFLICT (name) DO NOTHING;
+			INSERT INTO inventory.product_attributes (id, name, create_mode) VALUES
+				(1, 'Finish', 'always'),
+				(2, 'Capacity', 'always'),
+				(3, 'Plug / Region', 'always'),
+				(4, 'Band / Fit', 'always')
+			ON CONFLICT (name) DO NOTHING;
 			INSERT INTO inventory.product_attribute_values (attribute_id, name, html_color) VALUES
-				(1, 'Obsidian', '#111111'), (1, 'Chalk', '#F5F5F5'), (1, 'Signal Red', '#D71921'),
-				(2, 'S', ''), (2, 'M', ''), (2, 'L', '');
+				(1, 'Pink', '#E8DAE0'),
+				(1, 'Black', '#1E232B'),
+				(1, 'White', '#FBFBFB'),
+				(1, 'Silver', '#D9D9D9'),
+				(1, 'Blue', '#4990C2'),
+				(1, 'Yellow', '#EED723'),
+				(1, 'Orange', '#F9423A'),
+				(1, 'Turquoise', '#009E92'),
+				(1, 'Light Green', '#ABC4C0'),
+				(1, 'Dark Grey', '#2F3234'),
+				(2, '8+128GB', ''),
+				(2, '12+256GB', ''),
+				(2, '16+512GB', ''),
+				(3, 'UK 3-Pin', ''),
+				(3, 'US / Type-A', ''),
+				(3, 'EU / Type-C', ''),
+				(4, 'Liquid Silicone', ''),
+				(4, 'Fluoroelastomer', ''),
+				(4, 'Open-Wear Titanium', '');
 			SELECT setval(pg_get_serial_sequence('inventory.product_attributes', 'id'), GREATEST((SELECT COALESCE(MAX(id), 1) FROM inventory.product_attributes), 1));
 		`)
 	}
@@ -1092,6 +1114,13 @@ func (r *PostgresRepository) CreateProductVariant(ctx context.Context, parentSKU
 		sp = parent.StandardPrice
 	}
 	isStorable := parent.IsStorable
+	attrs := make(map[string]string, len(in.Attributes)+1)
+	for k, v := range in.Attributes {
+		attrs[k] = v
+	}
+	if _, ok := attrs["ParentSKU"]; !ok {
+		attrs["ParentSKU"] = parent.SKU
+	}
 	return r.CreateProduct(ctx, domain.CreateProductInput{
 		SKU:           sku,
 		Barcode:       in.Barcode,
@@ -1106,7 +1135,7 @@ func (r *PostgresRepository) CreateProductVariant(ctx context.Context, parentSKU
 		InitialStock:  in.InitialStock,
 		ImageURL:      parent.ImageURL,
 		Tags:          parent.Tags,
-		Attributes:    in.Attributes,
+		Attributes:    attrs,
 		Weight:        parent.Weight,
 		Tracking:      parent.Tracking,
 	})
