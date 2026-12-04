@@ -63,7 +63,7 @@ func (m *MemoryRepository) seedFullERP() {
 	// Putaway & Routes
 	cat3 := int64(3)
 	m.putawayRules[1] = domain.PutawayRule{
-		ID: 1, LocationInID: 7, LocationInName: "WH/Input", CategoryID: &cat3, CategoryName: "Hoodies",
+		ID: 1, LocationInID: 7, LocationInName: "WH/Input", CategoryID: &cat3, CategoryName: "Audio",
 		LocationOutID: 9, LocationOutName: "WH/Stock/Shelf-A", Active: true,
 	}
 	m.routes[1] = domain.StockRoute{
@@ -80,7 +80,7 @@ func (m *MemoryRepository) seedFullERP() {
 	}
 
 	// Package Types
-	m.packageTypes[1] = domain.StockPackageType{ID: 1, Name: "Apparel Carton", MaxWeight: 25, Width: 40, Length: 60, Height: 30}
+	m.packageTypes[1] = domain.StockPackageType{ID: 1, Name: "Device Master Carton", MaxWeight: 25, Width: 40, Length: 60, Height: 30}
 	m.packageTypes[2] = domain.StockPackageType{ID: 2, Name: "Euro Pallet", MaxWeight: 800, Width: 80, Length: 120, Height: 145}
 
 	// Initial Valuation Layers

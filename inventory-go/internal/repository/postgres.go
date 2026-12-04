@@ -473,11 +473,17 @@ CREATE TABLE IF NOT EXISTS inventory.purchase_agreement_lines (
 	}
 
 	for _, p := range sd.Products {
+		tagsJSON, _ := json.Marshal(p.Tags)
+		attrsJSON, _ := json.Marshal(p.Attributes)
+		track := p.Tracking
+		if track == "" {
+			track = "none"
+		}
 		_, err = tx.Exec(ctx, `
-			INSERT INTO inventory.products (id, sku, barcode, name, description, type, is_storable, category_id, list_price, old_price, standard_price, uom_name, active, sale_ok, image_tag)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
+			INSERT INTO inventory.products (id, sku, barcode, name, description, type, is_storable, category_id, list_price, old_price, standard_price, uom_name, active, sale_ok, image_tag, image_url, tags, attributes, weight, tracking)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17::jsonb,$18::jsonb,$19,$20)
 			ON CONFLICT (sku) DO NOTHING
-		`, p.ID, p.SKU, p.Barcode, p.Name, p.Description, string(p.Type), p.IsStorable, p.CategoryID, p.ListPrice, p.OldPrice, p.StandardPrice, p.UoMName, p.Active, p.SaleOK, p.ImageTag)
+		`, p.ID, p.SKU, p.Barcode, p.Name, p.Description, string(p.Type), p.IsStorable, p.CategoryID, p.ListPrice, p.OldPrice, p.StandardPrice, p.UoMName, p.Active, p.SaleOK, p.ImageTag, p.ImageURL, string(tagsJSON), string(attrsJSON), p.Weight, track)
 		if err != nil {
 			return err
 		}

@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  
+  <defs>
+    <radialGradient id="studioBg" cx="50%" cy="42%" r="65%">
+      <stop offset="0%" stop-color="#FAFAFA"/>
+      <stop offset="100%" stop-color="#F0F0F0"/>
+    </radialGradient>
+    <radialGradient id="darkGlass" cx="40%" cy="30%" r="70%">
+      <stop offset="0%" stop-color="#38383A"/>
+      <stop offset="55%" stop-color="#1E1E20"/>
+      <stop offset="100%" stop-color="#0E0E10"/>
+    </radialGradient>
+    <linearGradient id="silverMetal" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#F2F2F4"/>
+      <stop offset="45%" stop-color="#D4D5D9"/>
+      <stop offset="100%" stop-color="#A6A8AE"/>
+    </linearGradient>
+    <linearGradient id="whiteShell" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="65%" stop-color="#ECECEF"/>
+      <stop offset="100%" stop-color="#D8D9DE"/>
+    </linearGradient>
+    <linearGradient id="cmfOrange" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FF5A2C"/>
+      <stop offset="55%" stop-color="#F4491D"/>
+      <stop offset="100%" stop-color="#C93511"/>
+    </linearGradient>
+    <linearGradient id="earYellow" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFE135"/>
+      <stop offset="65%" stop-color="#F2C800"/>
+      <stop offset="100%" stop-color="#CFA500"/>
+    </linearGradient>
+    <linearGradient id="clearCase" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="rgba(255,255,255,0.88)"/>
+      <stop offset="50%" stop-color="rgba(235,238,242,0.68)"/>
+      <stop offset="100%" stop-color="rgba(210,214,220,0.82)"/>
+    </linearGradient>
+    <radialGradient id="lensGlass" cx="35%" cy="30%" r="70%">
+      <stop offset="0%" stop-color="#4A5568"/>
+      <stop offset="40%" stop-color="#111318"/>
+      <stop offset="100%" stop-color="#050608"/>
+    </radialGradient>
+    <filter id="drop" x="-20%" y="-20%" width="140%" height="150%">
+      <feDropShadow dx="0" dy="22" stdDeviation="20" flood-color="#000000" flood-opacity="0.14"/>
+    </filter>
+    <filter id="glyphGlow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="5" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <rect width="1024" height="1024" fill="url(#studioBg)"/>
+  
+      <g filter="url(#drop)">
+        <rect x="332" y="132" width="360" height="760" rx="54" fill="url(#darkGlass)" stroke="#484A50" stroke-width="4"/>
+        <rect x="348" y="148" width="328" height="728" rx="44" fill="#1A1B1E" stroke="#303238" stroke-width="2"/>
+        <!-- Camera Pill -->
+        <rect x="372" y="176" width="84" height="162" rx="42" fill="#2A2C32" stroke="#4D5058" stroke-width="2"/>
+        <circle cx="414" cy="216" r="24" fill="url(#lensGlass)" stroke="#686C75" stroke-width="2"/>
+        <circle cx="414" cy="296" r="24" fill="url(#lensGlass)" stroke="#686C75" stroke-width="2"/>
+        <!-- Wireless Coil Plates -->
+        <circle cx="512" cy="500" r="102" fill="#26282E" stroke="#3C3F47" stroke-width="3"/>
+        <circle cx="512" cy="500" r="64" fill="#1D1E22" stroke="#3A3D45" stroke-width="2"/>
+        <path d="M512 602 V835" stroke="#2D2F36" stroke-width="24" stroke-linecap="round"/>
+        <!-- Multi-zone Glyph LEDs -->
+        <g filter="url(#glyphGlow)">
+          <path d="M368 354 V370 A48 48 0 0 0 462 354 V212 A48 48 0 0 0 388 172" fill="none" stroke="#F8FAFC" stroke-width="9" stroke-linecap="round" opacity="0.9"/>
+          <path d="M528 200 C596 205 636 250 644 316" fill="none" stroke="#FFFFFF" stroke-width="10" stroke-linecap="round"/>
+          <path d="M430 418 A116 116 0 0 1 594 418" fill="none" stroke="#FFFFFF" stroke-width="9" stroke-linecap="round"/>
+          <path d="M402 536 A116 116 0 0 0 562 612" fill="none" stroke="#FFFFFF" stroke-width="9" stroke-linecap="round"/>
+          <line x1="512" y1="680" x2="512" y2="792" stroke="#FFFFFF" stroke-width="10" stroke-linecap="round"/>
+          <circle cx="512" cy="822" r="6" fill="#FFFFFF"/>
+        </g>
+        <rect x="626" y="796" width="12" height="12" rx="2" fill="#D71921"/>
+      </g>
+    
+</svg>

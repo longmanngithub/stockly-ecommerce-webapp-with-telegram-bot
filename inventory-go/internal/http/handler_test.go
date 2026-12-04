@@ -116,7 +116,7 @@ func TestProbesMetricsPaginationAndInternalSecret(t *testing.T) {
 	if err := json.Unmarshal(pageRec.Body.Bytes(), &pageBody); err != nil {
 		t.Fatalf("decode pageBody: %v", err)
 	}
-	if len(pageBody.Data) != 3 || pageBody.Meta["total"] != float64(8) || pageBody.Meta["total_pages"] != float64(3) || pageBody.Meta["has_more"] != true {
+	if len(pageBody.Data) != 3 || pageBody.Meta["total"] != float64(14) || pageBody.Meta["total_pages"] != float64(5) || pageBody.Meta["has_more"] != true {
 		t.Fatalf("unexpected pagination result: len=%d meta=%v", len(pageBody.Data), pageBody.Meta)
 	}
 
@@ -124,7 +124,7 @@ func TestProbesMetricsPaginationAndInternalSecret(t *testing.T) {
 	supReq := httptest.NewRequest(http.MethodGet, "/api/v1/suppliers", nil)
 	supRec := httptest.NewRecorder()
 	handler.ServeHTTP(supRec, supReq)
-	if supRec.Code != http.StatusOK || !strings.Contains(supRec.Body.String(), "Atelier Textile Mill") {
+	if supRec.Code != http.StatusOK || !strings.Contains(supRec.Body.String(), "Shenzhen Precision Acoustics") {
 		t.Fatalf("unexpected suppliers response: %d %s", supRec.Code, supRec.Body.String())
 	}
 

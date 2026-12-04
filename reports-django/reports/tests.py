@@ -43,8 +43,8 @@ class ReportsIntegrationTests(TestCase):
                         {
                             "id": 501,
                             "sku": "SKU-1",
-                            "product_name": "Jacquemus Largo",
-                            "category_name": "T-shirts",
+                            "product_name": "Phone (3a) Pro",
+                            "category_name": "Phones",
                             "product_uom_qty": 2,
                             "qty_delivered": 2,
                             "price_unit": 108.30,
@@ -72,8 +72,8 @@ class ReportsIntegrationTests(TestCase):
                         {
                             "id": 502,
                             "sku": "SKU-2",
-                            "product_name": "Aries x Umbro Centenary",
-                            "category_name": "T-shirts",
+                            "product_name": "Phone (3a)",
+                            "category_name": "Phones",
                             "product_uom_qty": 1,
                             "qty_delivered": 0,
                             "price_unit": 129.60,

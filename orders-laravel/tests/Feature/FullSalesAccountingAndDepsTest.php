@@ -107,7 +107,7 @@ class FullSalesAccountingAndDepsTest extends TestCase
 
         // 3. Vendor Bill with 3-way match
         $this->postJson('/api/bills', [
-            'supplier_name' => 'Atelier Textile Mill',
+            'supplier_name' => 'London Industrial Assembly',
             'purchase_order_id' => 1,
             'purchase_order_ref' => 'PO00001',
             'amount_untaxed' => 500,

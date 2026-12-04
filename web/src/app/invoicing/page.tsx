@@ -601,7 +601,7 @@ export default function InvoicingPage() {
           {!billPOId && (
             <label className="block space-y-1.5">
               <span className="label-tech">Vendor Name</span>
-              <input value={billSupplierName} onChange={(e) => setBillSupplierName(e.target.value)} placeholder="Atelier Textile Mill" className="w-full h-11 px-3 rounded-[10px] border border-[var(--border-visible)] bg-transparent text-sm" />
+              <input value={billSupplierName} onChange={(e) => setBillSupplierName(e.target.value)} placeholder="London Industrial Assembly" className="w-full h-11 px-3 rounded-[10px] border border-[var(--border-visible)] bg-transparent text-sm" />
             </label>
           )}
           <div className="grid grid-cols-2 gap-3">

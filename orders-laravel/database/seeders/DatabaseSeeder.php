@@ -58,13 +58,13 @@ class DatabaseSeeder extends Seeder
         // Sample Quotation Template
         if (QuotationTemplate::count() === 0) {
             $tpl = QuotationTemplate::create([
-                'name' => 'Retail Seasonal Capsule Starter',
-                'note' => 'Net 14 days seasonal assortment bundle',
+                'name' => 'Nothing Flagship Retail Launch Kit',
+                'note' => 'Net 14 days flagship phone and audio bundle',
                 'validity_days' => 14,
                 'active' => true,
             ]);
-            $tpl->lines()->create(['sku' => 'SKU-1', 'product_name' => 'Jacquemus Largo', 'quantity' => 5, 'price_unit' => 108.30]);
-            $tpl->lines()->create(['sku' => 'SKU-5', 'product_name' => 'Nothing Tech Shell', 'quantity' => 3, 'price_unit' => 210.00]);
+            $tpl->lines()->create(['sku' => 'SKU-1', 'product_name' => 'Phone (3a) Pro', 'quantity' => 5, 'price_unit' => 459.00]);
+            $tpl->lines()->create(['sku' => 'SKU-5', 'product_name' => 'Ear', 'quantity' => 5, 'price_unit' => 149.00]);
         }
 
         // Default Sales Teams, Taxes, Payment Terms, Journals, Currencies, Fiscal Positions & Mail Templates
@@ -95,17 +95,17 @@ class DatabaseSeeder extends Seeder
         MailTemplate::firstOrCreate(['name' => 'Sales Quotation Email'], ['model' => 'sale.order', 'subject' => 'Quotation {{object.name}} Ready', 'body' => 'Please review your quotation details and accept online.', 'active' => true]);
         MailTemplate::firstOrCreate(['name' => 'Customer Invoice Notice'], ['model' => 'account.move', 'subject' => 'Invoice {{object.name}} Posted', 'body' => 'Your invoice is posted and ready for payment.', 'active' => true]);
 
-        Partner::firstOrCreate(['email' => 'orders@ateliermill.eu'], [
-            'name' => 'Atelier Textile Mill', 'country_code' => 'FR', 'city' => 'Paris',
-            'segment' => 'vip', 'partner_type' => 'vendor', 'is_company' => true, 'vat' => 'FR8244120091',
+        Partner::firstOrCreate(['email' => 'supply@precision-acoustics.cn'], [
+            'name' => 'Shenzhen Precision Acoustics', 'country_code' => 'CN', 'city' => 'Shenzhen',
+            'segment' => 'vip', 'partner_type' => 'vendor', 'is_company' => true, 'vat' => 'CN914403007788',
         ]);
-        Partner::firstOrCreate(['email' => 'supply@kyotoloom.jp'], [
-            'name' => 'Kyoto Loom Co.', 'country_code' => 'JP', 'city' => 'Kyoto',
-            'segment' => 'vip', 'partner_type' => 'vendor', 'is_company' => true, 'vat' => 'JP7010401009912',
+        Partner::firstOrCreate(['email' => 'ops@london-assembly.co.uk'], [
+            'name' => 'London Industrial Assembly', 'country_code' => 'UK', 'city' => 'London',
+            'segment' => 'vip', 'partner_type' => 'vendor', 'is_company' => true, 'vat' => 'GB392817465',
         ]);
-        Partner::firstOrCreate(['email' => 'dispatch@nordictech.se'], [
-            'name' => 'Nordic Technical Fabrics', 'country_code' => 'SE', 'city' => 'Stockholm',
-            'segment' => 'vip', 'partner_type' => 'vendor', 'is_company' => true, 'vat' => 'SE556800123401',
+        Partner::firstOrCreate(['email' => 'orders@taipei-semi.tw'], [
+            'name' => 'Taipei Semiconductor & Power', 'country_code' => 'TW', 'city' => 'Taipei',
+            'segment' => 'vip', 'partner_type' => 'vendor', 'is_company' => true, 'vat' => 'TW28491032',
         ]);
 
         $elenaPartner = Partner::where('email', 'elena@atelier.us')->first();
@@ -163,7 +163,7 @@ class DatabaseSeeder extends Seeder
 
         $partners = [];
         foreach ($partnersData as $p) {
-            $partners[] = Partner::create($p);
+            $partners[] = Partner::firstOrCreate(['email' => $p['email']], $p);
         }
 
         User::firstOrCreate(
@@ -187,14 +187,20 @@ class DatabaseSeeder extends Seeder
         );
 
         $catalog = [
-            ['sku' => 'SKU-1', 'name' => 'Jacquemus Largo', 'cat' => 'T-shirts', 'price' => 108.30, 'old' => 114.00, 'disc' => 5],
-            ['sku' => 'SKU-2', 'name' => 'Aries x Umbro Centenary', 'cat' => 'T-shirts', 'price' => 129.60, 'old' => 140.90, 'disc' => 8],
-            ['sku' => 'SKU-3', 'name' => 'There Was One', 'cat' => 'Jeans', 'price' => 264.35, 'old' => 311.00, 'disc' => 15],
-            ['sku' => 'SKU-4', 'name' => 'Sleeved Cardigan', 'cat' => 'Hoodies', 'price' => 52.25, 'old' => 55.00, 'disc' => 5],
-            ['sku' => 'SKU-5', 'name' => 'Nothing Tech Shell', 'cat' => 'Jackets', 'price' => 210.00, 'old' => 240.00, 'disc' => 12],
-            ['sku' => 'SKU-6', 'name' => 'Monolith Heavy Hoodie', 'cat' => 'Hoodies', 'price' => 145.00, 'old' => 160.00, 'disc' => 9],
-            ['sku' => 'SKU-7', 'name' => 'Studio Cargo Denim', 'cat' => 'Jeans', 'price' => 198.00, 'old' => 220.00, 'disc' => 10],
-            ['sku' => 'SKU-8', 'name' => 'Atelier Puffer Vest', 'cat' => 'Jackets', 'price' => 175.00, 'old' => 195.00, 'disc' => 10],
+            ['sku' => 'SKU-1', 'name' => 'Phone (3a) Pro', 'cat' => 'Phones', 'price' => 459.00, 'old' => 499.00, 'disc' => 8],
+            ['sku' => 'SKU-2', 'name' => 'Phone (3a)', 'cat' => 'Phones', 'price' => 379.00, 'old' => 399.00, 'disc' => 5],
+            ['sku' => 'SKU-3', 'name' => 'Phone (2a) Plus', 'cat' => 'Phones', 'price' => 399.00, 'old' => 429.00, 'disc' => 7],
+            ['sku' => 'SKU-4', 'name' => 'Ear (a)', 'cat' => 'Audio', 'price' => 99.00, 'old' => 109.00, 'disc' => 9],
+            ['sku' => 'SKU-5', 'name' => 'Ear', 'cat' => 'Audio', 'price' => 149.00, 'old' => 169.00, 'disc' => 12],
+            ['sku' => 'SKU-6', 'name' => 'Ear (open)', 'cat' => 'Audio', 'price' => 149.00, 'old' => 159.00, 'disc' => 6],
+            ['sku' => 'SKU-7', 'name' => 'CMF Watch Pro 2', 'cat' => 'Watches', 'price' => 69.00, 'old' => 79.00, 'disc' => 13],
+            ['sku' => 'SKU-8', 'name' => 'Phone (2)', 'cat' => 'Phones', 'price' => 599.00, 'old' => 699.00, 'disc' => 14],
+            ['sku' => 'SKU-9', 'name' => 'CMF Phone 1', 'cat' => 'CMF', 'price' => 199.00, 'old' => 219.00, 'disc' => 9],
+            ['sku' => 'SKU-10', 'name' => 'CMF Buds Pro 2', 'cat' => 'CMF', 'price' => 59.00, 'old' => 69.00, 'disc' => 14],
+            ['sku' => 'SKU-11', 'name' => 'CMF Watch Pro 2 (Orange)', 'cat' => 'Watches', 'price' => 69.00, 'old' => 79.00, 'disc' => 13],
+            ['sku' => 'SKU-12', 'name' => 'Headphone (1)', 'cat' => 'Audio', 'price' => 249.00, 'old' => 279.00, 'disc' => 11],
+            ['sku' => 'SKU-13', 'name' => 'Power (65W) GaN', 'cat' => 'Accessories', 'price' => 39.00, 'old' => 45.00, 'disc' => 13],
+            ['sku' => 'SKU-14', 'name' => 'Cable (c-c) 180cm', 'cat' => 'Accessories', 'price' => 25.00, 'old' => 29.00, 'disc' => 14],
         ];
 
         $now = Carbon::now();

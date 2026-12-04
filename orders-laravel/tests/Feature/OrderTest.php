@@ -39,8 +39,8 @@ class OrderTest extends TestCase
     {
         $headers = $this->authHeaders();
         Http::fake([
-            '*/products/SKU-1' => Http::response(['sku' => 'SKU-1', 'name' => 'Jacquemus Largo', 'price' => 108.30], 200),
-            '*/api/v1/products/SKU-1/price*' => Http::response(['unit_price' => 108.30, 'discount_pct' => 5], 200),
+            '*/products/SKU-1' => Http::response(['sku' => 'SKU-1', 'name' => 'Phone (3a) Pro', 'price' => 459.00], 200),
+            '*/api/v1/products/SKU-1/price*' => Http::response(['unit_price' => 459.00, 'discount_pct' => 8], 200),
             '*/products/SKU-1/reserve' => Http::response(['error' => 'insufficient stock'], 409),
         ]);
 
@@ -58,8 +58,8 @@ class OrderTest extends TestCase
         $headers = $this->authHeaders();
         Queue::fake();
         Http::fake([
-            '*/products/SKU-1' => Http::response(['sku' => 'SKU-1', 'name' => 'Jacquemus Largo', 'category_name' => 'T-shirts', 'price' => 108.30, 'old_price' => 114.00], 200),
-            '*/api/v1/products/SKU-1/price*' => Http::response(['unit_price' => 108.30, 'discount_pct' => 5], 200),
+            '*/products/SKU-1' => Http::response(['sku' => 'SKU-1', 'name' => 'Phone (3a) Pro', 'category_name' => 'Phones', 'price' => 459.00, 'old_price' => 499.00], 200),
+            '*/api/v1/products/SKU-1/price*' => Http::response(['unit_price' => 459.00, 'discount_pct' => 8], 200),
             '*/products/SKU-1/reserve' => Http::response(['reserved' => true, 'picking' => ['id' => 10, 'name' => 'WH/OUT/00010']], 200),
         ]);
 
@@ -70,7 +70,7 @@ class OrderTest extends TestCase
 
         $res->assertJsonPath('name', 'SO00001');
         $res->assertJsonPath('state', 'sale');
-        $res->assertJsonPath('amount_total', 216.6);
+        $res->assertJsonPath('amount_total', 918);
 
         $this->assertDatabaseHas('sale_orders', ['name' => 'SO00001', 'state' => 'sale']);
         $this->assertDatabaseHas('sale_order_lines', ['sku' => 'SKU-1', 'product_uom_qty' => 2]);

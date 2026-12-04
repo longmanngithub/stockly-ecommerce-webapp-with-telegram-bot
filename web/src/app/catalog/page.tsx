@@ -38,7 +38,7 @@ const TEMPLATE_PRODUCTS: Product[] = Array.from({ length: 6 }).map((_, i) => ({
   type: "consu",
   is_storable: true,
   category_id: 2,
-  category_name: "T-shirts",
+  category_name: "Phones",
   price: 100,
   list_price: 100,
   old_price: 120,

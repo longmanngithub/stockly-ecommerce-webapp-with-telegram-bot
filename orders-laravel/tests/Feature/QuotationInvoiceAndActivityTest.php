@@ -22,15 +22,15 @@ class QuotationInvoiceAndActivityTest extends TestCase
         Http::fake([
             '*/products/*' => Http::response([
                 'sku' => 'SKU-1',
-                'name' => 'Jacquemus Largo',
-                'price' => 108.30,
-                'old_price' => 114.00,
-                'category_name' => 'T-shirts',
+                'name' => 'Phone (3a) Pro',
+                'price' => 459.00,
+                'old_price' => 499.00,
+                'category_name' => 'Phones',
                 'free_qty' => 50,
             ], 200),
             '*/api/v1/products/*/price*' => Http::response([
                 'sku' => 'SKU-1',
-                'unit_price' => 108.30,
+                'unit_price' => 459.00,
                 'discount_pct' => 0,
             ], 200),
             '*/api/v1/stock/reservations' => Http::response([

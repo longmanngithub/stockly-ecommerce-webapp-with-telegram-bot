@@ -8,8 +8,8 @@ function makeMockClient(): StocklyClient {
       {
         id: 1,
         sku: "SKU-1",
-        name: "Jacquemus Largo",
-        category_name: "T-shirts",
+        name: "Phone (3a) Pro",
+        category_name: "Phones",
         price: 108.3,
         old_price: 114,
         free_qty: 118,
@@ -22,8 +22,8 @@ function makeMockClient(): StocklyClient {
     getProduct: vi.fn().mockResolvedValue({
       id: 8,
       sku: "SKU-8",
-      name: "Atelier Puffer Vest",
-      category_name: "Jackets",
+      name: "Phone (2)",
+      category_name: "Phones",
       price: 175,
       old_price: 195,
       free_qty: 14,
@@ -41,12 +41,12 @@ function makeMockClient(): StocklyClient {
       discount_pct: 10,
     }),
     listQuants: vi.fn().mockResolvedValue([
-      { sku: "SKU-1", product_name: "Jacquemus Largo", quantity: 118, reserved_quantity: 2, available_quantity: 116 },
+      { sku: "SKU-1", product_name: "Phone (3a) Pro", quantity: 118, reserved_quantity: 2, available_quantity: 116 },
     ]),
     listLowStock: vi.fn().mockResolvedValue([
       {
         sku: "SKU-8",
-        product_name: "Atelier Puffer Vest",
+        product_name: "Phone (2)",
         qty_on_hand: 14,
         qty_forecast: 14,
         product_min_qty: 20,
@@ -103,7 +103,7 @@ function makeMockClient(): StocklyClient {
       amount_total: 216.6,
     }),
     getDailySales: vi.fn().mockResolvedValue([
-      { day: "2026-12-03", sku: "SKU-1", product_name: "Jacquemus Largo", units: 5, revenue: 541.5 },
+      { day: "2026-12-03", sku: "SKU-1", product_name: "Phone (3a) Pro", units: 5, revenue: 541.5 },
     ]),
     getSummary: vi.fn().mockResolvedValue({
       total_orders: 12,
@@ -114,11 +114,11 @@ function makeMockClient(): StocklyClient {
       revenue_delta_pct: 21.0,
     }),
     listSuppliers: vi.fn().mockResolvedValue([
-      { id: 1, name: "Atelier Textile Mill", code: "SUP-ATM", lead_time_days: 4, sku_count: 4 },
+      { id: 1, name: "Shenzhen Precision Acoustics", code: "SUP-SPA", lead_time_days: 5, sku_count: 5 },
     ]),
     runReplenishment: vi.fn().mockResolvedValue({
       items_ordered: 1,
-      purchase_orders: [{ name: "PO00001", supplier_name: "Atelier Textile Mill", amount_total: 420 }],
+      purchase_orders: [{ name: "PO00001", supplier_name: "Shenzhen Precision Acoustics", amount_total: 420 }],
     }),
   };
 }
@@ -129,7 +129,7 @@ describe("Telegram Bot Customer & Admin Commands", () => {
     const ctx = { chatId: "1001", username: "elena", adminChatIds: ["9999"] };
 
     const catalog = await handleBotCommand("/products", ctx, client);
-    expect(catalog.text).toContain("Jacquemus Largo");
+    expect(catalog.text).toContain("Phone (3a) Pro");
 
     const stock = await handleBotCommand("/stock SKU-8", ctx, client);
     expect(stock.text).toContain("LOW");
@@ -171,7 +171,7 @@ describe("Telegram Bot Customer & Admin Commands", () => {
     expect(stats.text).toContain("3450.00");
 
     const sups = await handleBotCommand("/suppliers", adminCtx, client);
-    expect(sups.text).toContain("Atelier Textile Mill");
+    expect(sups.text).toContain("Shenzhen Precision Acoustics");
 
     const rep = await handleBotCommand("/replenish", adminCtx, client);
     expect(rep.text).toContain("PO00001");

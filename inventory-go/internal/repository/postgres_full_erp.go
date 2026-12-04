@@ -38,7 +38,7 @@ func (r *PostgresRepository) ensureFullERPSeed(ctx context.Context) error {
 		SELECT setval(pg_get_serial_sequence('inventory.uoms', 'id'), GREATEST((SELECT COALESCE(MAX(id), 1) FROM inventory.uoms), 1));
 
 		INSERT INTO inventory.stock_package_types (id, name, max_weight, width, length, height) VALUES
-			(1, 'Apparel Carton', 25, 40, 60, 30),
+			(1, 'Device Master Carton', 25, 40, 60, 30),
 			(2, 'Euro Pallet', 800, 80, 120, 145)
 		ON CONFLICT (name) DO NOTHING;
 		SELECT setval(pg_get_serial_sequence('inventory.stock_package_types', 'id'), GREATEST((SELECT COALESCE(MAX(id), 1) FROM inventory.stock_package_types), 1));
