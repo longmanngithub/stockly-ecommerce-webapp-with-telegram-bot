@@ -58,6 +58,22 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true });
     }
 
+    const frontendUrl = (process.env.FRONTEND_URL || "").trim().replace(/\/$/, "");
+    if (token !== "" && frontendUrl.startsWith("https://") && text.trim().startsWith("/start")) {
+      fetch(`https://api.telegram.org/bot${token}/setChatMenuButton`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          chat_id: chatId,
+          menu_button: {
+            type: "web_app",
+            text: "Open Shop",
+            web_app: { url: `${frontendUrl}/shop` },
+          },
+        }),
+      }).catch(() => {});
+    }
+
     if (update.callback_query?.id && token !== "") {
       fetch(`https://api.telegram.org/bot${token}/answerCallbackQuery`, {
         method: "POST",
