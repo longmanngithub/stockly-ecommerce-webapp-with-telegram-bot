@@ -1,17 +1,21 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Check,
+  ChevronLeft,
   ChevronRight,
   CreditCard,
+  Ear,
+  Headphones,
   LayoutDashboard,
   LogOut,
   Menu,
   Minus,
   Package,
+  Plug,
   Plus,
   RotateCcw,
   ShieldCheck,
@@ -21,7 +25,9 @@ import {
   Trash2,
   Truck,
   User,
+  Volume2,
   X,
+  Zap,
 } from "lucide-react";
 import { SlideDrawer } from "@/components/ui/SlideDrawer";
 import { StatusBadge } from "@/components/ui/StatusBadge";
@@ -54,7 +60,109 @@ type CollectionKey =
   | "SPEAKERS"
   | "WATCHES"
   | "CMF"
-  | "ACCESSORIES";
+  | "ACCESSORIES"
+  | "OFFERS";
+
+type HoverMenuKey = "AUDIO" | "PHONES";
+type MegaRowIcon = "arrow" | "headphones" | "earbuds" | "speakers" | "accessories" | "offers";
+
+interface MegaMenuFeaturedItem {
+  sku: string;
+  label: string;
+  fallbackImage: string;
+}
+
+interface MegaMenuRowLink {
+  key: CollectionKey;
+  label: string;
+  icon: MegaRowIcon;
+}
+
+const MEGA_MENUS: Record<
+  HoverMenuKey,
+  {
+    title: string;
+    featured: MegaMenuFeaturedItem[];
+    rows: MegaMenuRowLink[];
+  }
+> = {
+  AUDIO: {
+    title: "AUDIO",
+    featured: [
+      {
+        sku: "SKU-5",
+        label: "HEADPHONE (1) PRO",
+        fallbackImage:
+          "https://cdn.shopify.com/s/files/1/0376/5420/0459/files/headphone-1-pro-black.webp?v=1790058506&width=2000&height=2000&crop=center",
+      },
+      {
+        sku: "SKU-6",
+        label: "EAR (3A)",
+        fallbackImage:
+          "https://cdn.shopify.com/s/files/1/0376/5420/0459/files/product-thumbnail-pink.png?v=1782317092&width=1000&height=1000&crop=center",
+      },
+      {
+        sku: "SKU-13",
+        label: "HEADPHONE (A)",
+        fallbackImage:
+          "https://cdn.shopify.com/s/files/1/0376/5420/0459/files/headphone-a-yellow-3_4-view-thumbnail.webp?v=1788847550&width=2000&height=2000&crop=center",
+      },
+    ],
+    rows: [
+      { key: "AUDIO", label: "ALL AUDIO", icon: "arrow" },
+      { key: "HEADPHONES", label: "HEADPHONES", icon: "headphones" },
+      { key: "EARBUDS", label: "EARBUDS", icon: "earbuds" },
+      { key: "SPEAKERS", label: "SPEAKERS", icon: "speakers" },
+      { key: "ACCESSORIES", label: "ACCESSORIES", icon: "accessories" },
+      { key: "OFFERS", label: "OFFERS", icon: "offers" },
+    ],
+  },
+  PHONES: {
+    title: "PHONES",
+    featured: [
+      {
+        sku: "SKU-1",
+        label: "PHONE (4A) PRO",
+        fallbackImage:
+          "https://cdn.shopify.com/s/files/1/0376/5420/0459/files/Phone-4a-Pro-Pink.png?v=1771948206&width=2000&height=2000&crop=center",
+      },
+      {
+        sku: "SKU-2",
+        label: "PHONE (4A)",
+        fallbackImage:
+          "https://cdn.shopify.com/s/files/1/0376/5420/0459/files/Phone-4a-White.png?v=1771948069&width=2000&height=2000&crop=center",
+      },
+      {
+        sku: "SKU-8",
+        label: "PHONE (3)",
+        fallbackImage:
+          "https://cdn.shopify.com/s/files/1/0376/5420/0459/files/0000s_0011_Phone-3-white.png?v=1753434595&width=2000&height=2000&crop=center",
+      },
+    ],
+    rows: [
+      { key: "PHONES", label: "ALL PHONES", icon: "arrow" },
+      { key: "ACCESSORIES", label: "ACCESSORIES", icon: "accessories" },
+      { key: "OFFERS", label: "OFFERS", icon: "offers" },
+    ],
+  },
+};
+
+function renderMegaRowIcon(icon: MegaRowIcon) {
+  switch (icon) {
+    case "arrow":
+      return <ChevronRight className="w-3.5 h-3.5 text-black/70 shrink-0" />;
+    case "headphones":
+      return <Headphones className="w-3.5 h-3.5 text-black/70 shrink-0" />;
+    case "earbuds":
+      return <Ear className="w-3.5 h-3.5 text-black/70 shrink-0" />;
+    case "speakers":
+      return <Volume2 className="w-3.5 h-3.5 text-black/70 shrink-0" />;
+    case "accessories":
+      return <Plug className="w-3.5 h-3.5 text-black/70 shrink-0" />;
+    case "offers":
+      return <Zap className="w-3.5 h-3.5 text-black/70 shrink-0" />;
+  }
+}
 
 const OFFICIAL_MEDIA = {
   heroHeadphone1Pro:
@@ -79,12 +187,11 @@ const OFFICIAL_MEDIA = {
     "https://cdn.sanity.io/images/gtd4w1cq/production/f63ac0ee6f5c91f0509c081b251edb9e04702773-2000x1500.webp?auto=format&fit=min&w=1080&h=810",
 };
 
-const HEADER_LINKS: Array<{ key: CollectionKey; label: string }> = [
-  { key: "AUDIO", label: "AUDIO" },
-  { key: "PHONES", label: "PHONES" },
+const HEADER_LINKS: Array<{ key: CollectionKey; label: string; hoverMenu?: HoverMenuKey }> = [
+  { key: "AUDIO", label: "AUDIO", hoverMenu: "AUDIO" },
+  { key: "PHONES", label: "PHONES", hoverMenu: "PHONES" },
   { key: "WATCHES", label: "WATCHES" },
   { key: "CMF", label: "CMF" },
-  { key: "ACCESSORIES", label: "ACCESSORIES" },
   { key: "ALL", label: "SHOP ALL" },
 ];
 
@@ -98,6 +205,7 @@ const COLLECTION_TABS: Array<{ key: CollectionKey; label: string }> = [
   { key: "WATCHES", label: "WATCHES" },
   { key: "CMF", label: "CMF" },
   { key: "ACCESSORIES", label: "ACCESSORIES" },
+  { key: "OFFERS", label: "OFFERS" },
 ];
 
 const COLLECTION_TITLES: Record<CollectionKey, string> = {
@@ -110,6 +218,7 @@ const COLLECTION_TITLES: Record<CollectionKey, string> = {
   WATCHES: "WATCHES",
   CMF: "CMF BY NOTHING",
   ACCESSORIES: "ACCESSORIES",
+  OFFERS: "OFFERS",
 };
 
 const SHOP_CATEGORIES = [
@@ -142,6 +251,8 @@ function matchesCollection(p: Product, col: CollectionKey): boolean {
       return cat === "cmf" || tags.includes("cmf") || name.startsWith("cmf");
     case "ACCESSORIES":
       return cat === "accessories" || tags.includes("accessories") || name.includes("power");
+    case "OFFERS":
+      return p.old_price > p.price || p.sale_discount_pct > 0;
     default:
       return true;
   }
@@ -173,7 +284,44 @@ export default function ShopPage() {
   // Store navigation view: "home" shows full editorial landing + ALL PRODUCTS grid; "collection" focuses top collection bar
   const [viewMode, setViewMode] = useState<"home" | "collection">("home");
   const [activeCollection, setActiveCollection] = useState<CollectionKey>("ALL");
+  const [hoveredMenu, setHoveredMenu] = useState<HoverMenuKey | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [mobileSubMenu, setMobileSubMenu] = useState<HoverMenuKey | null>(null);
+  const hoverCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  function cancelHoverClose() {
+    if (hoverCloseTimer.current) {
+      clearTimeout(hoverCloseTimer.current);
+      hoverCloseTimer.current = null;
+    }
+  }
+
+  function openHoverMenu(key: HoverMenuKey) {
+    cancelHoverClose();
+    setHoveredMenu(key);
+  }
+
+  function scheduleHoverClose() {
+    cancelHoverClose();
+    hoverCloseTimer.current = setTimeout(() => {
+      setHoveredMenu(null);
+    }, 120);
+  }
+
+  useEffect(() => {
+    function handleEscape(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        setHoveredMenu(null);
+        setMobileMenuOpen(false);
+        setMobileSubMenu(null);
+      }
+    }
+    window.addEventListener("keydown", handleEscape);
+    return () => {
+      window.removeEventListener("keydown", handleEscape);
+      cancelHoverClose();
+    };
+  }, []);
 
   // Filter & Sort Modal state (matching nothing.tech)
   const [filterModalOpen, setFilterModalOpen] = useState(false);
@@ -197,6 +345,12 @@ export default function ShopPage() {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(""), 6000);
+    return () => clearTimeout(t);
+  }, [notice]);
 
   const fetchShopPage = useCallback(async (pageNum: number, append: boolean) => {
     if (append) setLoadingMore(true);
@@ -296,9 +450,12 @@ export default function ShopPage() {
   }, [allProducts, activeCollection, selectedColours, sortBy]);
 
   function openCollection(key: CollectionKey, focusCollectionView = true) {
+    cancelHoverClose();
+    setHoveredMenu(null);
     setActiveCollection(key);
     setSelectedColours([]);
     setMobileMenuOpen(false);
+    setMobileSubMenu(null);
     if (focusCollectionView) {
       setViewMode("collection");
       window.scrollTo({ top: 0, behavior: "smooth" });
@@ -309,14 +466,21 @@ export default function ShopPage() {
   }
 
   function openHome() {
+    cancelHoverClose();
+    setHoveredMenu(null);
     setViewMode("home");
     setActiveCollection("ALL");
     setSelectedColours([]);
     setMobileMenuOpen(false);
+    setMobileSubMenu(null);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   function openQuickViewBySku(sku: string) {
+    cancelHoverClose();
+    setHoveredMenu(null);
+    setMobileMenuOpen(false);
+    setMobileSubMenu(null);
     const found = productBySku.get(sku);
     if (found) {
       setQuickViewProduct(found);
@@ -421,14 +585,35 @@ export default function ShopPage() {
   const bagSubtotal = bag.reduce((s, i) => s + i.price * i.quantity, 0);
   const isStaff = Boolean(user && user.role !== "customer");
 
+  const activeMegaMenu = hoveredMenu ? MEGA_MENUS[hoveredMenu] : null;
+  const activeMobileMega = mobileSubMenu ? MEGA_MENUS[mobileSubMenu] : null;
+
   return (
     <div className="min-h-screen nothing-dot-canvas text-[#111111]">
-      {/* 1:1 nothing.tech Floating Dual-Bar Sticky Header */}
-      <header className="fixed top-2 left-1/2 -translate-x-1/2 z-50 w-[calc(100%-16px)] max-w-[720px] flex flex-col gap-2">
+      {/* Dimmed Backdrop for Hover Mega-Menu / Mobile Nav Drawer */}
+      {(hoveredMenu || mobileMenuOpen) && (
+        <div
+          aria-hidden="true"
+          onClick={() => {
+            cancelHoverClose();
+            setHoveredMenu(null);
+            setMobileMenuOpen(false);
+            setMobileSubMenu(null);
+          }}
+          className="fixed inset-0 z-40 bg-black/35 backdrop-blur-[1px] transition-opacity"
+        />
+      )}
+
+      {/* 1:1 nothing.tech Floating Dual-Bar Sticky Header + Mega-Menus */}
+      <header
+        onMouseEnter={cancelHoverClose}
+        onMouseLeave={scheduleHoverClose}
+        className="fixed top-2 left-1/2 -translate-x-1/2 z-50 w-[calc(100%-16px)] max-w-[720px] flex flex-col gap-2"
+      >
         {/* Announcement Strip */}
         <button
           type="button"
-          onClick={() => openCollection("ALL", true)}
+          onClick={() => openCollection("OFFERS", true)}
           className="w-full rounded-[4px] bg-[#FFCC00] px-4 py-[7px] text-center font-mono text-[11px] uppercase tracking-[0.04em] text-black hover:bg-[#f2c200] transition-colors"
         >
           FREE STANDARD DELIVERY &amp; 30-DAY RETURNS ON ALL HARDWARE
@@ -436,35 +621,43 @@ export default function ShopPage() {
 
         {/* Main Frosted Nav Bar */}
         <div className="rounded-[4px] bg-white/85 backdrop-blur-md text-black px-4 py-3 flex items-center justify-between gap-4 border border-black/5">
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen((v) => !v)}
-              aria-label="Toggle navigation menu"
-              className="md:hidden h-8 w-8 flex items-center justify-center rounded-[4px] hover:bg-black/5"
-            >
-              {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
-            </button>
-
-            <button
-              type="button"
-              onClick={openHome}
-              className="font-doto text-[16px] sm:text-[18px] font-bold tracking-[0.04em] text-black uppercase whitespace-nowrap"
-            >
-              NOTHING (R)
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={openHome}
+            className="font-doto text-[16px] sm:text-[18px] font-bold tracking-[0.04em] text-black uppercase whitespace-nowrap"
+          >
+            NOTHING (R)
+          </button>
 
           <nav aria-label="Store categories" className="hidden md:flex items-center gap-5">
             {HEADER_LINKS.map((item) => {
-              const active = viewMode === "collection" && activeCollection === item.key;
+              const active =
+                hoveredMenu === item.hoverMenu ||
+                (!hoveredMenu && viewMode === "collection" && activeCollection === item.key);
+              const dimmed = Boolean(hoveredMenu && hoveredMenu !== item.hoverMenu);
               return (
                 <button
                   key={item.key}
                   type="button"
+                  aria-expanded={item.hoverMenu ? hoveredMenu === item.hoverMenu : undefined}
+                  aria-haspopup={item.hoverMenu ? "true" : undefined}
+                  onMouseEnter={() => {
+                    if (item.hoverMenu) openHoverMenu(item.hoverMenu);
+                    else {
+                      cancelHoverClose();
+                      setHoveredMenu(null);
+                    }
+                  }}
+                  onFocus={() => {
+                    if (item.hoverMenu) openHoverMenu(item.hoverMenu);
+                  }}
                   onClick={() => openCollection(item.key, true)}
                   className={`font-mono text-[12px] uppercase tracking-[0.04em] whitespace-nowrap transition-colors ${
-                    active ? "text-black underline underline-offset-4" : "text-[#404040] hover:text-black"
+                    active
+                      ? "text-black font-semibold"
+                      : dimmed
+                        ? "text-black/45 hover:text-black"
+                        : "text-[#404040] hover:text-black"
                   }`}
                 >
                   {item.label}
@@ -504,33 +697,177 @@ export default function ShopPage() {
               <User className="w-4 h-4" />
               {user && orders.length > 0 && <span className="hidden sm:inline tabular-nums">({orders.length})</span>}
             </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen((v) => {
+                  const next = !v;
+                  if (!next) setMobileSubMenu(null);
+                  return next;
+                });
+              }}
+              aria-label={mobileMenuOpen ? "Close navigation menu" : "Open navigation menu"}
+              className="md:hidden h-8 w-8 flex items-center justify-center rounded-[4px] text-black hover:bg-black/5"
+            >
+              {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+            </button>
           </div>
         </div>
 
-        {/* Mobile Nav Sheet */}
-        {mobileMenuOpen && (
-          <div className="md:hidden rounded-[4px] bg-white/95 backdrop-blur-md text-black p-4 border border-black/10 space-y-2">
-            <div className="grid grid-cols-2 gap-1.5">
-              {HEADER_LINKS.map((item) => (
-                <button
-                  key={item.key}
-                  type="button"
-                  onClick={() => openCollection(item.key, true)}
-                  className={`h-10 px-3 rounded-[4px] text-left font-mono text-xs uppercase ${
-                    viewMode === "collection" && activeCollection === item.key
-                      ? "bg-black text-white"
-                      : "bg-[#EFEFEF] text-black"
-                  }`}
-                >
-                  {item.label}
-                </button>
-              ))}
+        {/* Desktop Hover Mega-Menu Panel (1:1 nothing.tech AUDIO / PHONES) */}
+        {activeMegaMenu && (
+          <div
+            role="region"
+            aria-label={`${activeMegaMenu.title} featured menu`}
+            onMouseEnter={cancelHoverClose}
+            className="hidden md:block rounded-[4px] bg-[#E4E4E4]/95 backdrop-blur-md text-black p-4 border border-black/5"
+          >
+            <div className="font-mono text-[12px] uppercase tracking-[0.06em] text-black mb-3">
+              {activeMegaMenu.title}
             </div>
-            <div className="pt-2 border-t border-black/10 flex items-center justify-between text-xs font-mono uppercase">
-              <button type="button" onClick={() => { setMobileMenuOpen(false); setAccountOpen(true); }}>
+
+            <div className="grid grid-cols-12 gap-3">
+              <div className="col-span-9 grid grid-cols-3 gap-2.5">
+                {activeMegaMenu.featured.map((item) => {
+                  const liveProd = productBySku.get(item.sku);
+                  return (
+                    <button
+                      key={item.sku}
+                      type="button"
+                      onClick={() => openQuickViewBySku(item.sku)}
+                      className="text-left group"
+                    >
+                      <div className="aspect-square w-full bg-[#F3F3F3] rounded-[4px] flex items-center justify-center p-4 overflow-hidden">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={liveProd?.image_url || item.fallbackImage}
+                          alt={item.label}
+                          className="w-full h-full object-contain group-hover:scale-[1.03] transition-transform duration-300"
+                        />
+                      </div>
+                      <div className="mt-2 font-mono text-[11px] uppercase tracking-[0.04em] text-[#222222] truncate">
+                        {item.label}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="col-span-3 flex flex-col gap-1.5">
+                {activeMegaMenu.rows.map((row) => (
+                  <button
+                    key={row.label}
+                    type="button"
+                    onClick={() => openCollection(row.key, true)}
+                    className="w-full flex items-center justify-between px-3 py-2.5 rounded-[4px] bg-[#F3F3F3] hover:bg-white transition-colors font-mono text-[11px] uppercase tracking-[0.04em] text-black text-left"
+                  >
+                    <span>{row.label}</span>
+                    {renderMegaRowIcon(row.icon)}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Mobile 2-Level Drill-Down Navigation Sheet (1:1 nothing.tech) */}
+        {mobileMenuOpen && (
+          <div className="md:hidden rounded-[4px] bg-[#E4E4E4]/95 backdrop-blur-md text-black p-4 border border-black/5 min-h-[calc(100svh-120px)] max-h-[calc(100svh-120px)] overflow-y-auto flex flex-col justify-between">
+            {!activeMobileMega ? (
+              <nav aria-label="Mobile store categories" className="flex flex-col gap-3 pt-1">
+                {HEADER_LINKS.map((item) => (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => {
+                      if (item.hoverMenu) {
+                        setMobileSubMenu(item.hoverMenu);
+                      } else {
+                        openCollection(item.key, true);
+                      }
+                    }}
+                    className="flex items-center gap-3 py-1 text-left font-doto text-[26px] leading-[1.15] tracking-[0.06em] uppercase text-black"
+                  >
+                    <span>{item.label}</span>
+                    {item.hoverMenu && <ChevronRight className="w-5 h-5 text-black/60" />}
+                  </button>
+                ))}
+              </nav>
+            ) : (
+              <div>
+                <div className="relative flex items-center justify-center pb-4">
+                  <button
+                    type="button"
+                    onClick={() => setMobileSubMenu(null)}
+                    aria-label="Back to navigation menu"
+                    className="absolute left-0 h-8 w-8 flex items-center justify-start text-black/80 hover:text-black"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+                  <span className="font-mono text-[12px] uppercase tracking-[0.06em] text-black">
+                    {activeMobileMega.title}
+                  </span>
+                </div>
+
+                <div className="flex gap-2.5 overflow-x-auto pb-3 -mx-1 px-1 snap-x">
+                  {activeMobileMega.featured.map((item) => {
+                    const liveProd = productBySku.get(item.sku);
+                    return (
+                      <button
+                        key={item.sku}
+                        type="button"
+                        onClick={() => openQuickViewBySku(item.sku)}
+                        className="shrink-0 w-[162px] snap-start text-left group"
+                      >
+                        <div className="aspect-square w-full bg-[#F3F3F3] rounded-[4px] flex items-center justify-center p-3 overflow-hidden">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={liveProd?.image_url || item.fallbackImage}
+                            alt={item.label}
+                            className="w-full h-full object-contain group-hover:scale-[1.03] transition-transform duration-300"
+                          />
+                        </div>
+                        <div className="mt-2 font-mono text-[11px] uppercase tracking-[0.04em] text-[#222222] truncate">
+                          {item.label}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="mt-3 flex flex-col gap-1.5">
+                  {activeMobileMega.rows.map((row) => (
+                    <button
+                      key={row.label}
+                      type="button"
+                      onClick={() => openCollection(row.key, true)}
+                      className="w-full flex items-center justify-between px-3.5 py-3 rounded-[4px] bg-[#F3F3F3] hover:bg-white transition-colors font-mono text-[11px] uppercase tracking-[0.04em] text-black text-left"
+                    >
+                      <span>{row.label}</span>
+                      {renderMegaRowIcon(row.icon)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="pt-4 mt-6 border-t border-black/10 flex items-center justify-between text-[11px] font-mono uppercase text-black/80">
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  setMobileSubMenu(null);
+                  setAccountOpen(true);
+                }}
+              >
                 MY ORDERS ({orders.length})
               </button>
-              {isStaff && <Link href="/">CONSOLE</Link>}
+              {isStaff && (
+                <Link href="/" className="hover:text-black">
+                  CONSOLE
+                </Link>
+              )}
             </div>
           </div>
         )}
@@ -538,9 +875,22 @@ export default function ShopPage() {
 
       {/* Status Notice Banner */}
       {(notice || error) && (
-        <div className="fixed bottom-4 right-4 z-50 max-w-md rounded-[6px] border border-black/15 bg-white px-4 py-3 text-xs font-mono text-black shadow-none">
-          {notice && <div className="text-[#246B34]">{notice}</div>}
-          {error && <div className="text-[#C8161E]">[ERROR: {error}]</div>}
+        <div className="fixed bottom-4 right-4 z-50 max-w-md rounded-[6px] border border-black/15 bg-white px-4 py-3 text-xs font-mono text-black shadow-none flex items-start gap-3">
+          <div className="flex-1">
+            {notice && <div className="text-[#246B34]">{notice}</div>}
+            {error && <div className="text-[#C8161E]">[ERROR: {error}]</div>}
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setNotice("");
+              setError("");
+            }}
+            aria-label="Dismiss notification"
+            className="text-black/50 hover:text-black"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
 
@@ -561,11 +911,11 @@ export default function ShopPage() {
             />
 
             <div className="relative z-10 w-full max-w-[1440px] mx-auto px-6 sm:px-8 pb-10 sm:pb-14">
-              <div className="max-w-[600px] space-y-4">
+              <div className="max-w-[580px] space-y-4">
                 <div className="font-doto text-sm sm:text-base uppercase tracking-[0.08em] text-white/95">
                   HEADPHONE ( 1 ) PRO
                 </div>
-                <h1 className="font-ntype text-4xl sm:text-5xl lg:text-[52px] leading-[1.06] text-white">
+                <h1 className="font-ntype text-4xl sm:text-5xl lg:text-[48px] leading-[1.08] text-white">
                   Studio-level precision for our most advanced headphone ever.
                 </h1>
                 <button
