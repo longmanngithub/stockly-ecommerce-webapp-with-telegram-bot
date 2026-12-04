@@ -69,7 +69,10 @@ export async function POST(req: NextRequest) {
     if (simRes.ok && token !== "") {
       const reply = (await simRes.json()) as {
         text: string;
-        buttons?: Array<Array<{ label: string; callbackData: string }>>;
+        parseMode?: "HTML";
+        buttons?: Array<
+          Array<{ label: string; callbackData?: string; webAppUrl?: string; url?: string }>
+        >;
       };
       await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
         method: "POST",
@@ -77,10 +80,17 @@ export async function POST(req: NextRequest) {
         body: JSON.stringify({
           chat_id: chatId,
           text: reply.text,
+          parse_mode: reply.parseMode || "HTML",
           reply_markup: reply.buttons
             ? {
                 inline_keyboard: reply.buttons.map((row) =>
-                  row.map((b) => ({ text: b.label, callback_data: b.callbackData }))
+                  row.map((b) =>
+                    b.webAppUrl
+                      ? { text: b.label, web_app: { url: b.webAppUrl } }
+                      : b.url
+                      ? { text: b.label, url: b.url }
+                      : { text: b.label, callback_data: b.callbackData || "noop" }
+                  )
                 ),
               }
             : undefined,

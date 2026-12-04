@@ -255,4 +255,75 @@ class EnterpriseAuthAndRbacTest extends TestCase
         // Reusing same code must fail
         $this->postJson('/api/auth/telegram-code/verify', ['code' => $code])->assertStatus(401);
     }
+
+    public function test_telegram_webapp_auto_auth_and_identity_lookup(): void
+    {
+        config(['services.telegram.token' => '123456:TEST_BOT_TOKEN']);
+        config(['services.telegram.admin_chat_ids' => ['777000']]);
+        config(['services.internal_secret' => 'internal-test-secret']);
+
+        // Create an existing super_admin linked to chat_id 888999 to verify role preservation
+        $partner = Partner::create([
+            'name' => 'Root Operator',
+            'email' => 'root-ops@stockly.io',
+            'country_code' => 'US',
+            'telegram_chat_id' => '888999',
+        ]);
+        User::create([
+            'name' => 'Root Operator',
+            'email' => 'root-ops@stockly.io',
+            'password' => 'SuperOperatorVault#2026!',
+            'role' => UserRole::SuperAdmin,
+            'partner_id' => $partner->id,
+        ]);
+
+        // Helper closure to sign Telegram Mini App initData with "WebAppData"
+        $signInitData = function (array $tgUser, int $authDate): string {
+            $params = [
+                'auth_date' => (string) $authDate,
+                'query_id' => 'AAHdF6IQAAAAAN0XohDhrOrc',
+                'user' => json_encode($tgUser, JSON_UNESCAPED_SLASHES),
+            ];
+            ksort($params, SORT_STRING);
+            $pairs = [];
+            foreach ($params as $k => $v) {
+                $pairs[] = "{$k}={$v}";
+            }
+            $secretKey = hash_hmac('sha256', '123456:TEST_BOT_TOKEN', 'WebAppData', true);
+            $params['hash'] = hash_hmac('sha256', implode("\n", $pairs), $secretKey);
+            return http_build_query($params);
+        };
+
+        // 1. Linked super_admin authenticating via Mini App must keep super_admin (never downgraded)
+        $validSuperAdminInit = $signInitData(['id' => 888999, 'first_name' => 'Root', 'username' => 'root_ops'], time());
+        $saRes = $this->postJson('/api/auth/telegram-webapp', ['init_data' => $validSuperAdminInit])->assertOk();
+        $saRes->assertJsonPath('user.role', 'super_admin');
+        $this->assertNotEmpty($saRes->json('token'));
+
+        // 2. Customer authenticating via Mini App auto-provisions customer session
+        $validCustInit = $signInitData(['id' => 444222, 'first_name' => 'Alice', 'last_name' => 'Customer'], time());
+        $custRes = $this->postJson('/api/auth/telegram-webapp', ['init_data' => $validCustInit])->assertOk();
+        $custRes->assertJsonPath('user.role', 'customer');
+
+        // 3. Tampered signature & expired auth_date rejected with 401
+        $this->postJson('/api/auth/telegram-webapp', ['init_data' => $validCustInit . 'tamper'])->assertStatus(401);
+        $expiredInit = $signInitData(['id' => 444222, 'first_name' => 'Alice'], time() - 90000);
+        $this->postJson('/api/auth/telegram-webapp', ['init_data' => $expiredInit])->assertStatus(401);
+
+        // 4. Internal identity lookup endpoint reflects role-adaptive staff/customer state
+        $this->getJson('/api/auth/telegram-identity?chat_id=888999')
+            ->assertStatus(401);
+
+        $this->getJson('/api/auth/telegram-identity?chat_id=888999', ['X-Internal-Secret' => 'internal-test-secret'])
+            ->assertOk()
+            ->assertJsonPath('linked', true)
+            ->assertJsonPath('is_staff', true)
+            ->assertJsonPath('role', 'super_admin');
+
+        $this->getJson('/api/auth/telegram-identity?chat_id=444222', ['X-Internal-Secret' => 'internal-test-secret'])
+            ->assertOk()
+            ->assertJsonPath('linked', true)
+            ->assertJsonPath('is_staff', false)
+            ->assertJsonPath('role', 'customer');
+    }
 }

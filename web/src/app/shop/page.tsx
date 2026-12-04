@@ -407,7 +407,32 @@ export default function ShopPage() {
 
   useEffect(() => {
     loadAccountAndOrders();
+    const handleTgAuth = () => {
+      loadAccountAndOrders();
+    };
+    window.addEventListener("stockly:tg-auth", handleTgAuth);
+    return () => {
+      window.removeEventListener("stockly:tg-auth", handleTgAuth);
+    };
   }, [loadAccountAndOrders]);
+
+  const deepLinkAppliedRef = useRef(false);
+  useEffect(() => {
+    if (deepLinkAppliedRef.current || allProducts.length === 0) return;
+    const params = new URLSearchParams(window.location.search);
+    const q = (params.get("search") || "").trim();
+    if (!q) return;
+    deepLinkAppliedRef.current = true;
+    const qLower = q.toLowerCase();
+    const matched =
+      allProducts.find((p) => p.sku.toLowerCase() === qLower) ||
+      allProducts.find((p) => p.name.toLowerCase().includes(qLower));
+    if (matched) {
+      setViewMode("collection");
+      setQuickViewProduct(matched);
+      setQvQty(1);
+    }
+  }, [allProducts]);
 
   const sentinelRef = useInfiniteScroll({
     hasMore,

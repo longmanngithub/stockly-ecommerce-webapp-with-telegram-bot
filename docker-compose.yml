@@ -156,6 +156,7 @@ services:
       - "8090:8090"
     environment:
       BOT_HTTP_PORT: "8090"
+      WEB_URL: http://web:3000
       INVENTORY_URL: http://inventory:8080
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
       ORDERS_URL: http://orders:8000

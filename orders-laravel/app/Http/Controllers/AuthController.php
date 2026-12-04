@@ -6,6 +6,7 @@ use App\Enums\UserRole;
 use App\Models\AuthToken;
 use App\Models\Partner;
 use App\Models\PlatformSetting;
+use App\Models\SaleOrder;
 use App\Models\TelegramLoginCode;
 use App\Models\User;
 use App\Rules\StrongPassword;
@@ -355,6 +356,126 @@ final class AuthController extends Controller
     }
 
     /**
+     * Official Telegram Mini App (WebApp) initData verification (HMAC-SHA256 with "WebAppData").
+     */
+    public function telegramWebAppLogin(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'init_data' => ['required', 'string', 'min:10'],
+        ]);
+
+        $botToken = trim((string) config('services.telegram.token', ''));
+        if ($botToken === '') {
+            return response()->json([
+                'error' => 'telegram_not_configured',
+                'message' => 'Telegram Bot Token is not configured on the server.',
+            ], 503);
+        }
+
+        parse_str($data['init_data'], $params);
+        $hash = (string) ($params['hash'] ?? '');
+        if (!preg_match('/^[a-f0-9]{64}$/i', $hash)) {
+            return response()->json([
+                'error' => 'invalid_telegram_signature',
+                'message' => 'Invalid Telegram Mini App payload.',
+            ], 401);
+        }
+
+        unset($params['hash']);
+        $authDate = (int) ($params['auth_date'] ?? 0);
+        if ($authDate <= 0 || abs(time() - $authDate) > 86400) {
+            return response()->json([
+                'error' => 'telegram_auth_expired',
+                'message' => 'Telegram Mini App session expired. Please reopen from Telegram.',
+            ], 401);
+        }
+
+        ksort($params, SORT_STRING);
+        $checkFields = [];
+        foreach ($params as $key => $val) {
+            if (is_scalar($val)) {
+                $checkFields[] = "{$key}={$val}";
+            }
+        }
+        $dataCheckString = implode("\n", $checkFields);
+
+        $secretKey = hash_hmac('sha256', $botToken, 'WebAppData', true);
+        $expectedHash = hash_hmac('sha256', $dataCheckString, $secretKey);
+
+        if (!hash_equals($expectedHash, strtolower($hash))) {
+            return response()->json([
+                'error' => 'invalid_telegram_signature',
+                'message' => 'Telegram Mini App signature mismatch.',
+            ], 401);
+        }
+
+        $tgUser = json_decode((string) ($params['user'] ?? ''), true);
+        if (!is_array($tgUser) || empty($tgUser['id'])) {
+            return response()->json([
+                'error' => 'invalid_telegram_user',
+                'message' => 'Missing Telegram user profile in Mini App payload.',
+            ], 422);
+        }
+
+        $firstName = trim((string) ($tgUser['first_name'] ?? ''));
+        $lastName = trim((string) ($tgUser['last_name'] ?? ''));
+        $fullName = trim($firstName . ' ' . $lastName) ?: (string) ($tgUser['username'] ?? 'Telegram User');
+
+        $user = $this->findOrCreateTelegramUser(
+            (string) $tgUser['id'],
+            isset($tgUser['username']) ? (string) $tgUser['username'] : null,
+            $fullName
+        );
+        $issued = $this->issueToken($user, 'telegram-webapp');
+
+        AuditLogger::record('auth.telegram_webapp_login', 'user', (string) $user->id, [
+            'telegram_chat_id' => (string) $tgUser['id'],
+        ], $user, $request);
+
+        return response()->json([
+            'user' => $this->serializeUser($user),
+            'token' => $issued['plain'],
+            'expires_at' => $issued['expires_at']->toIso8601String(),
+        ]);
+    }
+
+    /**
+     * Internal Telegram chat identity lookup for role-adaptive bot UX.
+     */
+    public function telegramIdentity(Request $request): JsonResponse
+    {
+        $configuredSecret = trim((string) config('services.internal_secret', ''));
+        $providedSecret = trim((string) $request->header('X-Internal-Secret', ''));
+        if ($configuredSecret !== '' && !hash_equals($configuredSecret, $providedSecret)) {
+            return response()->json(['error' => 'unauthorized'], 401);
+        }
+
+        $data = $request->validate([
+            'chat_id' => ['required', 'string', 'max:64'],
+        ]);
+
+        $chatId = trim($data['chat_id']);
+        $adminIds = config('services.telegram.admin_chat_ids', []);
+        $inAdminAllowlist = in_array($chatId, $adminIds, true);
+
+        $partner = Partner::where('telegram_chat_id', $chatId)->first();
+        $user = $partner ? User::where('partner_id', $partner->id)->first() : null;
+        $ordersCount = $partner ? SaleOrder::where('partner_id', $partner->id)->count() : 0;
+
+        $isStaff = $inAdminAllowlist || ($user !== null && $user->role !== UserRole::Customer);
+        $resolvedRole = $user?->role?->value ?? ($inAdminAllowlist ? UserRole::Admin->value : UserRole::Customer->value);
+
+        return response()->json([
+            'linked' => $partner !== null,
+            'is_staff' => $isStaff,
+            'role' => $resolvedRole,
+            'name' => $user?->name ?? $partner?->name,
+            'email' => $partner?->email ?? $user?->email,
+            'orders_count' => $ordersCount,
+        ]);
+    }
+
+    /**
      * Issued internally by Telegram Bot `/login` command (requires X-Internal-Secret).
      */
     public function issueTelegramCode(Request $request): JsonResponse
@@ -454,7 +575,7 @@ final class AuthController extends Controller
                     'partner_id' => $partner->id,
                 ]
             );
-        } elseif ($role === UserRole::Admin && $user->role !== UserRole::Admin) {
+        } elseif ($role === UserRole::Admin && $user->role === UserRole::Customer) {
             $user->role = UserRole::Admin;
             $user->save();
         }

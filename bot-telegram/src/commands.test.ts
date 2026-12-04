@@ -17,6 +17,21 @@ function makeMockClient(): StocklyClient {
         reserved_qty: 0,
         min_qty: 30,
         is_low_stock: false,
+        image_url: "/products/phone-3a-pro.png",
+      },
+      {
+        id: 2,
+        sku: "SKU-2",
+        name: "Ear (3a)",
+        category_name: "Audio",
+        price: 99,
+        old_price: 99,
+        free_qty: 42,
+        qty_available: 42,
+        reserved_qty: 0,
+        min_qty: 10,
+        is_low_stock: false,
+        image_url: "/products/ear-3a.png",
       },
     ]),
     getProduct: vi.fn().mockResolvedValue({
@@ -175,5 +190,87 @@ describe("Telegram Bot Customer & Admin Commands", () => {
 
     const rep = await handleBotCommand("/replenish", adminCtx, client);
     expect(rep.text).toContain("PO00001");
+  });
+
+  it("supports role-adaptive welcome, visual product pagination, conversational prompts, and HTML safety", async () => {
+    const client = makeMockClient();
+
+    // 1. Customer /start hides admin controls & skips web_app buttons on non-HTTPS URLs
+    const custStart = await handleBotCommand(
+      "/start",
+      { chatId: "1001", adminChatIds: ["9999"], frontendUrl: "http://localhost:3000" },
+      client
+    );
+    expect(custStart.keyboardMode).toBe("customer");
+    expect(custStart.text).toContain("HARDWARE STORE");
+    expect(custStart.text).not.toContain("/admin_stats");
+    const hasWebAppLocal = (custStart.buttons || []).flat().some((b) => Boolean(b.webAppUrl));
+    expect(hasWebAppLocal).toBe(false);
+
+    // 2. HTTPS frontendUrl enables Mini App openers & Admin Ops mode switches cleanly
+    const adminHttpsStart = await handleBotCommand(
+      "/start",
+      { chatId: "9999", adminChatIds: ["9999"], frontendUrl: "https://stockly.ngrok-free.app" },
+      client
+    );
+    expect(adminHttpsStart.keyboardMode).toBe("admin_ops");
+    expect(
+      (adminHttpsStart.buttons || []).flat().some((b) => b.webAppUrl === "https://stockly.ngrok-free.app/")
+    ).toBe(true);
+
+    const switched = await handleBotCommand(
+      "/mode shop",
+      { chatId: "9999", adminChatIds: ["9999"], mode: "ops", frontendUrl: "https://stockly.ngrok-free.app" },
+      client
+    );
+    expect(switched.keyboardMode).toBe("admin_shop");
+
+    // 3. Visual product card carousel with pagination & editInPlace
+    const card0 = await handleBotCommand(
+      "/products",
+      { chatId: "1001", adminChatIds: ["9999"], frontendUrl: "https://stockly.ngrok-free.app" },
+      client
+    );
+    expect(card0.photoUrl).toBe("/products/phone-3a-pro.png");
+    expect(card0.text).toContain("Card 1/2");
+    expect(card0.editInPlace).toBe(false);
+
+    const card1 = await handleBotCommand(
+      "cat:view:1:",
+      { chatId: "1001", adminChatIds: ["9999"], frontendUrl: "https://stockly.ngrok-free.app" },
+      client
+    );
+    expect(card1.photoUrl).toBe("/products/ear-3a.png");
+    expect(card1.text).toContain("Card 2/2");
+    expect(card1.editInPlace).toBe(true);
+
+    // 4. Conversational keyboard search prompt & pending resolution
+    const searchPrompt = await handleBotCommand(
+      "🔍 Search",
+      { chatId: "1001", adminChatIds: ["9999"] },
+      client
+    );
+    expect(searchPrompt.setPending).toEqual({ action: "search" });
+
+    const searchResult = await handleBotCommand(
+      "Ear",
+      {
+        chatId: "1001",
+        adminChatIds: ["9999"],
+        pendingState: { action: "search", expiresAt: Date.now() + 60000 },
+      },
+      client
+    );
+    expect(searchResult.setPending).toBeNull();
+    expect(client.listProducts).toHaveBeenCalledWith("Ear");
+
+    // 5. HTML escaping prevents tag injection in catalog searches
+    const emptySearch = await handleBotCommand(
+      "/products <script>alert(1)</script>",
+      { chatId: "1001", adminChatIds: ["9999"] },
+      { ...client, listProducts: vi.fn().mockResolvedValue([]) }
+    );
+    expect(emptySearch.text).toContain("&lt;script&gt;");
+    expect(emptySearch.text).not.toContain("<script>");
   });
 });

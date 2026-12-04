@@ -10,6 +10,16 @@ export interface ProductDTO {
   reserved_qty: number;
   min_qty: number;
   is_low_stock: boolean;
+  image_url?: string;
+}
+
+export interface TelegramIdentityDTO {
+  linked: boolean;
+  is_staff: boolean;
+  role: string;
+  name?: string | null;
+  email?: string | null;
+  orders_count: number;
 }
 
 export interface PriceDTO {
@@ -83,6 +93,7 @@ export interface StocklyClient {
   getSummary(): Promise<SummaryDTO>;
   listSuppliers(): Promise<Array<{ id: number; name: string; code: string; lead_time_days: number; sku_count?: number }>>;
   runReplenishment(): Promise<{ items_ordered: number; purchase_orders: Array<{ name: string; supplier_name: string; amount_total: number }> }>;
+  getTelegramIdentity?(chatId: string): Promise<TelegramIdentityDTO>;
 }
 
 async function fetchJson<T>(url: string, init?: RequestInit, internalSecret?: string): Promise<T> {
@@ -207,6 +218,11 @@ export function createHttpStocklyClient(urls?: {
       return call<{ items_ordered: number; purchase_orders: Array<{ name: string; supplier_name: string; amount_total: number }> }>(
         `${inventoryUrl}/api/v1/replenishment/run`,
         { method: "POST" }
+      );
+    },
+    getTelegramIdentity(chatId: string) {
+      return call<TelegramIdentityDTO>(
+        `${ordersUrl}/api/auth/telegram-identity?chat_id=${encodeURIComponent(chatId)}`
       );
     },
   };

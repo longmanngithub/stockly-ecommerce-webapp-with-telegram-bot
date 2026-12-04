@@ -51,6 +51,8 @@ Route::prefix('auth')->group(function (): void {
         Route::post('/register', [AuthController::class, 'register']);
         Route::post('/login', [AuthController::class, 'login']);
         Route::post('/telegram', [AuthController::class, 'telegramWidgetLogin']);
+        Route::post('/telegram-webapp', [AuthController::class, 'telegramWebAppLogin']);
+        Route::get('/telegram-identity', [AuthController::class, 'telegramIdentity']);
         Route::post('/telegram-code/issue', [AuthController::class, 'issueTelegramCode']);
         Route::post('/telegram-code/verify', [AuthController::class, 'verifyTelegramCode']);
     });

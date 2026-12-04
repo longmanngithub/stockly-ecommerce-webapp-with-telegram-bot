@@ -2,10 +2,12 @@
 
 namespace App\Http\Controllers;
 
+use App\Jobs\SendTelegramNotificationJob;
 use App\Models\AuthToken;
 use App\Models\SaleOrder;
 use App\Models\ScheduledJob;
 use App\Services\AuditLogger;
+use App\Services\TelegramNotifier;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
@@ -40,7 +42,29 @@ final class ScheduledJobController extends Controller
                 $res = Http::baseUrl($invUrl)->timeout(5)
                     ->withHeaders($secret ? ['X-Internal-Secret' => $secret] : [])
                     ->post('/api/v1/replenishment/run');
-                $output = 'Generated ' . (int) ($res->json('items_ordered') ?? 0) . ' replenishment lines';
+                $itemsOrdered = (int) ($res->json('items_ordered') ?? 0);
+                $output = "Generated {$itemsOrdered} replenishment lines";
+                if ($itemsOrdered > 0) {
+                    $pos = $res->json('purchase_orders') ?? [];
+                    $lines = array_slice(array_map(
+                        fn ($p) => '• <code>' . e($p['name'] ?? 'PO') . '</code> → ' . e($p['supplier_name'] ?? '') . ' ($' . number_format((float) ($p['amount_total'] ?? 0), 2) . ')',
+                        is_array($pos) ? $pos : []
+                    ), 0, 5);
+                    $buttons = [[['text' => '📦 Inventory', 'callback_data' => '/admin_inventory']]];
+                    if ($openErp = TelegramNotifier::buildWebAppButton('📊 Open Purchasing', '/purchasing')) {
+                        $buttons[] = [$openErp];
+                    }
+                    SendTelegramNotificationJob::dispatch(
+                        '',
+                        "Auto-Replenishment: {$itemsOrdered} SKUs",
+                        "🔄 <b>AUTO-REPLENISHMENT TRIGGERED</b>\n━━━━━━━━━━━━━━\n"
+                        . "Lines generated: <b>{$itemsOrdered}</b>\n"
+                        . implode("\n", $lines),
+                        true,
+                        null,
+                        $buttons
+                    );
+                }
             } elseif ($code === 'expire_quotations') {
                 $count = SaleOrder::where('state', 'draft')
                     ->whereNotNull('validity_date')

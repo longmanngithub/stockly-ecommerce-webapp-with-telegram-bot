@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import Script from "next/script";
+import { TelegramWebAppBootstrap } from "@/components/TelegramWebAppBootstrap";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -43,6 +45,11 @@ export default function RootLayout({
         }
         className="antialiased"
       >
+        <Script
+          src="https://telegram.org/js/telegram-web-app.js"
+          strategy="afterInteractive"
+        />
+        <TelegramWebAppBootstrap />
         {children}
       </body>
     </html>

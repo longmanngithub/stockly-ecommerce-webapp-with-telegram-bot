@@ -10,13 +10,16 @@ import { api, parseApiError, type NotificationItem, type Product } from "@/lib/a
 const CUSTOMER_COMMANDS = [
   "/start",
   "/products",
+  "/search",
   "/stock SKU-1",
   "/order SKU-1 1",
   "/myorders",
+  "/account",
   "/login",
 ];
 
 const ADMIN_COMMANDS = [
+  "/admin",
   "/neworders",
   "/inventory",
   "/lowstock",
@@ -24,6 +27,7 @@ const ADMIN_COMMANDS = [
   "/replenish",
   "/daily",
   "/stats",
+  "/mode shop",
 ];
 
 export default function BotPage() {
@@ -66,7 +70,7 @@ export default function BotPage() {
           id: Date.now(),
           command: cmd,
           role: res.role || role,
-          reply: res.text || res.reply || "",
+          reply: res.plainText || res.text || res.reply || "",
         },
         ...prev,
       ]);

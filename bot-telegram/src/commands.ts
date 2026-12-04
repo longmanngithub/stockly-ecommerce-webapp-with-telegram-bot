@@ -1,19 +1,165 @@
-import type { StocklyClient } from "./api.js";
+import type { StocklyClient, TelegramIdentityDTO } from "./api.js";
+import {
+  escHtml,
+  formatAccountCard,
+  formatAdminQuants,
+  formatCatalogList,
+  formatDailySalesCard,
+  formatLowStockAlerts,
+  formatOrderConfirmedCard,
+  formatOrderListCard,
+  formatOrderTrackCard,
+  formatPriceCard,
+  formatProductCard,
+  formatStockCard,
+  formatSummaryStatsCard,
+  formatSuppliersCard,
+  formatWelcomeCard,
+  money,
+  stripHtml,
+} from "./format.js";
+
+export type PendingAction = "search" | "track" | "link";
 
 export interface BotContextInfo {
   chatId: string;
   username?: string;
   firstName?: string;
   adminChatIds: string[];
+  frontendUrl?: string;
+  mode?: "shop" | "ops";
+  identity?: TelegramIdentityDTO;
+  pendingState?: { action: PendingAction; expiresAt: number } | null;
+}
+
+export interface CommandButton {
+  label: string;
+  callbackData?: string;
+  webAppUrl?: string;
+  url?: string;
 }
 
 export interface CommandReply {
   text: string;
-  buttons?: Array<Array<{ label: string; callbackData: string }>>;
+  plainText?: string;
+  parseMode?: "HTML";
+  photoUrl?: string;
+  editInPlace?: boolean;
+  buttons?: Array<Array<CommandButton>>;
+  keyboardMode?: "customer" | "admin_ops" | "admin_shop";
+  setPending?: { action: PendingAction } | null;
 }
 
 export function isAdminChat(chatId: string, adminChatIds: string[]): boolean {
   return adminChatIds.includes(String(chatId).trim());
+}
+
+export function isStaffUser(ctx: BotContextInfo): boolean {
+  return isAdminChat(ctx.chatId, ctx.adminChatIds) || Boolean(ctx.identity?.is_staff);
+}
+
+export function isHttpsUrl(url?: string): boolean {
+  return Boolean(url && url.trim().toLowerCase().startsWith("https://"));
+}
+
+export function buildWebAppUrl(ctx: BotContextInfo, path = "/"): string | undefined {
+  if (!isHttpsUrl(ctx.frontendUrl)) return undefined;
+  const base = ctx.frontendUrl!.trim().replace(/\/$/, "");
+  const normalizedPath = path.startsWith("/") ? path : `/${path}`;
+  return `${base}${normalizedPath}`;
+}
+
+function finalizeReply(reply: Omit<CommandReply, "plainText" | "parseMode">): CommandReply {
+  return {
+    ...reply,
+    parseMode: "HTML",
+    plainText: stripHtml(reply.text),
+  };
+}
+
+const KEYBOARD_ALIASES: Record<string, string> = {
+  "🛍 open shop": "/products",
+  "📦 browse catalog": "/products",
+  "🔍 search": "/search",
+  "🧾 my orders": "/orders",
+  "📍 track order": "/track_prompt",
+  "👤 account": "/account",
+  "📊 open erp": "/admin_stats",
+  "📋 recent orders": "/admin_orders",
+  "📦 inventory": "/admin_inventory",
+  "⚠️ low stock": "/admin_lowstock",
+  "🔄 replenish": "/replenish",
+  "📊 kpi stats": "/admin_stats",
+  "🛍 switch to shop": "/mode shop",
+  "⚙️ operations mode": "/mode ops",
+  "⚙️ ops mode": "/mode ops",
+};
+
+function sanitizeCallbackFilter(filter: string): string {
+  return filter.replace(/[:\n\r]/g, " ").trim().slice(0, 32);
+}
+
+async function buildProductCardReply(
+  filter: string,
+  requestedIdx: number,
+  editInPlace: boolean,
+  ctx: BotContextInfo,
+  client: StocklyClient
+): Promise<CommandReply> {
+  const safeFilter = sanitizeCallbackFilter(filter);
+  const products = await client.listProducts(safeFilter || undefined);
+  if (products.length === 0) {
+    return finalizeReply({
+      text: safeFilter
+        ? `🔍 No products matched <code>${escHtml(safeFilter)}</code>.\n\nTry a shorter keyword or open the full storefront.`
+        : "No active products available right now.",
+      buttons: [
+        [
+          { label: "📦 Full Catalog", callbackData: "cat:view:0:" },
+          { label: "🔍 Search Again", callbackData: "cb:prompt_search" },
+        ],
+      ],
+    });
+  }
+
+  const total = products.length;
+  const idx = ((requestedIdx % total) + total) % total;
+  const p = products[idx];
+  const prevIdx = (idx - 1 + total) % total;
+  const nextIdx = (idx + 1) % total;
+
+  const buttons: Array<Array<CommandButton>> = [];
+  if (total > 1) {
+    buttons.push([
+      { label: "◀ Prev", callbackData: `cat:view:${prevIdx}:${safeFilter}` },
+      { label: `${idx + 1} / ${total}`, callbackData: "noop" },
+      { label: "Next ▶", callbackData: `cat:view:${nextIdx}:${safeFilter}` },
+    ]);
+  }
+
+  const actionRow: Array<CommandButton> = [];
+  if (p.free_qty > 0) {
+    actionRow.push({ label: `🛒 Order 1× ${p.sku}`, callbackData: `/order ${p.sku} 1` });
+  } else {
+    actionRow.push({ label: `📦 Check Stock`, callbackData: `/stock ${p.sku}` });
+  }
+  actionRow.push({ label: "💰 Qty Price (5×)", callbackData: `/price ${p.sku} 5` });
+  buttons.push(actionRow);
+
+  const footerRow: Array<CommandButton> = [];
+  const shopDeepLink = buildWebAppUrl(ctx, `/shop?search=${encodeURIComponent(p.sku)}`);
+  if (shopDeepLink) {
+    footerRow.push({ label: "🛍 Open in Shop", webAppUrl: shopDeepLink });
+  }
+  footerRow.push({ label: "📋 Compact List", callbackData: `cat:list:${safeFilter}` });
+  buttons.push(footerRow);
+
+  return finalizeReply({
+    text: formatProductCard(p, idx, total),
+    photoUrl: p.image_url,
+    editInPlace,
+    buttons,
+  });
 }
 
 export async function handleBotCommand(
@@ -22,50 +168,219 @@ export async function handleBotCommand(
   client: StocklyClient
 ): Promise<CommandReply> {
   const trimmed = rawInput.trim();
-  const [rawCmd, ...args] = trimmed.split(/\s+/);
-  const cmd = (rawCmd || "").split("@")[0].toLowerCase();
+  const isStaff = isStaffUser(ctx);
+  const currentMode: "shop" | "ops" =
+    ctx.mode && !(ctx.mode === "ops" && !isStaff) ? ctx.mode : isStaff ? "ops" : "shop";
+  const keyboardMode: "customer" | "admin_ops" | "admin_shop" = !isStaff
+    ? "customer"
+    : currentMode === "shop"
+    ? "admin_shop"
+    : "admin_ops";
 
   try {
+    // 1. Handle internal callback actions first
+    if (trimmed === "noop") {
+      return finalizeReply({ text: "OK" });
+    }
+
+    if (trimmed === "cb:cancel_prompt") {
+      return finalizeReply({
+        text: "⚪ Prompt cancelled.",
+        setPending: null,
+        keyboardMode,
+      });
+    }
+
+    if (trimmed === "cb:prompt_search") {
+      return finalizeReply({
+        text: "🔍 <b>SEARCH CATALOG</b>\nSend a product name, category, or SKU (for example: <code>Phone</code>, <code>Ear</code>, <code>CMF</code>, or <code>SKU-1</code>):",
+        setPending: { action: "search" },
+        buttons: [[{ label: "❌ Cancel", callbackData: "cb:cancel_prompt" }]],
+      });
+    }
+
+    if (trimmed === "cb:prompt_link") {
+      return finalizeReply({
+        text: "🔗 <b>LINK WEB ACCOUNT</b>\nReply with your registered Stockly email address to merge your web order history with this Telegram chat:",
+        setPending: { action: "link" },
+        buttons: [[{ label: "❌ Cancel", callbackData: "cb:cancel_prompt" }]],
+      });
+    }
+
+    if (trimmed.startsWith("cat:view:")) {
+      const rest = trimmed.slice("cat:view:".length);
+      const colonIdx = rest.indexOf(":");
+      const idxStr = colonIdx >= 0 ? rest.slice(0, colonIdx) : rest;
+      const filterStr = colonIdx >= 0 ? rest.slice(colonIdx + 1) : "";
+      const idx = Number.parseInt(idxStr || "0", 10) || 0;
+      return buildProductCardReply(filterStr, idx, true, ctx, client);
+    }
+
+    if (trimmed.startsWith("cat:list:")) {
+      const filterStr = sanitizeCallbackFilter(trimmed.slice("cat:list:".length));
+      const products = await client.listProducts(filterStr || undefined);
+      if (products.length === 0) {
+        return finalizeReply({ text: "No products matched that filter." });
+      }
+      return finalizeReply({
+        text: formatCatalogList(products, filterStr || undefined),
+        buttons: [
+          [
+            { label: "🖼 Visual Cards", callbackData: `cat:view:0:${filterStr}` },
+            { label: "🔍 Search", callbackData: "cb:prompt_search" },
+          ],
+        ],
+      });
+    }
+
+    // 2. Map persistent Reply Keyboard buttons cleanly to canonical commands
+    const aliasMapped = KEYBOARD_ALIASES[trimmed.toLowerCase()];
+    let normalizedInput = aliasMapped ?? trimmed;
+
+    // 3. Handle conversational pending inputs (if not starting with '/')
+    if (!normalizedInput.startsWith("/")) {
+      const pending = ctx.pendingState;
+      if (pending && pending.expiresAt > Date.now()) {
+        if (pending.action === "search") {
+          return {
+            ...(await buildProductCardReply(normalizedInput, 0, false, ctx, client)),
+            setPending: null,
+          };
+        }
+        if (pending.action === "track") {
+          normalizedInput = `/track ${normalizedInput.split(/\s+/)[0]}`;
+        } else if (pending.action === "link") {
+          normalizedInput = `/link ${normalizedInput.split(/\s+/)[0]}`;
+        }
+      } else if (normalizedInput.length > 0) {
+        // Treat free-form non-command text smoothly as a catalog search
+        return buildProductCardReply(normalizedInput, 0, false, ctx, client);
+      }
+    }
+
+    const [rawCmd, ...args] = normalizedInput.split(/\s+/);
+    const cmd = (rawCmd || "").split("@")[0].toLowerCase();
+
     switch (cmd) {
       case "/start":
-      case "/help":
-        return {
-          text: [
-            "STOCKLY // INVENTORY & ORDERS BOT",
-            "",
-            "CUSTOMER COMMANDS:",
-            "/products [filter] — Browse catalog & stock",
-            "/stock <SKU> — Check stock availability",
-            "/price <SKU> [qty] — Live pricelist price",
-            "/order <SKU> <qty> — Place instant order",
-            "/orders — View your order history",
-            "/track <SO-REF> — Track order status",
-            "/cancel <SO-REF> — Cancel order & release stock",
-            "/link <email> — Link customer email",
-            "/login — Generate 6-digit web sign-in code",
-            "",
-            "ADMIN COMMANDS:",
-            "/admin_orders — Recent sales orders",
-            "/admin_inventory — Warehouse stock ledger",
-            "/admin_lowstock — Low-stock orderpoint alerts",
-            "/admin_sales — Daily sales report",
-            "/admin_stats — KPI summary & revenue",
-          ].join("\n"),
+      case "/help": {
+        const buttons: Array<Array<CommandButton>> = [];
+        const shopUrl = buildWebAppUrl(ctx, "/shop");
+        const erpUrl = buildWebAppUrl(ctx, "/");
+
+        if (isStaff && currentMode === "ops") {
+          const heroRow: Array<CommandButton> = [];
+          if (erpUrl) heroRow.push({ label: "📊 Open ERP Console", webAppUrl: erpUrl });
+          if (shopUrl) heroRow.push({ label: "🛍 Preview Shop", webAppUrl: shopUrl });
+          if (heroRow.length > 0) buttons.push(heroRow);
+          buttons.push([
+            { label: "📋 Recent Orders", callbackData: "/admin_orders" },
+            { label: "⚠️ Low Stock", callbackData: "/admin_lowstock" },
+          ]);
+          buttons.push([
+            { label: "📊 KPI Stats", callbackData: "/admin_stats" },
+            { label: "🛍 Switch to Shop", callbackData: "/mode shop" },
+          ]);
+        } else {
+          if (shopUrl) {
+            buttons.push([{ label: "🛍 Open Stockly Shop", webAppUrl: shopUrl }]);
+          }
+          buttons.push([
+            { label: "📦 Browse Catalog", callbackData: "cat:view:0:" },
+            { label: "🧾 My Orders", callbackData: "/orders" },
+          ]);
+          buttons.push([
+            { label: "🔍 Search", callbackData: "cb:prompt_search" },
+            { label: "👤 Account", callbackData: "/account" },
+          ]);
+          if (isStaff) {
+            buttons.push([{ label: "⚙️ Switch to Operations Mode", callbackData: "/mode ops" }]);
+          }
+        }
+
+        return finalizeReply({
+          text: formatWelcomeCard({
+            isStaff,
+            mode: currentMode,
+            name: ctx.identity?.name || ctx.firstName || ctx.username,
+          }),
+          buttons,
+          keyboardMode,
+          setPending: null,
+        });
+      }
+
+      case "/mode": {
+        if (!isStaff) {
+          return finalizeReply({
+            text: "🛍 <b>SHOP MODE ACTIVE</b>\nYour account is configured for storefront shopping.",
+            keyboardMode: "customer",
+          });
+        }
+        const target = (args[0] || "").toLowerCase();
+        const nextMode: "shop" | "ops" =
+          target === "shop" ? "shop" : target === "ops" ? "ops" : currentMode === "ops" ? "shop" : "ops";
+        const nextKb = nextMode === "ops" ? "admin_ops" : "admin_shop";
+
+        return finalizeReply({
+          text:
+            nextMode === "ops"
+              ? "⚙️ <b>OPERATIONS MODE ENABLED</b>\nPersistent keyboard & menu updated for Store Management."
+              : "🛍 <b>STOREFRONT PREVIEW ENABLED</b>\nPersistent keyboard & menu switched to Customer Shop.",
+          keyboardMode: nextKb,
           buttons: [
-            [
-              { label: "Browse Products", callbackData: "/products" },
-              { label: "My Orders", callbackData: "/orders" },
-            ],
-            ...(isAdminChat(ctx.chatId, ctx.adminChatIds)
-              ? [
-                  [
-                    { label: "Admin Stats", callbackData: "/admin_stats" },
-                    { label: "Low Stock", callbackData: "/admin_lowstock" },
-                  ],
-                ]
-              : []),
+            nextMode === "ops"
+              ? [{ label: "📊 KPI Stats", callbackData: "/admin_stats" }, { label: "🛍 Switch to Shop", callbackData: "/mode shop" }]
+              : [{ label: "📦 Browse Catalog", callbackData: "cat:view:0:" }, { label: "⚙️ Operations Mode", callbackData: "/mode ops" }],
           ],
-        };
+        });
+      }
+
+      case "/search": {
+        const q = args.join(" ").trim();
+        if (q) {
+          return buildProductCardReply(q, 0, false, ctx, client);
+        }
+        return finalizeReply({
+          text: "🔍 <b>SEARCH CATALOG</b>\nSend a product name, category, or SKU (for example: <code>Phone</code>, <code>Ear</code>, <code>CMF</code>, or <code>SKU-1</code>):",
+          setPending: { action: "search" },
+          buttons: [[{ label: "❌ Cancel", callbackData: "cb:cancel_prompt" }]],
+        });
+      }
+
+      case "/track_prompt": {
+        const recent = await client.listOrders({ chatId: ctx.chatId });
+        const orderBtns = recent.slice(0, 3).map((o) => [
+          { label: `📍 ${o.name} (${o.state.toUpperCase()})`, callbackData: `/track ${o.name}` },
+        ]);
+        orderBtns.push([{ label: "❌ Cancel", callbackData: "cb:cancel_prompt" }]);
+        return finalizeReply({
+          text: "📍 <b>TRACK ORDER</b>\nTap a recent order below or reply with an order reference (e.g. <code>SO00042</code>):",
+          setPending: { action: "track" },
+          buttons: orderBtns,
+        });
+      }
+
+      case "/account": {
+        const shopUrl = buildWebAppUrl(ctx, "/shop");
+        const erpUrl = buildWebAppUrl(ctx, "/");
+        const buttons: Array<Array<CommandButton>> = [
+          [
+            { label: "🔗 Link Web Email", callbackData: "cb:prompt_link" },
+            { label: "🔑 Web Sign-In Code", callbackData: "/login" },
+          ],
+        ];
+        if (isStaff && erpUrl) {
+          buttons.push([{ label: "📊 Open ERP Console", webAppUrl: erpUrl }]);
+        } else if (shopUrl) {
+          buttons.push([{ label: "🛍 Open Shop", webAppUrl: shopUrl }]);
+        }
+        return finalizeReply({
+          text: formatAccountCard(ctx.chatId, ctx.identity, ctx.username, ctx.firstName),
+          buttons,
+          setPending: null,
+        });
+      }
 
       case "/login": {
         const res = await client.issueLoginCode(
@@ -73,92 +388,79 @@ export async function handleBotCommand(
           ctx.username,
           ctx.firstName || ctx.username
         );
-        return {
+        const loginUrl = buildWebAppUrl(ctx, "/login");
+        return finalizeReply({
           text: [
-            `WEB SIGN-IN CODE: ${res.code}`,
-            "Enter this 6-digit code on Stockly (/login -> Sign in with Telegram).",
-            "Valid for 5 minutes (single use).",
+            "🔑 <b>WEB SIGN-IN CODE</b>",
+            "━━━━━━━━━━━━━━",
+            `Code: <code>${escHtml(res.code)}</code>`,
+            "Use this on Stockly Web if you are signing in from an external desktop browser.",
+            "<i>Expires in 5 minutes · Single use. Opening Mini App inside Telegram signs in automatically.</i>",
           ].join("\n"),
-        };
+          buttons: loginUrl ? [[{ label: "🔐 Open Sign-In Page", webAppUrl: loginUrl }]] : undefined,
+        });
       }
 
       case "/link": {
         const email = args[0];
         if (!email || !email.includes("@")) {
-          return { text: "Usage: /link <email>" };
+          return finalizeReply({
+            text: "Usage: <code>/link &lt;email&gt;</code>",
+            setPending: { action: "link" },
+          });
         }
         const res = await client.linkTelegram(email, ctx.chatId, ctx.username);
-        return {
-          text: `[LINKED] Chat ${ctx.chatId} linked to ${res.partner.name} (${res.partner.email}).`,
-        };
+        return finalizeReply({
+          text: `🟢 <b>ACCOUNT LINKED</b>\n━━━━━━━━━━━━━━\nTelegram chat <code>${escHtml(ctx.chatId)}</code> is now linked to <b>${escHtml(res.partner.name)}</b> (<code>${escHtml(res.partner.email)}</code>).`,
+          setPending: null,
+        });
       }
 
       case "/products": {
         const filter = args.join(" ").trim();
-        const products = await client.listProducts(filter || undefined);
-        if (products.length === 0) {
-          return { text: "No products matched that filter." };
-        }
-        const lines = products.slice(0, 8).map(
-          (p) =>
-            `${p.sku} · ${p.name}\n  $${p.price.toFixed(2)} | Free: ${p.free_qty} units${p.is_low_stock ? " [LOW STOCK]" : ""}`
-        );
-        const top = products[0];
-        return {
-          text: `CATALOG (${products.length} items)\n\n${lines.join("\n\n")}`,
-          buttons: top
-            ? [
-                [
-                  { label: `Check ${top.sku}`, callbackData: `/stock ${top.sku}` },
-                  { label: `Order 1 ${top.sku}`, callbackData: `/order ${top.sku} 1` },
-                ],
-              ]
-            : undefined,
-        };
+        return buildProductCardReply(filter, 0, false, ctx, client);
       }
 
       case "/stock": {
         const sku = args[0]?.toUpperCase();
-        if (!sku) return { text: "Usage: /stock <SKU>" };
+        if (!sku) return finalizeReply({ text: "Usage: <code>/stock &lt;SKU&gt;</code>" });
         const p = await client.getProduct(sku);
-        return {
-          text: [
-            `${p.sku} — ${p.name}`,
-            `Category: ${p.category_name}`,
-            `On Hand: ${p.qty_available}`,
-            `Reserved: ${p.reserved_qty}`,
-            `Available: ${p.free_qty} units`,
-            `Price: $${p.price.toFixed(2)}`,
-            p.is_low_stock ? "[ALERT: BELOW MIN THRESHOLD]" : "[STATUS: IN STOCK]",
-          ].join("\n"),
-          buttons:
-            p.free_qty > 0
-              ? [[{ label: `Order 1 × ${p.sku}`, callbackData: `/order ${p.sku} 1` }]]
-              : undefined,
-        };
+        const row: Array<CommandButton> = [];
+        if (p.free_qty > 0) {
+          row.push({ label: `🛒 Order 1 × ${p.sku}`, callbackData: `/order ${p.sku} 1` });
+        }
+        const shopUrl = buildWebAppUrl(ctx, `/shop?search=${encodeURIComponent(p.sku)}`);
+        if (shopUrl) {
+          row.push({ label: "🛍 Open in Shop", webAppUrl: shopUrl });
+        }
+        return finalizeReply({
+          text: formatStockCard(p),
+          photoUrl: p.image_url,
+          buttons: row.length ? [row] : undefined,
+        });
       }
 
       case "/price": {
         const sku = args[0]?.toUpperCase();
-        if (!sku) return { text: "Usage: /price <SKU> [qty]" };
+        if (!sku) return finalizeReply({ text: "Usage: <code>/price &lt;SKU&gt; [qty]</code>" });
         const qty = Math.max(1, Number.parseInt(args[1] || "1", 10) || 1);
         const evalRes = await client.getPrice(sku, qty);
-        return {
-          text: [
-            `PRICELIST: ${evalRes.pricelist_name}`,
-            `SKU: ${evalRes.sku} × ${evalRes.quantity}`,
-            `List Price: $${evalRes.base_price.toFixed(2)}`,
-            `Unit Price: $${evalRes.unit_price.toFixed(2)} (${evalRes.discount_pct}% off)`,
-            `Line Total: $${(evalRes.unit_price * evalRes.quantity).toFixed(2)}`,
-          ].join("\n"),
-        };
+        return finalizeReply({
+          text: formatPriceCard(evalRes),
+          buttons: [
+            [
+              { label: `🛒 Order ${qty} × ${evalRes.sku}`, callbackData: `/order ${evalRes.sku} ${qty}` },
+              { label: "📦 Check Stock", callbackData: `/stock ${evalRes.sku}` },
+            ],
+          ],
+        });
       }
 
       case "/order": {
         const sku = args[0]?.toUpperCase();
         const qty = Number.parseInt(args[1] || "1", 10);
         if (!sku || Number.isNaN(qty) || qty < 1) {
-          return { text: "Usage: /order <SKU> <qty>" };
+          return finalizeReply({ text: "Usage: <code>/order &lt;SKU&gt; &lt;qty&gt;</code>" });
         }
         const order = await client.placeOrder({
           sku,
@@ -167,59 +469,68 @@ export async function handleBotCommand(
           username: ctx.username,
           customerName: ctx.firstName || ctx.username || `Telegram ${ctx.chatId}`,
         });
-        return {
-          text: [
-            `[ORDER CONFIRMED] ${order.name}`,
-            `State: ${order.state.toUpperCase()} | Stock Reserved`,
-            `Picking: ${order.picking_ref || "Assigned"}`,
-            `Total: $${order.amount_total.toFixed(2)} USD`,
-          ].join("\n"),
-          buttons: [
-            [
-              { label: `Track ${order.name}`, callbackData: `/track ${order.name}` },
-              { label: `Cancel ${order.name}`, callbackData: `/cancel ${order.name}` },
-            ],
+        const buttons: Array<Array<CommandButton>> = [
+          [
+            { label: `📍 Track ${order.name}`, callbackData: `/track ${order.name}` },
+            { label: `❌ Cancel ${order.name}`, callbackData: `/cancel ${order.name}` },
           ],
-        };
+        ];
+        const shopUrl = buildWebAppUrl(ctx, "/shop");
+        if (shopUrl) buttons.push([{ label: "🛍 Open Orders in Shop", webAppUrl: shopUrl }]);
+        return finalizeReply({
+          text: formatOrderConfirmedCard(order),
+          buttons,
+        });
       }
 
       case "/orders":
       case "/myorders": {
         const orders = await client.listOrders({ chatId: ctx.chatId });
         if (orders.length === 0) {
-          return { text: "No orders found for this Telegram chat yet. Try /order SKU-1 1." };
+          const shopUrl = buildWebAppUrl(ctx, "/shop");
+          return finalizeReply({
+            text: "🧾 <b>YOUR ORDERS</b>\n━━━━━━━━━━━━━━\nNo orders found for this Telegram chat yet. Browse the catalog to place your first order.",
+            buttons: [
+              [
+                { label: "📦 Browse Catalog", callbackData: "cat:view:0:" },
+                ...(shopUrl ? [{ label: "🛍 Open Shop", webAppUrl: shopUrl }] : []),
+              ],
+            ],
+          });
         }
-        const lines = orders.slice(0, 10).map(
-          (o) => `${o.name} | ${o.state.toUpperCase()} | ${o.delivery_status} | $${o.amount_total.toFixed(2)}`
-        );
-        return { text: `YOUR ORDERS (${orders.length})\n\n${lines.join("\n")}` };
+        const buttons = orders.slice(0, 3).map((o) => [
+          { label: `📍 Track ${o.name}`, callbackData: `/track ${o.name}` },
+        ]);
+        return finalizeReply({
+          text: formatOrderListCard(orders, false),
+          buttons,
+        });
       }
 
       case "/track": {
         const ref = args[0]?.toUpperCase();
-        if (!ref) return { text: "Usage: /track <SO-REF>" };
+        if (!ref) return finalizeReply({ text: "Usage: <code>/track &lt;SO-REF&gt;</code>" });
         const o = await client.getOrder(ref);
-        return {
-          text: [
-            `ORDER ${o.name}`,
-            `Status: ${o.state.toUpperCase()}`,
-            `Delivery: ${o.delivery_status.toUpperCase()}`,
-            `Picking: ${o.picking_ref || "N/A"}`,
-            `Total: $${o.amount_total.toFixed(2)}`,
-          ].join("\n"),
-        };
+        return finalizeReply({
+          text: formatOrderTrackCard(o),
+          setPending: null,
+          buttons:
+            o.state !== "cancel"
+              ? [[{ label: `❌ Cancel ${o.name}`, callbackData: `/cancel ${o.name}` }]]
+              : undefined,
+        });
       }
 
       case "/cancel": {
         const ref = args[0]?.toUpperCase();
-        if (!ref) return { text: "Usage: /cancel <SO-REF>" };
+        if (!ref) return finalizeReply({ text: "Usage: <code>/cancel &lt;SO-REF&gt;</code>" });
         const o = await client.cancelOrder(ref);
-        return {
-          text: `[CANCELLED] ${o.name}\nState: ${o.state.toUpperCase()}\nReserved stock has been released back to inventory.`,
-        };
+        return finalizeReply({
+          text: `🔴 <b>CANCELLED</b>  <code>${escHtml(o.name)}</code>\n━━━━━━━━━━━━━━\nState: <b>${escHtml(o.state.toUpperCase())}</b>\nReserved stock has been released back to inventory.`,
+        });
       }
 
-      // ======================== ADMIN COMMANDS ========================
+      // ======================== ADMIN / OPS COMMANDS ========================
       case "/admin":
       case "/admin_orders":
       case "/neworders":
@@ -233,108 +544,128 @@ export async function handleBotCommand(
       case "/stats":
       case "/suppliers":
       case "/replenish": {
-        if (!isAdminChat(ctx.chatId, ctx.adminChatIds)) {
-          return {
-            text: `[FORBIDDEN] Chat ${ctx.chatId} is not authorized for admin commands. Add it to TELEGRAM_ADMIN_CHAT_IDS.`,
-          };
+        if (!isStaff) {
+          return finalizeReply({
+            text: `⛔ <b>FORBIDDEN</b>\nChat <code>${escHtml(ctx.chatId)}</code> is not authorized for store management commands. Add your ID to <code>TELEGRAM_ADMIN_CHAT_IDS</code>.`,
+          });
         }
 
         if (cmd === "/suppliers") {
           const sups = await client.listSuppliers();
-          const lines = sups.map(
-            (s) => `${s.code} | ${s.name} · Lead ${s.lead_time_days}d · ${s.sku_count ?? 0} SKUs`
-          );
-          return { text: `SUPPLIERS (${sups.length})\n\n${lines.join("\n") || "None"}` };
+          return finalizeReply({
+            text: formatSuppliersCard(sups),
+          });
         }
 
         if (cmd === "/replenish") {
           const res = await client.runReplenishment();
           const pos = (res.purchase_orders || []).map(
-            (p) => `${p.name} -> ${p.supplier_name} ($${p.amount_total.toFixed(2)})`
+            (p) => `• <code>${escHtml(p.name)}</code> → ${escHtml(p.supplier_name)} (<b>${money(p.amount_total)}</b>)`
           );
-          return {
-            text: res.items_ordered > 0
-              ? `AUTO-REPLENISHMENT COMPLETE (${res.items_ordered} SKUs)\n\n${pos.join("\n")}`
-              : "[OK] No low-stock orderpoints require replenishment.",
-          };
+          const erpPurchasing = buildWebAppUrl(ctx, "/purchasing");
+          return finalizeReply({
+            text:
+              res.items_ordered > 0
+                ? `🔄 <b>AUTO-REPLENISHMENT COMPLETE</b> (${res.items_ordered} SKUs)\n━━━━━━━━━━━━━━\n${pos.join("\n")}`
+                : "🟢 <b>ORDERPOINTS HEALTHY</b>\nNo low-stock orderpoints require replenishment.",
+            buttons: erpPurchasing ? [[{ label: "📊 Open Purchasing in ERP", webAppUrl: erpPurchasing }]] : undefined,
+          });
         }
 
         if (cmd === "/admin") {
-          return {
-            text: "ADMIN CONSOLE — Choose a report:",
-            buttons: [
-              [
-                { label: "New Orders", callbackData: "/admin_orders" },
-                { label: "Inventory", callbackData: "/admin_inventory" },
-              ],
-              [
-                { label: "Low Stock", callbackData: "/admin_lowstock" },
-                { label: "Daily Sales", callbackData: "/admin_sales" },
-              ],
-              [
-                { label: "Suppliers", callbackData: "/suppliers" },
-                { label: "Replenish", callbackData: "/replenish" },
-              ],
-              [{ label: "Order Stats", callbackData: "/admin_stats" }],
+          const erpUrl = buildWebAppUrl(ctx, "/");
+          const buttons: Array<Array<CommandButton>> = [];
+          if (erpUrl) buttons.push([{ label: "📊 Open ERP Console", webAppUrl: erpUrl }]);
+          buttons.push(
+            [
+              { label: "📋 Recent Orders", callbackData: "/admin_orders" },
+              { label: "📦 Inventory", callbackData: "/admin_inventory" },
             ],
-          };
+            [
+              { label: "⚠️ Low Stock", callbackData: "/admin_lowstock" },
+              { label: "📈 Daily Sales", callbackData: "/admin_sales" },
+            ],
+            [
+              { label: "🏭 Suppliers", callbackData: "/suppliers" },
+              { label: "🔄 Replenish", callbackData: "/replenish" },
+            ],
+            [
+              { label: "📊 Order Stats", callbackData: "/admin_stats" },
+              { label: "🛍 Switch to Shop", callbackData: "/mode shop" },
+            ]
+          );
+          return finalizeReply({
+            text: "⚙️ <b>ADMIN OPERATIONS CONSOLE</b>\n━━━━━━━━━━━━━━\nChoose a live module below or launch the full ERP web workspace:",
+            buttons,
+            keyboardMode: "admin_ops",
+          });
         }
 
         if (cmd === "/admin_orders" || cmd === "/neworders") {
           const orders = await client.listOrders();
-          const lines = orders.slice(0, 10).map(
-            (o) => `${o.name} | ${o.partner_name} (${o.country_code}) | ${o.state.toUpperCase()} | $${o.amount_total.toFixed(2)}`
-          );
-          return { text: `LATEST ORDERS (${orders.length})\n\n${lines.join("\n") || "None"}` };
+          const erpOrders = buildWebAppUrl(ctx, "/orders");
+          return finalizeReply({
+            text: formatOrderListCard(orders, true),
+            buttons: erpOrders ? [[{ label: "📊 Manage Orders in ERP", webAppUrl: erpOrders }]] : undefined,
+          });
         }
 
         if (cmd === "/admin_inventory" || cmd === "/inventory") {
           const quants = await client.listQuants();
-          const lines = quants.map(
-            (q) => `${q.sku} · OnHand: ${q.quantity} | Res: ${q.reserved_quantity} | Free: ${q.available_quantity}`
-          );
-          return { text: `WAREHOUSE STOCK LEDGER\n\n${lines.join("\n")}` };
+          const erpInv = buildWebAppUrl(ctx, "/inventory");
+          return finalizeReply({
+            text: formatAdminQuants(quants),
+            buttons: erpInv ? [[{ label: "📦 Open Warehouse Transfers", webAppUrl: erpInv }]] : undefined,
+          });
         }
 
         if (cmd === "/admin_lowstock" || cmd === "/lowstock") {
           const alerts = await client.listLowStock();
-          if (alerts.length === 0) {
-            return { text: "[OK] All SKUs are above minimum orderpoint thresholds." };
-          }
-          const lines = alerts.map(
-            (a) => `[LOW] ${a.sku} · ${a.product_name}: Forecast ${a.qty_forecast} < Min ${a.product_min_qty} (Reorder ${a.qty_to_order})`
-          );
-          return { text: `LOW-STOCK ALERTS (${alerts.length})\n\n${lines.join("\n")}` };
+          return finalizeReply({
+            text: formatLowStockAlerts(alerts),
+            buttons:
+              alerts.length > 0
+                ? [[{ label: "🔄 Run Auto-Replenishment Now", callbackData: "/replenish" }]]
+                : undefined,
+          });
         }
 
         if (cmd === "/admin_sales" || cmd === "/daily") {
           const rows = await client.getDailySales();
-          if (rows.length === 0) {
-            return { text: "No synced daily sales yet. Run sync_orders in Reports." };
-          }
-          const lines = rows.slice(0, 10).map(
-            (r) => `${r.day} | ${r.sku} · ${r.units} units · $${r.revenue.toFixed(2)}`
-          );
-          return { text: `DAILY SALES REPORT\n\n${lines.join("\n")}` };
+          const erpReports = buildWebAppUrl(ctx, "/reports");
+          return finalizeReply({
+            text: formatDailySalesCard(rows),
+            buttons: erpReports ? [[{ label: "📈 Open Reports Console", webAppUrl: erpReports }]] : undefined,
+          });
         }
 
         const stats = await client.getSummary();
-        return {
-          text: [
-            "ORDER STATISTICS (30D)",
-            `Total Orders: ${stats.total_orders} (${stats.orders_delta_pct >= 0 ? "+" : ""}${stats.orders_delta_pct}%)`,
-            `Customers: ${stats.total_customers}`,
-            `Revenue: $${stats.total_revenue.toFixed(2)} (${stats.revenue_delta_pct >= 0 ? "+" : ""}${stats.revenue_delta_pct}%)`,
-            `Cancelled Orders: ${stats.cancelled_orders}`,
-          ].join("\n"),
-        };
+        const erpUrl = buildWebAppUrl(ctx, "/");
+        return finalizeReply({
+          text: formatSummaryStatsCard(stats),
+          buttons: [
+            ...(erpUrl ? [[{ label: "📊 Open ERP Command Center", webAppUrl: erpUrl }]] : []),
+            [
+              { label: "📋 Recent Orders", callbackData: "/admin_orders" },
+              { label: "⚠️ Low Stock", callbackData: "/admin_lowstock" },
+            ],
+          ],
+        });
       }
 
       default:
-        return { text: "Unknown command. Send /help to see Customer and Admin commands." };
+        return finalizeReply({
+          text: "Unknown command. Send /help or use the keyboard shortcuts below.",
+          buttons: [
+            [
+              { label: "📦 Browse Catalog", callbackData: "cat:view:0:" },
+              { label: "❓ Help", callbackData: "/help" },
+            ],
+          ],
+        });
     }
   } catch (err) {
     const message = err instanceof Error ? err.message : "Request failed";
-    return { text: `[ERROR] ${message}` };
+    return finalizeReply({ text: `⚠️ <b>ERROR</b>\n${escHtml(message)}` });
   }
 }

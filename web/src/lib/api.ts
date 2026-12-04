@@ -882,6 +882,11 @@ export const api = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+  telegramWebAppLogin: (init_data: string) =>
+    apiFetch<{ user: AuthUser; expires_at: string }>("/api/auth/telegram-webapp", {
+      method: "POST",
+      body: JSON.stringify({ init_data }),
+    }),
   verifyTelegramCode: (code: string) =>
     apiFetch<{ user: AuthUser; expires_at: string }>("/api/auth/telegram-code", {
       method: "POST",
@@ -1071,7 +1076,7 @@ export const api = {
   // Telegram Bot Gateway
   botHealth: () => apiFetch<Record<string, unknown>>("/api/proxy/bot/health"),
   simulateBot: (body: { command: string; role: "customer" | "admin" }) =>
-    apiFetch<{ text?: string; reply?: string; role?: string; command?: string }>(
+    apiFetch<{ text?: string; plainText?: string; reply?: string; role?: string; command?: string }>(
       "/api/proxy/bot/simulate",
       {
         method: "POST",

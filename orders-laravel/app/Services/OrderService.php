@@ -198,12 +198,20 @@ final class OrderService
         AuditLogger::record('order.delivered', 'sale_order', $order->name, ['picking_ref' => $order->picking_ref]);
         $chatId = (string) ($order->partner?->telegram_chat_id ?? '');
         if ($chatId !== '') {
+            $row = [['text' => '📍 Track Order', 'callback_data' => "/track {$order->name}"]];
+            if ($openShop = TelegramNotifier::buildWebAppButton('🛍 Open Shop', '/shop')) {
+                $row[] = $openShop;
+            }
             SendTelegramNotificationJob::dispatch(
                 $chatId,
                 "Order Delivered: {$order->name}",
-                "<b>Order {$order->name} Delivered</b>\nYour package has been shipped and marked delivered.",
+                "🚚 <b>ORDER DELIVERED</b>\n━━━━━━━━━━━━━━\n"
+                . "Order: <code>{$order->name}</code>\n"
+                . ($order->picking_ref ? "Picking: <code>" . e($order->picking_ref) . "</code>\n" : '')
+                . "Status: <b>SHIPPED & DELIVERED</b>",
                 false,
-                $order->id
+                $order->id,
+                [$row, [['text' => '🧾 My Orders', 'callback_data' => '/orders']]]
             );
         }
 
@@ -249,21 +257,38 @@ final class OrderService
         $chatId = (string) ($order->partner?->telegram_chat_id ?? '');
         AuditLogger::record('order.cancelled', 'sale_order', $order->name, ['reason' => $reason]);
         if ($chatId !== '') {
+            $custRow = [['text' => '🛍 Browse Catalog', 'callback_data' => '/products']];
+            if ($openShop = TelegramNotifier::buildWebAppButton('🛍 Open Shop', '/shop')) {
+                $custRow[] = $openShop;
+            }
             SendTelegramNotificationJob::dispatch(
                 $chatId,
                 "Order Cancelled: {$order->name}",
-                "<b>Order {$order->name} Cancelled</b>\nReserved stock has been released.",
+                "❌ <b>ORDER CANCELLED</b>\n━━━━━━━━━━━━━━\n"
+                . "Order: <code>{$order->name}</code>\n"
+                . "Total: <b>\$" . number_format($order->amount_total, 2) . "</b>\n"
+                . "Status: Reserved stock released",
                 false,
-                $order->id
+                $order->id,
+                [$custRow]
             );
         }
 
+        $adminRow = [['text' => '📦 Inventory', 'callback_data' => '/admin_inventory']];
+        if ($openErp = TelegramNotifier::buildWebAppButton('📊 Open ERP', '/orders')) {
+            $adminRow[] = $openErp;
+        }
         SendTelegramNotificationJob::dispatch(
             '',
             "Admin Cancellation Alert: {$order->name}",
-            "<b>Cancellation Alert</b>\nOrder <code>{$order->name}</code> (\$" . number_format($order->amount_total, 2) . ") was cancelled.\nStock released back to inventory.",
+            "⚠️ <b>CANCELLATION ALERT</b>\n━━━━━━━━━━━━━━\n"
+            . "Order: <code>{$order->name}</code>\n"
+            . "Customer: " . e($order->partner?->name ?? 'Guest') . "\n"
+            . "Amount: <b>\$" . number_format($order->amount_total, 2) . "</b>\n"
+            . "Stock released back to warehouse.",
             true,
-            $order->id
+            $order->id,
+            [$adminRow]
         );
 
         return $order->fresh(['partner', 'lines', 'messages']);
@@ -329,21 +354,42 @@ final class OrderService
 
         $chatId = (string) ($order->partner?->telegram_chat_id ?? '');
         if ($chatId !== '') {
+            $custBtns = [[['text' => '📍 Track Order', 'callback_data' => "/track {$order->name}"]]];
+            if ($openShop = TelegramNotifier::buildWebAppButton('🛍 Open Shop', '/shop')) {
+                $custBtns[] = [$openShop];
+            }
             SendTelegramNotificationJob::dispatch(
                 $chatId,
                 "Order Confirmed: {$order->name}",
-                "<b>Order {$order->name} Confirmed</b>\nTotal: \$" . number_format($order->amount_total, 2) . "\nStatus: Stock Reserved",
+                "🟢 <b>ORDER CONFIRMED</b>\n━━━━━━━━━━━━━━\n"
+                . "Order: <code>{$order->name}</code>\n"
+                . ($pickingRef ? "Picking: <code>" . e($pickingRef) . "</code>\n" : '')
+                . "Total: <b>\$" . number_format($order->amount_total, 2) . "</b>\n"
+                . "Status: Stock Reserved",
                 false,
-                $order->id
+                $order->id,
+                $custBtns
             );
         }
 
+        $adminBtns = [[
+            ['text' => '📋 Recent Orders', 'callback_data' => '/admin_orders'],
+            ['text' => '📦 Inventory', 'callback_data' => '/admin_inventory'],
+        ]];
+        if ($openErp = TelegramNotifier::buildWebAppButton('📊 Open ERP', '/orders')) {
+            $adminBtns[] = [$openErp];
+        }
         SendTelegramNotificationJob::dispatch(
             '',
             "Admin New Order: {$order->name}",
-            "<b>New Sales Order {$order->name}</b>\nCustomer: " . e($order->partner?->name ?? 'Guest') . "\nTotal: \$" . number_format($order->amount_total, 2),
+            "🔔 <b>NEW SALES ORDER</b>\n━━━━━━━━━━━━━━\n"
+            . "Order: <code>{$order->name}</code>\n"
+            . "Customer: " . e($order->partner?->name ?? 'Guest') . "\n"
+            . "Source: <code>" . e($order->source ?? 'web') . "</code>\n"
+            . "Total: <b>\$" . number_format($order->amount_total, 2) . "</b>",
             true,
-            $order->id
+            $order->id,
+            $adminBtns
         );
 
         return $order;

@@ -19,18 +19,19 @@ class SendTelegramNotificationJob implements ShouldQueue
         public readonly string $message,
         public readonly bool $isAdminBroadcast = false,
         public readonly ?int $orderId = null,
+        public readonly array $buttons = [],
     ) {
     }
 
     public function handle(TelegramNotifier $notifier): void
     {
         if ($this->isAdminBroadcast) {
-            $notifier->notifyAdmins($this->subject, $this->message, $this->orderId);
+            $notifier->notifyAdmins($this->subject, $this->message, $this->orderId, $this->buttons);
             return;
         }
 
         if ($this->chatId !== '') {
-            $notifier->send($this->chatId, $this->subject, $this->message, $this->orderId);
+            $notifier->send($this->chatId, $this->subject, $this->message, $this->orderId, $this->buttons);
         }
     }
 }
