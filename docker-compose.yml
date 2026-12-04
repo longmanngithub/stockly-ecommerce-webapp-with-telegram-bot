@@ -69,6 +69,8 @@ services:
       DB_PASSWORD: ${POSTGRES_PASSWORD:-stockly_secret}
       DB_SEARCH_PATH: "orders,public"
       QUEUE_CONNECTION: redis
+      CACHE_STORE: redis
+      REDIS_CLIENT: phpredis
       REDIS_HOST: redis
       REDIS_PORT: "6379"
       INVENTORY_URL: http://inventory:8080
@@ -121,6 +123,8 @@ services:
       DB_PASSWORD: ${POSTGRES_PASSWORD:-stockly_secret}
       DB_SEARCH_PATH: "orders,public"
       QUEUE_CONNECTION: redis
+      CACHE_STORE: redis
+      REDIS_CLIENT: phpredis
       REDIS_HOST: redis
       REDIS_PORT: "6379"
       INVENTORY_URL: http://inventory:8080
@@ -217,6 +221,8 @@ services:
         NEXT_PUBLIC_TELEGRAM_BOT_USERNAME: ${NEXT_PUBLIC_TELEGRAM_BOT_USERNAME:-}
     ports:
       - "3000:3000"
+    volumes:
+      - ./web/public/brand:/app/public/brand:ro
     environment:
       INVENTORY_URL: http://inventory:8080
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}

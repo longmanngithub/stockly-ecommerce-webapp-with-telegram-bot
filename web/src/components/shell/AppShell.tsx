@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -35,9 +35,12 @@ import {
 } from "lucide-react";
 import { api, type AuthUser, type SystemStatusResponse } from "@/lib/api";
 import { acquireScrollLock, releaseScrollLock } from "@/lib/scrollLock";
+import { BrandLogo } from "@/components/ui/BrandLogo";
 import { CommandPalette } from "@/components/ui/CommandPalette";
 import { SlideDrawer } from "@/components/ui/SlideDrawer";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+
+let savedSidebarScrollTop = 0;
 
 type ThemePref = "system" | "light" | "dark";
 
@@ -64,7 +67,7 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/customers", label: "Customers", short: "Customers", group: "SYSTEM", icon: Users, permission: "users.read" },
   { href: "/rbac", label: "Roles & Permissions", short: "RBAC", group: "SYSTEM", icon: KeyRound, permission: "users.read" },
   { href: "/audit", label: "Audit Log", short: "Audit", group: "SYSTEM", icon: ShieldCheck, permission: "audit.read" },
-  { href: "/settings", label: "Settings", short: "Config", group: "SYSTEM", icon: Settings },
+  { href: "/settings", label: "Store Settings", short: "Store", group: "SYSTEM", icon: Settings, permission: "settings.manage" },
 ];
 
 export function AppShell({
@@ -95,9 +98,35 @@ export function AppShell({
 
   const statusRef = useRef<HTMLDivElement>(null);
   const accountRef = useRef<HTMLDivElement>(null);
+  const sidebarScrollRef = useRef<HTMLDivElement>(null);
+  const restoringSidebarScrollRef = useRef(false);
+
+  useLayoutEffect(() => {
+    const el = sidebarScrollRef.current;
+    if (!el) return;
+    let target = savedSidebarScrollTop;
+    try {
+      const stored = sessionStorage.getItem("stockly-sidebar-scroll");
+      if (stored !== null && Number.isFinite(Number(stored))) {
+        target = Number(stored);
+      }
+    } catch {
+      // ignore storage access issues
+    }
+    if (target > 0) {
+      restoringSidebarScrollRef.current = true;
+      el.scrollTop = target;
+      const timer = setTimeout(() => {
+        restoringSidebarScrollRef.current = false;
+      }, 120);
+      return () => clearTimeout(timer);
+    }
+  }, [pathname, user?.id]);
 
   useEffect(() => {
     try {
+      const col = localStorage.getItem("stockly-sidebar-collapsed");
+      if (col === "true") setCollapsed(true);
       const saved = localStorage.getItem("stockly-theme") as ThemePref | null;
       if (saved === "light" || saved === "dark" || saved === "system") {
         setThemePref(saved);
@@ -242,7 +271,20 @@ export function AppShell({
           collapsed ? "w-[74px]" : "w-[232px]"
         }`}
       >
-        <div className="p-3.5 space-y-5 overflow-y-auto">
+        <div
+          ref={sidebarScrollRef}
+          onScroll={(e) => {
+            if (restoringSidebarScrollRef.current) return;
+            const top = e.currentTarget.scrollTop;
+            savedSidebarScrollTop = top;
+            try {
+              sessionStorage.setItem("stockly-sidebar-scroll", String(top));
+            } catch {
+              // ignore storage errors
+            }
+          }}
+          className="p-3.5 space-y-5 overflow-y-auto"
+        >
           <div
             className={
               collapsed
@@ -251,9 +293,7 @@ export function AppShell({
             }
           >
             <Link href="/" className="flex items-center gap-2.5 min-w-0 shrink-0">
-              <span className="w-9 h-9 rounded-full bg-[var(--accent)] text-white flex items-center justify-center font-doto font-bold text-lg shrink-0">
-                R
-              </span>
+              <BrandLogo className="w-9 h-9 rounded-full object-contain shrink-0" />
               {!collapsed && (
                 <div className="min-w-0">
                   <div className="font-doto text-lg leading-none text-[var(--text-display)] tracking-[0.04em]">
@@ -264,7 +304,17 @@ export function AppShell({
             </Link>
             <button
               type="button"
-              onClick={() => setCollapsed((c) => !c)}
+              onClick={() =>
+                setCollapsed((c) => {
+                  const next = !c;
+                  try {
+                    localStorage.setItem("stockly-sidebar-collapsed", String(next));
+                  } catch {
+                    // ignore
+                  }
+                  return next;
+                })
+              }
               aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
               className="w-8 h-8 rounded-full border border-[var(--border-visible)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-display)] hover:border-[var(--text-display)] shrink-0"
             >
@@ -376,7 +426,10 @@ export function AppShell({
           </div>
         )}
 
-        <header className="sticky top-0 z-30 min-h-[72px] border-b border-[var(--border)] bg-[var(--black)] px-4 md:px-8 py-3 flex items-center justify-between gap-4">
+        <header
+          style={{ paddingTop: "calc(0.75rem + var(--app-safe-top, 0px))" }}
+          className="sticky top-0 z-30 min-h-[72px] border-b border-[var(--border)] bg-[var(--black)] px-4 md:px-8 pb-3 flex items-center justify-between gap-4"
+        >
           <div className="flex-1 min-w-0">
             <h1 className="font-doto text-2xl sm:text-3xl font-bold text-[var(--text-display)] tracking-[-0.02em] leading-none">
               {title}
@@ -592,7 +645,12 @@ export function AppShell({
                     );
 
                     const navLinks = [
-                      { href: "/settings", label: "Account & Settings", show: true },
+                      { href: "/account", label: "Account Settings", show: true },
+                      {
+                        href: "/settings",
+                        label: "Store Settings",
+                        show: canSee("settings.manage"),
+                      },
                       {
                         href: "/onboarding",
                         label: "Setup Wizard",
@@ -689,7 +747,8 @@ export function AppShell({
       {/* Mobile Bottom Navigation */}
       <nav
         aria-label="Mobile navigation"
-        className="md:hidden fixed bottom-0 inset-x-0 z-40 h-16 border-t border-[var(--border)] bg-[var(--black)] px-2 grid grid-cols-5 items-center"
+        style={{ paddingBottom: "var(--app-safe-bottom, 0px)" }}
+        className="md:hidden fixed bottom-0 inset-x-0 z-40 min-h-16 border-t border-[var(--border)] bg-[var(--black)] px-2 pt-1 grid grid-cols-5 items-center"
       >
         {mobilePrimary.map((item) => {
           const Icon = item.icon;

@@ -18,6 +18,7 @@ export interface TelegramIdentityDTO {
   is_staff: boolean;
   role: string;
   roles: string[];
+  role_names?: string[];
   permissions: string[];
   name?: string | null;
   email?: string | null;

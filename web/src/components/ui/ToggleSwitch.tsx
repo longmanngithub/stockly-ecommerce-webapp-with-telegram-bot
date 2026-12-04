@@ -4,26 +4,48 @@ import React from "react";
 
 export function ToggleSwitch({
   checked,
+  indeterminate = false,
   onChange,
   label,
   hint,
+  ariaLabel,
+  size = "md",
   disabled = false,
 }: {
   checked: boolean;
+  indeterminate?: boolean;
   onChange: (checked: boolean) => void;
   label?: string;
   hint?: string;
+  ariaLabel?: string;
+  size?: "md" | "sm";
   disabled?: boolean;
 }) {
+  const isMixed = indeterminate && !checked;
+  const trackDims = size === "sm" ? "h-5 w-9" : "h-6 w-11";
+  const thumbDims =
+    size === "sm"
+      ? checked
+        ? "h-3.5 w-3.5 translate-x-4.5"
+        : "h-3.5 w-3.5 translate-x-0.5"
+      : checked
+      ? "h-4 w-4 translate-x-5.5"
+      : "h-4 w-4 translate-x-1";
+
   return (
     <button
       type="button"
       role="switch"
-      aria-checked={checked}
-      aria-label={label || "Toggle setting"}
+      aria-checked={isMixed ? "mixed" : checked}
+      aria-label={ariaLabel || label || "Toggle setting"}
       disabled={disabled}
-      onClick={() => !disabled && onChange(!checked)}
-      className={`${label ? "w-full justify-between" : "justify-center"} flex items-center gap-3 py-1.5 text-left group disabled:opacity-55 disabled:cursor-not-allowed`}
+      onClick={(e) => {
+        e.stopPropagation();
+        if (!disabled) onChange(!checked);
+      }}
+      className={`${
+        label ? "w-full justify-between" : "justify-center"
+      } inline-flex items-center gap-3 py-1 text-left group disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--text-display)] rounded-full`}
     >
       {label && (
         <div className="min-w-0">
@@ -38,19 +60,27 @@ export function ToggleSwitch({
         </div>
       )}
       <span
-        className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border transition-colors duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+        className={`relative inline-flex ${trackDims} shrink-0 items-center rounded-full border transition-colors duration-150 ease-[cubic-bezier(0.25,0.1,0.25,1)] ${
           checked
             ? "bg-[var(--surface-invert)] border-[var(--surface-invert)]"
+            : isMixed
+            ? "bg-[var(--surface-raised)] border-[var(--text-display)]"
             : "bg-[var(--surface-raised)] border-[var(--border-visible)]"
         }`}
       >
-        <span
-          className={`inline-block h-4 w-4 rounded-full transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] my-auto ${
-            checked
-              ? "translate-x-5.5 bg-[var(--text-on-invert)]"
-              : "translate-x-1 bg-[var(--text-secondary)]"
-          }`}
-        />
+        {isMixed ? (
+          <span
+            aria-hidden="true"
+            className="mx-auto block h-0.5 w-3 rounded-full bg-[var(--text-display)]"
+          />
+        ) : (
+          <span
+            aria-hidden="true"
+            className={`inline-block rounded-full transition-transform duration-150 ease-[cubic-bezier(0.25,0.1,0.25,1)] ${thumbDims} ${
+              checked ? "bg-[var(--text-on-invert)]" : "bg-[var(--text-secondary)]"
+            }`}
+          />
+        )}
       </span>
     </button>
   );

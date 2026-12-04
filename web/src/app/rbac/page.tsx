@@ -1,7 +1,17 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Lock, Plus, Search, ShieldCheck, Trash2, UserPlus, X } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronRight,
+  Lock,
+  Plus,
+  Search,
+  ShieldCheck,
+  Trash2,
+  UserPlus,
+  X,
+} from "lucide-react";
 import { AppShell } from "@/components/shell/AppShell";
 import { SkeletonBox, SkeletonProvider } from "@/components/ui/Skeleton";
 import { SlideDrawer } from "@/components/ui/SlideDrawer";
@@ -34,7 +44,55 @@ const ROLE_COLORS = [
   "#D71921",
 ];
 
-type RoleTab = "display" | "permissions" | "members";
+const MODULE_META: Record<string, { title: string; subtitle: string; order: number }> = {
+  catalog: {
+    title: "Catalog & Pricing",
+    subtitle: "Products, SKUs, categories, variants, and retail pricelists",
+    order: 1,
+  },
+  inventory: {
+    title: "Inventory & Warehouse",
+    subtitle: "Stock quants, transfers, cycle adjustments, scrap, and reorder rules",
+    order: 2,
+  },
+  purchasing: {
+    title: "Procurement & Suppliers",
+    subtitle: "Vendor directory, purchase orders, RFQs, and inbound replenishment",
+    order: 3,
+  },
+  sales: {
+    title: "Sales & Invoicing",
+    subtitle: "Quotations, sales order fulfillment, deliveries, locks, and billing",
+    order: 4,
+  },
+  accounting: {
+    title: "Accounting & Finance",
+    subtitle: "Gateway payments, tax rules, journals, bills, and refunds",
+    order: 5,
+  },
+  contacts: {
+    title: "Directory & Partners",
+    subtitle: "Customer and supplier profiles and Telegram identities",
+    order: 6,
+  },
+  reports: {
+    title: "Analytics & Exports",
+    subtitle: "Revenue telemetry, daily sales metrics, and CSV exports",
+    order: 7,
+  },
+  users: {
+    title: "Users & RBAC Governance",
+    subtitle: "Staff invitations, role memberships, and custom policy rules",
+    order: 8,
+  },
+  system: {
+    title: "System & Automation",
+    subtitle: "Telegram bot operations, audit logs, SMTP settings, and onboarding",
+    order: 9,
+  },
+};
+
+type RoleTab = "permissions" | "display" | "members";
 
 function getInitials(name: string): string {
   return name
@@ -58,6 +116,8 @@ export default function RbacPage() {
   const [draftDesc, setDraftDesc] = useState("");
   const [draftColor, setDraftColor] = useState("#2563EB");
   const [draftPerms, setDraftPerms] = useState<string[]>([]);
+  const [permQuery, setPermQuery] = useState("");
+  const [collapsedModules, setCollapsedModules] = useState<Record<string, boolean>>({});
   const [memberSearch, setMemberSearch] = useState("");
 
   // Create Role Modal
@@ -87,10 +147,7 @@ export default function RbacPage() {
       setPermissions(permsRes.data);
       setAllUsers(usersRes.data);
 
-      const targetId =
-        keepRoleId ??
-        rolesRes.data[0]?.id ??
-        null;
+      const targetId = keepRoleId ?? rolesRes.data[0]?.id ?? null;
       setSelectedId(targetId);
     } catch (err) {
       setError(parseApiError(err, "Unable to load RBAC matrix"));
@@ -134,14 +191,60 @@ export default function RbacPage() {
     );
   }, [selectedRole, draftName, draftDesc, draftColor, draftPerms]);
 
-  const permsByGroup = useMemo(() => {
-    const grouped: Record<string, PermissionDef[]> = {};
+  // Build hierarchical coarse modules -> parent rules -> indented fine-grain child rules
+  const moduleGroups = useMemo(() => {
+    const q = permQuery.trim().toLowerCase();
+    const byGroup: Record<string, PermissionDef[]> = {};
     for (const p of permissions) {
-      if (!grouped[p.group]) grouped[p.group] = [];
-      grouped[p.group].push(p);
+      if (!byGroup[p.group]) byGroup[p.group] = [];
+      byGroup[p.group].push(p);
     }
-    return grouped;
-  }, [permissions]);
+
+    return Object.entries(byGroup)
+      .sort(([a], [b]) => (MODULE_META[a]?.order ?? 99) - (MODULE_META[b]?.order ?? 99))
+      .map(([group, allGroupPerms]) => {
+        const keySet = new Set(allGroupPerms.map((p) => p.key));
+        const topLevel = allGroupPerms.filter(
+          (p) => !p.parent || !keySet.has(p.parent)
+        );
+
+        const tree = topLevel
+          .map((parent) => {
+            const children = allGroupPerms.filter((p) => p.parent === parent.key);
+            if (!q) return { parent, children };
+
+            const parentMatches =
+              parent.label.toLowerCase().includes(q) ||
+              parent.key.toLowerCase().includes(q) ||
+              (parent.description || "").toLowerCase().includes(q) ||
+              (MODULE_META[group]?.title || group).toLowerCase().includes(q);
+            const matchedChildren = parentMatches
+              ? children
+              : children.filter(
+                  (c) =>
+                    c.label.toLowerCase().includes(q) ||
+                    c.key.toLowerCase().includes(q) ||
+                    (c.description || "").toLowerCase().includes(q)
+                );
+
+            if (!parentMatches && matchedChildren.length === 0) return null;
+            return { parent, children: matchedChildren };
+          })
+          .filter(Boolean) as Array<{ parent: PermissionDef; children: PermissionDef[] }>;
+
+        return {
+          group,
+          meta: MODULE_META[group] ?? {
+            title: `${group.toUpperCase()} ACCESS`,
+            subtitle: "",
+            order: 99,
+          },
+          allPerms: allGroupPerms,
+          tree,
+        };
+      })
+      .filter((m) => m.tree.length > 0);
+  }, [permissions, permQuery]);
 
   const filteredMembers = useMemo(() => {
     const members = selectedRole?.members ?? [];
@@ -162,6 +265,41 @@ export default function RbacPage() {
       );
   }, [allUsers, selectedRole, candidateSearch]);
 
+  function togglePermWithHierarchy(perm: PermissionDef, allInGroup: PermissionDef[]) {
+    if (!selectedRole || selectedRole.is_system) return;
+    setDraftPerms((prev) => {
+      const next = new Set(prev);
+      if (next.has(perm.key)) {
+        // Turning off a parent permission also turns off its fine-grain children
+        next.delete(perm.key);
+        for (const child of allInGroup) {
+          if (child.parent === perm.key) {
+            next.delete(child.key);
+          }
+        }
+      } else {
+        // Turning on a fine-grain child also ensures its parent permission is enabled
+        next.add(perm.key);
+        if (perm.parent && allInGroup.some((g) => g.key === perm.parent)) {
+          next.add(perm.parent);
+        }
+      }
+      return Array.from(next);
+    });
+  }
+
+  function toggleWholeModule(allInGroup: PermissionDef[], enable: boolean) {
+    if (!selectedRole || selectedRole.is_system) return;
+    setDraftPerms((prev) => {
+      const next = new Set(prev);
+      for (const p of allInGroup) {
+        if (enable) next.add(p.key);
+        else next.delete(p.key);
+      }
+      return Array.from(next);
+    });
+  }
+
   async function handleSaveChanges() {
     if (!selectedRole) return;
     setBusy(true);
@@ -174,7 +312,7 @@ export default function RbacPage() {
         color: draftColor,
       });
       setRoles((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
-      setNotice(`[SAVED] Updated role "${updated.name}".`);
+      setNotice(`[SAVED] Policy updated for "${updated.name}".`);
     } catch (err) {
       setError(parseApiError(err, "Unable to save role changes"));
     } finally {
@@ -201,7 +339,7 @@ export default function RbacPage() {
       setCreateOpen(false);
       setNewName("");
       setNewDesc("");
-      setNotice(`[CREATED] Custom role "${created.name}". Now toggle permissions and save.`);
+      setNotice(`[CREATED] Custom role "${created.name}". Toggle coarse modules or fine-grain rules, then save.`);
     } catch (err) {
       setError(parseApiError(err, "Unable to create role"));
     } finally {
@@ -235,7 +373,7 @@ export default function RbacPage() {
       const updated = await api.addRoleMember(selectedRole.id, userId);
       setRoles((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
       setAddMemberOpen(false);
-      setNotice(`[UPDATED] Member added to "${selectedRole.name}".`);
+      setNotice(`[UPDATED] Member assigned to "${selectedRole.name}".`);
     } catch (err) {
       setError(parseApiError(err, "Unable to add member"));
     } finally {
@@ -258,22 +396,29 @@ export default function RbacPage() {
     }
   }
 
-  function togglePerm(key: string) {
-    if (!selectedRole || selectedRole.is_system) return;
-    setDraftPerms((prev) =>
-      prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]
-    );
+  const allCollapsed =
+    moduleGroups.length > 0 && moduleGroups.every((m) => collapsedModules[m.group]);
+
+  function toggleExpandAll() {
+    const next: Record<string, boolean> = {};
+    for (const m of moduleGroups) {
+      next[m.group] = !allCollapsed;
+    }
+    setCollapsedModules(next);
   }
+
+  const grantRatio =
+    permissions.length > 0 ? Math.round((draftPerms.length / permissions.length) * 10) : 0;
 
   return (
     <AppShell title="Roles & Permissions">
       <SkeletonProvider loading={loading && roles.length === 0}>
         <div className="space-y-6">
-          {/* Top Save Action & Policy Notice */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="inline-flex items-center gap-2 text-xs font-mono text-[var(--text-secondary)]">
+          {/* Layer 3 Instrument Bar + Primary Actions */}
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[var(--border)]">
+            <div className="inline-flex items-center gap-2 text-[11px] font-mono uppercase tracking-[0.08em] text-[var(--text-secondary)]">
               <ShieldCheck className="w-4 h-4 text-[var(--success)]" />
-              <span>Open Policy Agent (OPA) Multi-Role RBAC Matrix</span>
+              <span>OPA // Coarse &amp; Fine-Grain Policy Matrix</span>
             </div>
             <div className="flex items-center gap-2">
               {selectedRole && !selectedRole.is_system && (
@@ -281,7 +426,7 @@ export default function RbacPage() {
                   type="button"
                   disabled={busy}
                   onClick={handleDeleteRole}
-                  className="nd-btn-destructive h-10 px-4 text-xs"
+                  className="nd-btn-destructive h-11 px-4 text-xs"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                   Delete Role
@@ -291,32 +436,38 @@ export default function RbacPage() {
                 type="button"
                 disabled={busy || !hasChanges}
                 onClick={handleSaveChanges}
-                className="nd-btn-primary h-10 px-5 text-xs disabled:opacity-45 disabled:cursor-not-allowed"
+                className="nd-btn-primary h-11 px-5 text-xs disabled:opacity-40 disabled:cursor-not-allowed"
               >
-                {busy ? "Saving..." : "Save changes"}
+                {busy ? "[SAVING...]" : "Save Changes"}
               </button>
             </div>
           </div>
 
           {notice && (
-            <div className="px-4 py-2.5 rounded-[10px] border border-[var(--success)]/40 bg-[var(--success)]/10 text-xs font-mono text-[var(--success)]">
+            <div
+              role="status"
+              className="px-4 py-2.5 rounded-[8px] border border-[var(--success)]/40 bg-[var(--success)]/10 text-xs font-mono text-[var(--success)]"
+            >
               {notice}
             </div>
           )}
           {error && (
-            <div className="px-4 py-2.5 rounded-[10px] border border-[var(--accent)]/40 bg-[var(--accent-subtle)] text-xs font-mono text-[var(--accent)]">
+            <div
+              role="alert"
+              className="px-4 py-2.5 rounded-[8px] border border-[var(--accent)]/40 bg-[var(--accent-subtle)] text-xs font-mono text-[var(--accent)]"
+            >
               [ERROR: {error}]
             </div>
           )}
 
-          {/* Split Master-Detail Grid matching reference screenshots */}
+          {/* Asymmetric Master-Detail Layout */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            {/* Left Sidebar: ROLES List */}
-            <SkeletonBox className="lg:col-span-4 xl:col-span-3 nd-card p-4 space-y-3">
+            {/* Master Sidebar: Roles List */}
+            <SkeletonBox className="lg:col-span-4 xl:col-span-3 rounded-[12px] border border-[var(--border)] bg-[var(--surface)] p-4 space-y-3">
               <div className="flex items-center justify-between px-1">
                 <span className="label-tech">ROLES</span>
-                <span className="text-xs font-mono text-[var(--text-secondary)]">
-                  {roles.length}
+                <span className="text-[11px] font-mono text-[var(--text-secondary)] tabular-nums">
+                  {roles.length} TOTAL
                 </span>
               </div>
 
@@ -332,9 +483,9 @@ export default function RbacPage() {
                         setNotice("");
                         setError("");
                       }}
-                      className={`w-full px-3 py-2.5 rounded-[10px] flex items-center justify-between gap-2 text-left transition-colors ${
+                      className={`w-full min-h-[44px] px-3 py-2 rounded-[8px] flex items-center justify-between gap-2 text-left transition-colors duration-150 ${
                         active
-                          ? "bg-[var(--surface-raised)] border border-[var(--border-visible)] text-[var(--text-display)] font-medium"
+                          ? "bg-[var(--surface-raised)] border border-[var(--text-display)] text-[var(--text-display)] font-medium"
                           : "border border-transparent text-[var(--text-primary)] hover:bg-[var(--surface-raised)]/60"
                       }`}
                     >
@@ -360,62 +511,90 @@ export default function RbacPage() {
                     setError("");
                     setCreateOpen(true);
                   }}
-                  className="w-full h-10 rounded-[10px] border border-[var(--border-visible)] text-xs font-mono uppercase tracking-[0.06em] text-[var(--text-display)] hover:border-[var(--text-display)] hover:bg-[var(--surface-raised)] transition-colors inline-flex items-center justify-center gap-1.5"
+                  className="nd-btn-secondary w-full h-11 text-xs"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  Create role
+                  Create Role
                 </button>
               </div>
             </SkeletonBox>
 
-            {/* Right Detail Panel: EDIT ROLE */}
-            <SkeletonBox className="lg:col-span-8 xl:col-span-9 nd-card p-5 sm:p-6 space-y-5">
+            {/* Detail Workspace */}
+            <SkeletonBox className="lg:col-span-8 xl:col-span-9 rounded-[12px] border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-7 space-y-6">
               {!selectedRole ? (
                 <div className="py-16 text-center text-xs font-mono text-[var(--text-secondary)]">
-                  Select a role on the left to inspect or customize it.
+                  SELECT A ROLE FROM THE LIST TO INSPECT OR CONFIGURE PERMISSIONS.
                 </div>
               ) : (
                 <>
-                  {/* Role Identity Header */}
-                  <div className="flex flex-wrap items-center justify-between gap-4">
-                    <div className="flex items-center gap-3.5">
+                  {/* Nothing Three-Layer Header */}
+                  <div className="flex flex-wrap items-start justify-between gap-4">
+                    <div className="flex items-start gap-4 min-w-0">
                       <div
-                        className="w-11 h-11 rounded-[10px] text-white font-doto font-bold text-lg flex items-center justify-center shrink-0"
+                        className="w-12 h-12 rounded-[10px] text-white font-doto font-bold text-xl flex items-center justify-center shrink-0"
                         style={{ backgroundColor: draftColor || "#2563EB" }}
                       >
                         {draftName?.[0]?.toUpperCase() || "R"}
                       </div>
-                      <div>
-                        <div className="label-tech flex items-center gap-2">
-                          <span>EDIT ROLE</span>
-                          {selectedRole.is_system && (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-[var(--border-visible)] text-[10px] text-[var(--text-secondary)]">
+                      <div className="min-w-0 space-y-1">
+                        <div className="label-tech flex flex-wrap items-center gap-2">
+                          <span>ROLE DEFINITION</span>
+                          {selectedRole.is_system ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] border border-[var(--border-visible)] text-[10px] text-[var(--text-secondary)]">
                               <Lock className="w-2.5 h-2.5" />
-                              SYSTEM ROLE
+                              SYSTEM ROLE · FIXED POLICY
+                            </span>
+                          ) : (
+                            <span className="px-2 py-0.5 rounded-[4px] border border-[var(--border-visible)] text-[10px] text-[var(--success)]">
+                              CUSTOM ROLE · EDITABLE
                             </span>
                           )}
                         </div>
-                        <h2 className="text-xl font-medium text-[var(--text-display)] tracking-[-0.02em]">
+                        <h2 className="font-doto text-2xl sm:text-3xl font-bold text-[var(--text-display)] tracking-[-0.02em] truncate">
                           {selectedRole.name}
                         </h2>
-                        <div className="text-xs font-mono text-[var(--text-secondary)]">
-                          {selectedRole.members_count ?? selectedRole.members?.length ?? 0} members ·{" "}
-                          {draftPerms.length} of {permissions.length} permissions granted
-                        </div>
+                        <p className="text-xs text-[var(--text-secondary)]">
+                          {selectedRole.description || "Custom organizational role"}
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Mechanical Segmented Gauge */}
+                    <div className="space-y-1.5 text-right shrink-0">
+                      <div className="font-mono text-xs text-[var(--text-display)] tabular-nums">
+                        [{draftPerms.length} / {permissions.length} GRANTED]
+                      </div>
+                      <div
+                        aria-hidden="true"
+                        className="flex items-center gap-1 justify-end"
+                      >
+                        {Array.from({ length: 10 }).map((_, idx) => (
+                          <span
+                            key={idx}
+                            className={`h-2 w-3 rounded-[2px] ${
+                              idx < grantRatio
+                                ? "bg-[var(--text-display)]"
+                                : "bg-[var(--bar-empty)]"
+                            }`}
+                          />
+                        ))}
+                      </div>
+                      <div className="text-[11px] font-mono text-[var(--text-secondary)] tabular-nums">
+                        {selectedRole.members_count ?? selectedRole.members?.length ?? 0} MEMBER(S)
                       </div>
                     </div>
                   </div>
 
-                  {/* Underlined Sub-Tabs: Display | Permissions | Members */}
+                  {/* Segmented Tab Strip */}
                   <div className="flex gap-6 border-b border-[var(--border)]">
-                    {(["display", "permissions", "members"] as RoleTab[]).map((t) => {
+                    {(["permissions", "display", "members"] as RoleTab[]).map((t) => {
                       const active = tab === t;
                       return (
                         <button
                           key={t}
                           type="button"
                           onClick={() => setTab(t)}
-                          className={`pb-3 text-xs font-mono uppercase tracking-[0.08em] border-b-2 transition-colors ${
+                          className={`pb-3 min-h-[44px] text-xs font-mono uppercase tracking-[0.08em] border-b-2 transition-colors ${
                             active
                               ? "border-[var(--text-display)] text-[var(--text-display)] font-semibold"
                               : "border-transparent text-[var(--text-secondary)] hover:text-[var(--text-display)]"
@@ -427,16 +606,241 @@ export default function RbacPage() {
                     })}
                   </div>
 
-                  {/* TAB 1: DISPLAY */}
+                  {/* TAB 1: COARSE & FINE-GRAIN PERMISSIONS */}
+                  {tab === "permissions" && (
+                    <div className="space-y-4">
+                      {selectedRole.is_system && (
+                        <div className="px-4 py-3 rounded-[8px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-xs font-mono text-[var(--text-secondary)] flex items-center gap-2.5">
+                          <Lock className="w-4 h-4 shrink-0 text-[var(--text-display)]" />
+                          <span>
+                            [SYSTEM POLICY LOCKED] System role permissions are immutable. Display color and assigned members remain editable.
+                          </span>
+                        </div>
+                      )}
+
+                      {/* Search & Disclosure Toolbar */}
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="relative flex-1 min-w-[220px]">
+                          <Search className="w-4 h-4 text-[var(--text-secondary)] absolute left-3.5 top-3.5" />
+                          <input
+                            value={permQuery}
+                            onChange={(e) => setPermQuery(e.target.value)}
+                            placeholder="Search coarse modules or fine-grain keys..."
+                            aria-label="Search permissions"
+                            className="h-11 w-full pl-10 pr-8 rounded-[8px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-xs font-mono text-[var(--text-display)]"
+                          />
+                          {permQuery && (
+                            <button
+                              type="button"
+                              aria-label="Clear permission filter"
+                              onClick={() => setPermQuery("")}
+                              className="absolute right-3 top-3.5 text-[var(--text-secondary)] hover:text-[var(--text-display)]"
+                            >
+                              <X className="w-4 h-4" />
+                            </button>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={toggleExpandAll}
+                          className="nd-btn-secondary h-11 px-4 text-[11px]"
+                        >
+                          {allCollapsed ? "Expand All" : "Collapse All"}
+                        </button>
+                      </div>
+
+                      {/* Hierarchical Coarse -> Fine-Grain Permission Modules */}
+                      {moduleGroups.length === 0 ? (
+                        <div className="py-10 text-center font-mono text-xs text-[var(--text-secondary)]">
+                          [NO MATCHING PERMISSIONS]
+                        </div>
+                      ) : (
+                        <div className="space-y-4">
+                          {moduleGroups.map(({ group, meta, allPerms, tree }) => {
+                            const grantedCount = allPerms.filter((p) =>
+                              draftPerms.includes(p.key)
+                            ).length;
+                            const allEnabled = grantedCount === allPerms.length && allPerms.length > 0;
+                            const partiallyEnabled = grantedCount > 0 && !allEnabled;
+                            const isCollapsed = Boolean(collapsedModules[group]) && !permQuery.trim();
+                            const statusWord = selectedRole.is_system
+                              ? allEnabled
+                                ? "FULL"
+                                : partiallyEnabled
+                                ? "PARTIAL"
+                                : "NONE"
+                              : allEnabled
+                              ? "ALL ON"
+                              : partiallyEnabled
+                              ? "MIXED"
+                              : "OFF";
+
+                            return (
+                              <div
+                                key={group}
+                                className="rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface)] overflow-hidden"
+                              >
+                                {/* Coarse Module Header */}
+                                <div className="px-4 py-3.5 bg-[var(--surface-raised)] flex items-center justify-between gap-4 border-b border-[var(--border)]">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setCollapsedModules((prev) => ({
+                                        ...prev,
+                                        [group]: !prev[group],
+                                      }))
+                                    }
+                                    aria-expanded={!isCollapsed}
+                                    className="flex items-start gap-2.5 text-left min-w-0 flex-1"
+                                  >
+                                    {isCollapsed ? (
+                                      <ChevronRight className="w-4 h-4 mt-0.5 text-[var(--text-secondary)] shrink-0" />
+                                    ) : (
+                                      <ChevronDown className="w-4 h-4 mt-0.5 text-[var(--text-display)] shrink-0" />
+                                    )}
+                                    <div className="min-w-0">
+                                      <div className="flex flex-wrap items-center gap-2">
+                                        <span className="font-mono text-xs uppercase tracking-[0.08em] text-[var(--text-display)] font-semibold">
+                                          {meta.title}
+                                        </span>
+                                        <span className="font-mono text-[11px] text-[var(--text-secondary)] tabular-nums">
+                                          [{grantedCount}/{allPerms.length}]
+                                        </span>
+                                      </div>
+                                      {meta.subtitle && (
+                                        <div className="text-xs text-[var(--text-secondary)] mt-0.5 truncate">
+                                          {meta.subtitle}
+                                        </div>
+                                      )}
+                                    </div>
+                                  </button>
+
+                                  <div className="flex items-center gap-3 shrink-0">
+                                    <span className="hidden sm:inline font-mono text-[10px] uppercase tracking-[0.08em] text-[var(--text-secondary)]">
+                                      {statusWord}
+                                    </span>
+                                    <ToggleSwitch
+                                      size="md"
+                                      checked={allEnabled}
+                                      indeterminate={partiallyEnabled}
+                                      disabled={selectedRole.is_system}
+                                      ariaLabel={`Toggle all ${meta.title} permissions`}
+                                      onChange={(nextVal) => toggleWholeModule(allPerms, nextVal)}
+                                    />
+                                  </div>
+                                </div>
+
+                                {/* Expanded Fine-Grain Permissions Tree */}
+                                {!isCollapsed && (
+                                  <div className="divide-y divide-[var(--border)]">
+                                    {tree.map(({ parent, children }) => {
+                                      const parentChecked = draftPerms.includes(parent.key);
+                                      return (
+                                        <div key={parent.key} className="px-4 py-3 space-y-2">
+                                          {/* Level 1: Coarse / Base Capability Row */}
+                                          <div className="min-h-[44px] flex items-center justify-between gap-4">
+                                            <div className="min-w-0 flex-1">
+                                              <div className="flex flex-wrap items-center gap-2">
+                                                <span className="text-sm font-medium text-[var(--text-display)]">
+                                                  {parent.label}
+                                                </span>
+                                                <code className="text-[11px] font-mono text-[var(--text-secondary)]">
+                                                  {parent.key}
+                                                </code>
+                                              </div>
+                                              {parent.description && (
+                                                <div className="text-xs text-[var(--text-secondary)] mt-0.5">
+                                                  {parent.description}
+                                                </div>
+                                              )}
+                                            </div>
+
+                                            <div className="flex items-center gap-2.5 shrink-0">
+                                              <span className="text-[10px] font-mono uppercase text-[var(--text-disabled)] w-7 text-right">
+                                                {parentChecked ? "ON" : "OFF"}
+                                              </span>
+                                              <ToggleSwitch
+                                                size="md"
+                                                checked={parentChecked}
+                                                disabled={selectedRole.is_system}
+                                                ariaLabel={parent.label}
+                                                onChange={() => togglePermWithHierarchy(parent, allPerms)}
+                                              />
+                                            </div>
+                                          </div>
+
+                                          {/* Level 2: Indented Fine-Grain Action Rules */}
+                                          {children.length > 0 && (
+                                            <div className="ml-4 sm:ml-6 pl-4 border-l border-[var(--border-visible)] space-y-1.5 pt-1">
+                                              {children.map((child) => {
+                                                const childChecked = draftPerms.includes(child.key);
+                                                return (
+                                                  <div
+                                                    key={child.key}
+                                                    className="min-h-[40px] py-1.5 flex items-center justify-between gap-4"
+                                                  >
+                                                    <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                                                      <span
+                                                        aria-hidden="true"
+                                                        className="mt-2.5 w-3 h-px bg-[var(--border-visible)] shrink-0"
+                                                      />
+                                                      <div className="min-w-0">
+                                                        <div className="flex flex-wrap items-center gap-2">
+                                                          <span className="text-[13px] text-[var(--text-primary)]">
+                                                            {child.label}
+                                                          </span>
+                                                          <code className="text-[10px] font-mono text-[var(--text-disabled)]">
+                                                            {child.key}
+                                                          </code>
+                                                        </div>
+                                                        {child.description && (
+                                                          <div className="text-[11px] text-[var(--text-secondary)]">
+                                                            {child.description}
+                                                          </div>
+                                                        )}
+                                                      </div>
+                                                    </div>
+
+                                                    <div className="flex items-center gap-2.5 shrink-0">
+                                                      <span className="text-[10px] font-mono uppercase text-[var(--text-disabled)] w-7 text-right">
+                                                        {childChecked ? "ON" : "OFF"}
+                                                      </span>
+                                                      <ToggleSwitch
+                                                        size="sm"
+                                                        checked={childChecked}
+                                                        disabled={selectedRole.is_system}
+                                                        ariaLabel={child.label}
+                                                        onChange={() => togglePermWithHierarchy(child, allPerms)}
+                                                      />
+                                                    </div>
+                                                  </div>
+                                                );
+                                              })}
+                                            </div>
+                                          )}
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* TAB 2: DISPLAY */}
                   {tab === "display" && (
-                    <div className="space-y-5 pt-1">
+                    <div className="space-y-5 pt-1 max-w-xl">
                       <div>
                         <label className="label-tech block mb-1.5">Role Name</label>
                         <input
                           value={draftName}
                           disabled={selectedRole.is_system}
                           onChange={(e) => setDraftName(e.target.value)}
-                          className="h-11 w-full px-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm text-[var(--text-display)] disabled:opacity-60"
+                          className="h-11 w-full px-3.5 rounded-[8px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm text-[var(--text-display)] disabled:opacity-60"
                         />
                         {selectedRole.is_system && (
                           <p className="mt-1 text-[11px] font-mono text-[var(--text-secondary)]">
@@ -451,13 +855,13 @@ export default function RbacPage() {
                           value={draftDesc}
                           onChange={(e) => setDraftDesc(e.target.value)}
                           placeholder="Brief summary of responsibilities..."
-                          className="h-11 w-full px-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm text-[var(--text-display)]"
+                          className="h-11 w-full px-3.5 rounded-[8px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm text-[var(--text-display)]"
                         />
                       </div>
 
                       <div>
-                        <label className="label-tech block mb-2">Role Color</label>
-                        <div className="flex flex-wrap gap-2.5 max-w-md">
+                        <label className="label-tech block mb-2">Role Color Marker</label>
+                        <div className="flex flex-wrap gap-2.5">
                           {ROLE_COLORS.map((hex) => {
                             const selected = draftColor.toUpperCase() === hex.toUpperCase();
                             return (
@@ -466,10 +870,10 @@ export default function RbacPage() {
                                 type="button"
                                 aria-label={`Select color ${hex}`}
                                 onClick={() => setDraftColor(hex)}
-                                className={`w-8 h-8 rounded-full transition-transform ${
+                                className={`w-8 h-8 rounded-full transition-colors ${
                                   selected
-                                    ? "scale-110 ring-2 ring-[var(--text-display)] ring-offset-2 ring-offset-[var(--surface)]"
-                                    : "hover:scale-105"
+                                    ? "ring-2 ring-[var(--text-display)] ring-offset-2 ring-offset-[var(--surface)]"
+                                    : ""
                                 }`}
                                 style={{ backgroundColor: hex }}
                               />
@@ -479,10 +883,10 @@ export default function RbacPage() {
                       </div>
 
                       <div>
-                        <label className="label-tech block mb-2">Preview</label>
-                        <div className="p-4 rounded-[12px] border border-[var(--border)] bg-[var(--surface-raised)]/60 flex items-center gap-3.5">
+                        <label className="label-tech block mb-2">Live Preview</label>
+                        <div className="p-4 rounded-[10px] border border-[var(--border)] bg-[var(--surface-raised)] flex items-center gap-3.5">
                           <div
-                            className="w-10 h-10 rounded-[10px] text-white font-doto font-bold text-base flex items-center justify-center shrink-0"
+                            className="w-10 h-10 rounded-[8px] text-white font-doto font-bold text-base flex items-center justify-center shrink-0"
                             style={{ backgroundColor: draftColor }}
                           >
                             {draftName?.[0]?.toUpperCase() || "R"}
@@ -500,85 +904,12 @@ export default function RbacPage() {
                     </div>
                   )}
 
-                  {/* TAB 2: PERMISSIONS */}
-                  {tab === "permissions" && (
-                    <div className="space-y-4 pt-1">
-                      {selectedRole.is_system && (
-                        <div className="px-4 py-3 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-xs text-[var(--text-secondary)] flex items-center gap-2">
-                          <Lock className="w-3.5 h-3.5 shrink-0 text-[var(--text-display)]" />
-                          <span>
-                            This is a system role — its permissions are fixed. You can still change its display color and members.
-                          </span>
-                        </div>
-                      )}
-
-                      <div className="px-4 py-2.5 rounded-[10px] border border-[var(--border)] bg-[var(--surface-raised)]/40 flex items-center justify-between text-xs font-mono">
-                        <span className="text-[var(--text-primary)]">
-                          {draftPerms.length} / {permissions.length} permissions granted
-                        </span>
-                        <span className="text-[var(--text-secondary)]">
-                          Multi-role union via OPA
-                        </span>
-                      </div>
-
-                      <div className="space-y-5">
-                        {Object.entries(permsByGroup).map(([group, groupPerms]) => {
-                          const groupGranted = groupPerms.filter((p) =>
-                            draftPerms.includes(p.key)
-                          ).length;
-                          return (
-                            <div key={group} className="space-y-2">
-                              <div className="flex items-center justify-between px-1">
-                                <span className="label-tech uppercase">
-                                  {group} ACCESS{" "}
-                                  <span className="text-[var(--text-secondary)] ml-1">
-                                    {groupGranted}/{groupPerms.length}
-                                  </span>
-                                </span>
-                              </div>
-                              <div className="rounded-[12px] border border-[var(--border)] divide-y divide-[var(--border)] overflow-hidden">
-                                {groupPerms.map((p) => {
-                                  const checked = draftPerms.includes(p.key);
-                                  return (
-                                    <div
-                                      key={p.key}
-                                      className="p-4 flex items-center gap-4 bg-[var(--surface)]"
-                                    >
-                                      <ToggleSwitch
-                                        checked={checked}
-                                        disabled={selectedRole.is_system}
-                                        onChange={() => togglePerm(p.key)}
-                                      />
-                                      <div className="min-w-0 flex-1">
-                                        <div className="text-sm font-medium text-[var(--text-display)]">
-                                          {p.label}
-                                        </div>
-                                        {p.description && (
-                                          <div className="text-xs text-[var(--text-secondary)] mt-0.5">
-                                            {p.description}
-                                          </div>
-                                        )}
-                                        <div className="text-[11px] font-mono text-[var(--text-disabled)] mt-1">
-                                          {p.key}
-                                        </div>
-                                      </div>
-                                    </div>
-                                  );
-                                })}
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-
                   {/* TAB 3: MEMBERS */}
                   {tab === "members" && (
                     <div className="space-y-4 pt-1">
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         <span className="text-xs font-mono text-[var(--text-secondary)]">
-                          {selectedRole.members?.length ?? 0} member(s) hold this role.
+                          {selectedRole.members?.length ?? 0} MEMBER(S) ASSIGNED TO THIS ROLE
                         </span>
                         <button
                           type="button"
@@ -586,36 +917,33 @@ export default function RbacPage() {
                             setCandidateSearch("");
                             setAddMemberOpen(true);
                           }}
-                          className="nd-btn-secondary h-9 px-3.5 text-xs gap-1.5"
+                          className="nd-btn-secondary h-10 min-h-[40px] px-4 text-xs gap-1.5"
                         >
                           <UserPlus className="w-3.5 h-3.5" />
-                          Add member
+                          Assign Member
                         </button>
                       </div>
 
-                      <div>
-                        <label className="label-tech block mb-1.5">Search Members</label>
-                        <div className="relative">
-                          <Search className="w-4 h-4 text-[var(--text-secondary)] absolute left-3.5 top-3.5" />
-                          <input
-                            value={memberSearch}
-                            onChange={(e) => setMemberSearch(e.target.value)}
-                            placeholder="Search by name or email..."
-                            className="h-11 w-full pl-10 pr-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm text-[var(--text-display)]"
-                          />
-                        </div>
+                      <div className="relative">
+                        <Search className="w-4 h-4 text-[var(--text-secondary)] absolute left-3.5 top-3.5" />
+                        <input
+                          value={memberSearch}
+                          onChange={(e) => setMemberSearch(e.target.value)}
+                          placeholder="Search assigned members by name or email..."
+                          className="h-11 w-full pl-10 pr-3.5 rounded-[8px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm text-[var(--text-display)]"
+                        />
                       </div>
 
-                      <div className="rounded-[12px] border border-[var(--border)] divide-y divide-[var(--border)]">
+                      <div className="rounded-[10px] border border-[var(--border)] divide-y divide-[var(--border)]">
                         {filteredMembers.length === 0 ? (
                           <div className="py-10 text-center text-xs font-mono text-[var(--text-secondary)]">
-                            No members match this role filter.
+                            [NO MEMBERS ASSIGNED]
                           </div>
                         ) : (
                           filteredMembers.map((m) => (
                             <div
                               key={m.id}
-                              className="px-4 py-3 flex items-center justify-between gap-3"
+                              className="px-4 py-3 min-h-[56px] flex items-center justify-between gap-3"
                             >
                               <div className="flex items-center gap-3 min-w-0">
                                 <span
@@ -637,7 +965,7 @@ export default function RbacPage() {
                                 type="button"
                                 disabled={busy}
                                 onClick={() => handleRemoveMember(m.id)}
-                                className="text-xs font-mono text-[var(--accent)] hover:underline px-2 py-1 shrink-0"
+                                className="min-h-[36px] px-3 rounded-full border border-[var(--border-visible)] text-xs font-mono text-[var(--accent)] hover:border-[var(--accent)] shrink-0"
                               >
                                 Remove
                               </button>
@@ -654,7 +982,7 @@ export default function RbacPage() {
         </div>
       </SkeletonProvider>
 
-      {/* Create Role Modal (Screenshot 5 layout) */}
+      {/* Flat Nothing Create Role Modal */}
       {createOpen && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-4"
@@ -663,28 +991,28 @@ export default function RbacPage() {
           aria-label="Create a new role"
         >
           <div
-            className="fixed inset-0 bg-black/60 backdrop-blur-xs touch-none"
+            className="fixed inset-0 bg-black/65 touch-none"
             onClick={() => setCreateOpen(false)}
           />
           <form
             onSubmit={handleCreateRole}
-            className="relative z-10 w-full max-w-md rounded-[16px] border border-[var(--border-visible)] bg-[var(--surface)] p-6 space-y-4 overscroll-contain anim-popover-in"
+            className="relative z-10 w-full max-w-md rounded-[12px] border border-[var(--border-visible)] bg-[var(--surface)] p-6 space-y-4 overscroll-contain anim-popover-in"
           >
             <div className="flex items-start justify-between gap-3">
               <div>
-                <div className="label-tech">ROLES &amp; PERMISSIONS</div>
-                <h2 className="text-lg font-medium text-[var(--text-display)] mt-0.5">
+                <div className="label-tech">RBAC // NEW POLICY</div>
+                <h2 className="font-doto text-xl text-[var(--text-display)] mt-1">
                   Create a new role
                 </h2>
                 <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                  Choose the display color first, then customize permissions after creating.
+                  Pick a marker color first, then configure coarse modules and fine-grain rules.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setCreateOpen(false)}
                 aria-label="Close modal"
-                className="h-8 w-8 rounded-full border border-[var(--border)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-display)]"
+                className="h-9 w-9 rounded-full border border-[var(--border)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-display)]"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -697,7 +1025,7 @@ export default function RbacPage() {
                 value={newName}
                 onChange={(e) => setNewName(e.target.value)}
                 placeholder="e.g. Store Compliance Lead"
-                className="h-11 w-full px-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm text-[var(--text-display)]"
+                className="h-11 w-full px-3.5 rounded-[8px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm text-[var(--text-display)]"
               />
             </div>
 
@@ -707,12 +1035,12 @@ export default function RbacPage() {
                 value={newDesc}
                 onChange={(e) => setNewDesc(e.target.value)}
                 placeholder="Optional summary"
-                className="h-11 w-full px-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm text-[var(--text-display)]"
+                className="h-11 w-full px-3.5 rounded-[8px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm text-[var(--text-display)]"
               />
             </div>
 
             <div>
-              <label className="label-tech block mb-2">Role Color</label>
+              <label className="label-tech block mb-2">Role Color Marker</label>
               <div className="flex flex-wrap gap-2">
                 {ROLE_COLORS.map((hex) => {
                   const active = newColor.toUpperCase() === hex.toUpperCase();
@@ -722,10 +1050,10 @@ export default function RbacPage() {
                       type="button"
                       onClick={() => setNewColor(hex)}
                       aria-label={`Pick color ${hex}`}
-                      className={`w-7 h-7 rounded-full transition-transform ${
+                      className={`w-7 h-7 rounded-full transition-colors ${
                         active
-                          ? "scale-110 ring-2 ring-[var(--text-display)] ring-offset-2 ring-offset-[var(--surface)]"
-                          : "hover:scale-105"
+                          ? "ring-2 ring-[var(--text-display)] ring-offset-2 ring-offset-[var(--surface)]"
+                          : ""
                       }`}
                       style={{ backgroundColor: hex }}
                     />
@@ -738,23 +1066,23 @@ export default function RbacPage() {
               <button
                 type="button"
                 onClick={() => setCreateOpen(false)}
-                className="nd-btn-secondary h-10 px-4 text-xs"
+                className="nd-btn-secondary h-10 min-h-[40px] px-4 text-xs"
               >
                 Cancel
               </button>
-              <button type="submit" disabled={busy} className="nd-btn-primary h-10 px-5 text-xs">
-                {busy ? "Creating..." : "Create role"}
+              <button type="submit" disabled={busy} className="nd-btn-primary h-10 min-h-[40px] px-5 text-xs">
+                {busy ? "[CREATING...]" : "Create Role"}
               </button>
             </div>
           </form>
         </div>
       )}
 
-      {/* Add Member Drawer */}
+      {/* Assign Member Drawer */}
       <SlideDrawer
         open={addMemberOpen}
         onClose={() => setAddMemberOpen(false)}
-        title={`Add Member to ${selectedRole?.name || "Role"}`}
+        title={`Assign Member to ${selectedRole?.name || "Role"}`}
       >
         <div className="space-y-4">
           <div className="relative">
@@ -763,14 +1091,14 @@ export default function RbacPage() {
               value={candidateSearch}
               onChange={(e) => setCandidateSearch(e.target.value)}
               placeholder="Search users by name or email..."
-              className="h-11 w-full pl-10 pr-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm text-[var(--text-display)]"
+              className="h-11 w-full pl-10 pr-3.5 rounded-[8px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm text-[var(--text-display)]"
             />
           </div>
 
-          <div className="divide-y divide-[var(--border)] border border-[var(--border)] rounded-[12px]">
+          <div className="divide-y divide-[var(--border)] border border-[var(--border)] rounded-[10px]">
             {nonMemberCandidates.length === 0 ? (
               <div className="py-8 text-center text-xs font-mono text-[var(--text-secondary)]">
-                All matching users already belong to this role.
+                [ALL USERS ALREADY ASSIGNED]
               </div>
             ) : (
               nonMemberCandidates.map((u) => (
@@ -790,7 +1118,7 @@ export default function RbacPage() {
                     type="button"
                     disabled={busy}
                     onClick={() => handleAddMember(u.id)}
-                    className="nd-btn-primary h-8 px-3 text-[11px] shrink-0"
+                    className="nd-btn-primary h-9 min-h-[36px] px-3.5 text-[11px] shrink-0"
                   >
                     Assign
                   </button>

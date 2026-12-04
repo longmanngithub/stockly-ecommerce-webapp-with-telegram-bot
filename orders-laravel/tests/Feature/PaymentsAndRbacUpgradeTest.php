@@ -20,7 +20,7 @@ class PaymentsAndRbacUpgradeTest extends TestCase
     private function seedRbacAndSuperAdmin(): array
     {
         $permMap = [];
-        foreach (RbacCatalog::PERMISSIONS as $p) {
+        foreach (RbacCatalog::dbRows() as $p) {
             $perm = Permission::firstOrCreate(['key' => $p['key']], $p);
             $permMap[$p['key']] = $perm->id;
         }
@@ -420,5 +420,128 @@ class PaymentsAndRbacUpgradeTest extends TestCase
         ], ['Authorization' => "Bearer {$saToken}"])
             ->assertStatus(422)
             ->assertJsonPath('errors.payment.0', 'Stockly permits Stripe Sandbox test keys (sk_test_...) only in demo mode. Live keys are blocked.');
+    }
+
+    public function test_session_deduplication_and_revoke_others(): void
+    {
+        [$superAdmin] = $this->seedRbacAndSuperAdmin();
+
+        // Repeated logins with same user-agent deduplicate into a single active session
+        $login1 = $this->postJson('/api/auth/login', [
+            'email' => $superAdmin->email,
+            'password' => 'SuperAdminVault#2026!',
+        ], ['User-Agent' => 'Mozilla/5.0 (Macintosh) Chrome/130'])->assertOk();
+
+        $login2 = $this->postJson('/api/auth/login', [
+            'email' => $superAdmin->email,
+            'password' => 'SuperAdminVault#2026!',
+        ], ['User-Agent' => 'Mozilla/5.0 (Macintosh) Chrome/130'])->assertOk();
+
+        // Old token from same browser was automatically revoked
+        $this->getJson('/api/auth/me', ['Authorization' => 'Bearer ' . $login1->json('token')])
+            ->assertStatus(401);
+
+        // Login from a different device adds a distinct session (total = 2)
+        $login3 = $this->postJson('/api/auth/login', [
+            'email' => $superAdmin->email,
+            'password' => 'SuperAdminVault#2026!',
+        ], ['User-Agent' => 'Mozilla/5.0 (iPhone) Safari/605'])->assertOk();
+
+        $sessions = $this->getJson('/api/account/sessions', [
+            'Authorization' => 'Bearer ' . $login3->json('token'),
+        ])->assertOk()->json('data');
+
+        $this->assertCount(2, $sessions);
+
+        // Revoke all other active sessions
+        $this->postJson('/api/account/sessions/revoke-others', [], [
+            'Authorization' => 'Bearer ' . $login3->json('token'),
+        ])->assertOk()->assertJsonPath('revoked_count', 1);
+
+        $this->getJson('/api/auth/me', ['Authorization' => 'Bearer ' . $login2->json('token')])
+            ->assertStatus(401);
+        $this->getJson('/api/auth/me', ['Authorization' => 'Bearer ' . $login3->json('token')])
+            ->assertOk();
+    }
+
+    public function test_multi_role_telegram_identity_promotes_customer_plus_admin_to_ops(): void
+    {
+        $this->seedRbacAndSuperAdmin();
+        config(['services.internal_secret' => 'internal-test-secret']);
+
+        $partner = Partner::create([
+            'name' => 'Hybrid Admin',
+            'email' => 'hybrid@stockly.io',
+            'country_code' => 'US',
+            'telegram_chat_id' => '777888999',
+            'telegram_username' => 'hybridadmin',
+        ]);
+
+        // Even if user's primary column was customer, having Operations Administrator in roles pivot grants staff + admin
+        $user = User::create([
+            'name' => 'Hybrid Admin',
+            'email' => 'hybrid@stockly.io',
+            'password' => 'HybridAdmin#2026!',
+            'role' => UserRole::Customer,
+            'partner_id' => null, // Tests automatic email-to-partner binding
+        ]);
+
+        $custRole = Role::where('slug', 'customer')->firstOrFail();
+        $adminRole = Role::where('slug', 'admin')->firstOrFail();
+        $user->roles()->sync([$custRole->id, $adminRole->id]);
+
+        $idRes = $this->getJson('/api/auth/telegram-identity?chat_id=777888999', [
+            'X-Internal-Secret' => 'internal-test-secret',
+        ])->assertOk();
+
+        $idRes->assertJsonPath('linked', true);
+        $idRes->assertJsonPath('is_staff', true);
+        $idRes->assertJsonPath('role', 'admin');
+        $this->assertContains('orders.read', $idRes->json('permissions'));
+        $this->assertContains('reports.read', $idRes->json('permissions'));
+    }
+
+    public function test_redis_cart_persistence_guest_merge_and_stats(): void
+    {
+        [$superAdmin, $saToken] = $this->seedRbacAndSuperAdmin();
+
+        // 1. Guest adds item to cart
+        $guestHdrs = ['X-Cart-Guest-Id' => 'guest_test_abc12345'];
+        $this->putJson('/api/cart', [
+            'items' => [
+                ['sku' => 'SKU-1', 'name' => 'Phone (4a) Pro', 'price' => 579, 'maxQty' => 10, 'categoryName' => 'Phones', 'quantity' => 2],
+            ],
+        ], $guestHdrs)->assertOk()->assertJsonPath('items.0.quantity', 2);
+
+        $this->getJson('/api/cart', $guestHdrs)
+            ->assertOk()
+            ->assertJsonPath('items.0.sku', 'SKU-1');
+
+        // 2. When authenticated user fetches cart with guest header, guest items merge into user cart cleanly
+        $this->getJson('/api/cart', [
+            'Authorization' => "Bearer {$saToken}",
+            'X-Cart-Guest-Id' => 'guest_test_abc12345',
+        ])->assertOk()->assertJsonPath('items.0.quantity', 2);
+
+        // Guest cart was unlinked after merge; user cart retains item
+        $this->getJson('/api/cart', $guestHdrs)->assertOk()->assertJsonCount(0, 'items');
+        $this->getJson('/api/cart', ['Authorization' => "Bearer {$saToken}"])
+            ->assertOk()
+            ->assertJsonCount(1, 'items');
+
+        // Updating cart with empty array clears it cleanly without 422
+        $this->putJson('/api/cart', ['items' => []], ['Authorization' => "Bearer {$saToken}"])
+            ->assertOk()
+            ->assertJsonCount(0, 'items');
+
+        // Clear cart endpoint works explicitly
+        $this->deleteJson('/api/cart', [], ['Authorization' => "Bearer {$saToken}"])
+            ->assertOk()
+            ->assertJsonPath('cleared', true);
+
+        // 3. Redis stats telemetry endpoint returns configured TTL policies
+        $this->getJson('/api/settings/redis-stats', ['Authorization' => "Bearer {$saToken}"])
+            ->assertOk()
+            ->assertJsonStructure(['connected', 'hit_rate_pct', 'rbac_epoch', 'ttl_policies']);
     }
 }

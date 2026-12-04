@@ -9,6 +9,7 @@ use App\Models\SaleOrder;
 use App\Models\WebhookEvent;
 use App\Services\AuditLogger;
 use App\Services\OrderService;
+use App\Services\RedisStore;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -158,41 +159,47 @@ class ProcessPaymentWebhookJob implements ShouldQueue
 
     public static function fulfillTransaction(PaymentTransaction $tx, OrderService $orderService): void
     {
-        if ($tx->status !== 'paid') {
-            $tx->status = 'paid';
-            $tx->paid_at = now();
-            $tx->save();
+        $lockKey = "stockly:lock:order_pay:{$tx->sale_order_id}";
+        $lockToken = RedisStore::acquireLock($lockKey, 15000);
+        try {
+            if ($tx->status !== 'paid') {
+                $tx->status = 'paid';
+                $tx->paid_at = now();
+                $tx->save();
+            }
+
+            /** @var SaleOrder|null $order */
+            $order = SaleOrder::with('partner')->find($tx->sale_order_id);
+            if (!$order) {
+                return;
+            }
+
+            if ($order->payment_state !== 'paid') {
+                $order->payment_state = 'paid';
+                $order->save();
+            }
+
+            MailMessage::create([
+                'model' => 'sale.order',
+                'res_id' => $order->id,
+                'channel' => 'chatter',
+                'recipient' => $order->partner?->email,
+                'subject' => "Payment received for {$order->name}",
+                'body' => ucfirst($tx->provider) . " payment {$tx->provider_payment_id} verified ($" . number_format($tx->amount, 2) . " USD).",
+                'status' => 'logged',
+            ]);
+
+            if ($order->state === OrderStatus::Draft || $order->state === OrderStatus::Sent) {
+                $orderService->confirm($order);
+            }
+
+            AuditLogger::record('payment.completed', 'sale_order', $order->name, [
+                'provider' => $tx->provider,
+                'payment_id' => $tx->provider_payment_id,
+                'amount' => $tx->amount,
+            ]);
+        } finally {
+            RedisStore::releaseLock($lockKey, $lockToken);
         }
-
-        /** @var SaleOrder|null $order */
-        $order = SaleOrder::with('partner')->find($tx->sale_order_id);
-        if (!$order) {
-            return;
-        }
-
-        if ($order->payment_state !== 'paid') {
-            $order->payment_state = 'paid';
-            $order->save();
-        }
-
-        MailMessage::create([
-            'model' => 'sale.order',
-            'res_id' => $order->id,
-            'channel' => 'chatter',
-            'recipient' => $order->partner?->email,
-            'subject' => "Payment received for {$order->name}",
-            'body' => ucfirst($tx->provider) . " payment {$tx->provider_payment_id} verified ($" . number_format($tx->amount, 2) . " USD).",
-            'status' => 'logged',
-        ]);
-
-        if ($order->state === OrderStatus::Draft || $order->state === OrderStatus::Sent) {
-            $orderService->confirm($order);
-        }
-
-        AuditLogger::record('payment.completed', 'sale_order', $order->name, [
-            'provider' => $tx->provider,
-            'payment_id' => $tx->provider_payment_id,
-            'amount' => $tx->amount,
-        ]);
     }
 }

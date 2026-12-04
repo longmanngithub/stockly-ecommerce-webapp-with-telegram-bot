@@ -67,7 +67,9 @@ export function hasBotPermission(ctx: BotContextInfo, permission: string): boole
     // Simulator / mock fallback without identity object
     return isAdminChat(ctx.chatId, ctx.adminChatIds);
   }
-  if (ctx.identity.role === "super_admin") return true;
+  if (ctx.identity.role === "super_admin" || ctx.identity.roles.includes("super_admin")) {
+    return true;
+  }
   return ctx.identity.permissions.includes(permission);
 }
 

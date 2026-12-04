@@ -13,6 +13,7 @@ use App\Models\TelegramLoginRequest;
 use App\Models\User;
 use App\Rules\StrongPassword;
 use App\Services\AuditLogger;
+use App\Services\RedisStore;
 use App\Services\SmtpMailer;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -55,7 +56,7 @@ final class AuthController extends Controller
             'partner_id' => $partner->id,
         ]);
 
-        $issued = $this->issueToken($user, 'web-register');
+        $issued = $this->issueToken($user, 'web-register', $request);
         AuditLogger::record('auth.register', 'user', (string) $user->id, ['email' => $user->email], $user, $request);
 
         return response()->json([
@@ -83,7 +84,7 @@ final class AuthController extends Controller
         $user->last_login_at = now();
         $user->save();
 
-        $issued = $this->issueToken($user, 'web-login');
+        $issued = $this->issueToken($user, 'web-login', $request);
         AuditLogger::record('auth.login', 'user', (string) $user->id, ['role' => $user->role->value], $user, $request);
 
         return response()->json([
@@ -101,6 +102,7 @@ final class AuthController extends Controller
         $user = $request->attributes->get('auth_user');
 
         if ($token) {
+            RedisStore::unlink("stockly:sess:{$token->token_hash}");
             $token->revoked_at = now();
             $token->save();
         }
@@ -122,10 +124,11 @@ final class AuthController extends Controller
             return response()->json(['error' => 'unauthenticated'], 401);
         }
 
+        RedisStore::unlink("stockly:sess:{$old->token_hash}");
         $old->revoked_at = now();
         $old->save();
 
-        $issued = $this->issueToken($user, 'web-refresh');
+        $issued = $this->issueToken($user, 'web-refresh', $request);
 
         return response()->json([
             'user' => $this->serializeUser($user),
@@ -248,7 +251,13 @@ final class AuthController extends Controller
         $user->password = $data['password'];
         $user->save();
 
-        // Revoke all active sessions & invalidate the single-use reset token
+        // Revoke all active sessions & invalidate their Redis caches + the single-use reset token
+        $activeHashes = AuthToken::where('user_id', $user->id)
+            ->whereNull('revoked_at')
+            ->pluck('token_hash')
+            ->map(fn (string $h) => "stockly:sess:{$h}")
+            ->all();
+        RedisStore::unlink($activeHashes);
         AuthToken::where('user_id', $user->id)->whereNull('revoked_at')->update(['revoked_at' => now()]);
         DB::table('password_reset_tokens')->where('email', $email)->delete();
 
@@ -344,7 +353,7 @@ final class AuthController extends Controller
 
         $fullName = trim($data['first_name'] . ' ' . ($data['last_name'] ?? ''));
         $user = $this->findOrCreateTelegramUser((string) $data['id'], $data['username'] ?? null, $fullName);
-        $issued = $this->issueToken($user, 'telegram-widget');
+        $issued = $this->issueToken($user, 'telegram-widget', $request);
 
         AuditLogger::record('auth.telegram_widget_login', 'user', (string) $user->id, [
             'telegram_chat_id' => (string) $data['id'],
@@ -428,7 +437,7 @@ final class AuthController extends Controller
             isset($tgUser['username']) ? (string) $tgUser['username'] : null,
             $fullName
         );
-        $issued = $this->issueToken($user, 'telegram-webapp');
+        $issued = $this->issueToken($user, 'telegram-webapp', $request);
 
         AuditLogger::record('auth.telegram_webapp_login', 'user', (string) $user->id, [
             'telegram_chat_id' => (string) $tgUser['id'],
@@ -460,21 +469,44 @@ final class AuthController extends Controller
         $chatId = trim($data['chat_id']);
         $partner = Partner::where('telegram_chat_id', $chatId)->first();
         $user = $partner ? User::with(['roles', 'permissionOverrides'])->where('partner_id', $partner->id)->first() : null;
+
+        // If a staff/user account shares the linked partner email without partner_id set, auto-bind them.
+        if ($partner && !$user && $partner->email && !str_ends_with(strtolower($partner->email), '@telegram.stockly.local')) {
+            $user = User::with(['roles', 'permissionOverrides'])
+                ->whereRaw('LOWER(email) = ?', [strtolower($partner->email)])
+                ->first();
+            if ($user) {
+                $user->partner_id = $partner->id;
+                $user->save();
+                $user->invalidateRbacCache();
+            }
+        }
+
         $ordersCount = $partner ? SaleOrder::where('partner_id', $partner->id)->count() : 0;
 
         $isStaff = $user ? $user->isStaff() : false;
-        $resolvedRole = $user?->role?->value ?? UserRole::Customer->value;
+        $resolvedRole = $user ? $user->highestPriorityRoleSlug() : UserRole::Customer->value;
         $permissions = $user ? $user->effectivePermissions() : ['catalog.read'];
         $roles = $user ? $user->roles->pluck('slug')->values()->all() : ['customer'];
+        if ($user && !in_array($user->role->value, $roles, true)) {
+            $roles[] = $user->role->value;
+        }
+        $roleNames = $user
+            ? $user->roles->pluck('name')->values()->all()
+            : ['Storefront Customer'];
+        if ($user && empty($roleNames)) {
+            $roleNames = [$resolvedRole];
+        }
 
         return response()->json([
             'linked' => $partner !== null,
             'is_staff' => $isStaff,
             'role' => $resolvedRole,
-            'roles' => $roles,
+            'roles' => array_values(array_unique($roles)),
+            'role_names' => array_values(array_unique($roleNames)),
             'permissions' => $permissions,
             'name' => $user?->name ?? $partner?->name,
-            'email' => $partner?->email ?? $user?->email,
+            'email' => $user?->email ?? $partner?->email,
             'orders_count' => $ordersCount,
         ]);
     }
@@ -612,7 +644,7 @@ final class AuthController extends Controller
         $user->last_login_at = now();
         $user->save();
 
-        $issued = $this->issueToken($user, 'telegram-approval');
+        $issued = $this->issueToken($user, 'telegram-approval', $request);
         AuditLogger::record('auth.telegram_approval_login', 'user', (string) $user->id, [
             'telegram_chat_id' => $reqRow->telegram_chat_id,
         ], $user, $request);
@@ -680,7 +712,7 @@ final class AuthController extends Controller
             $record->telegram_username,
             $record->telegram_name ?: 'Telegram User'
         );
-        $issued = $this->issueToken($user, 'telegram-code');
+        $issued = $this->issueToken($user, 'telegram-code', $request);
 
         AuditLogger::record('auth.telegram_code_login', 'user', (string) $user->id, [
             'telegram_chat_id' => $record->telegram_chat_id,
@@ -711,11 +743,22 @@ final class AuthController extends Controller
 
         // Security rule: never auto-promote new Telegram sign-ins to staff/admin.
         // Staff roles are granted exclusively via Super Admin / Admin invitation or manual RBAC assignment.
-        $user = User::where('partner_id', $partner->id)->first();
+        $user = User::with(['roles', 'permissionOverrides', 'partner'])
+            ->where('partner_id', $partner->id)
+            ->first();
+        if (!$user && $partner->email && !str_ends_with(strtolower($partner->email), '@telegram.stockly.local')) {
+            $user = User::with(['roles', 'permissionOverrides', 'partner'])
+                ->whereRaw('LOWER(email) = ?', [strtolower($partner->email)])
+                ->first();
+            if ($user) {
+                $user->partner_id = $partner->id;
+                $user->save();
+            }
+        }
         if (!$user) {
             $email = $partner->email ?: "tg_{$chatId}@telegram.stockly.local";
             $user = User::firstOrCreate(
-                ['email' => $email],
+                ['email' => strtolower($email)],
                 [
                     'name' => $partner->name,
                     'password' => Str::random(32) . '!Aa1',
@@ -728,17 +771,65 @@ final class AuthController extends Controller
             }
         }
 
-        return $user->load(['partner', 'roles']);
+        return $user->load(['partner', 'roles', 'permissionOverrides']);
     }
 
-    private function issueToken(User $user, string $name): array
+    private function deriveSessionLabel(string $channel, ?Request $request): string
     {
+        if (!$request || $channel === 'telegram-webapp') {
+            return $channel;
+        }
+        $ua = strtolower((string) $request->userAgent());
+        $browser = str_contains($ua, 'edg') ? 'Edge'
+            : (str_contains($ua, 'chrome') ? 'Chrome'
+            : (str_contains($ua, 'safari') ? 'Safari'
+            : (str_contains($ua, 'firefox') ? 'Firefox' : 'Browser')));
+        $os = (str_contains($ua, 'iphone') || str_contains($ua, 'ipad')) ? 'iOS'
+            : (str_contains($ua, 'android') ? 'Android'
+            : (str_contains($ua, 'mac') ? 'macOS'
+            : (str_contains($ua, 'windows') ? 'Windows' : 'Desktop')));
+        if ($ua === '' || str_contains($ua, 'symfony')) {
+            return $channel;
+        }
+        return "{$channel} · {$browser}/{$os}";
+    }
+
+    private function issueToken(User $user, string $name, ?Request $request = null): array
+    {
+        $sessionLabel = $this->deriveSessionLabel($name, $request);
         $plain = 'stk_' . Str::random(56);
         $expiresAt = now()->addHours(self::TOKEN_TTL_HOURS);
 
+        // Prevent repetitive duplicate sessions from the same user + device/channel
+        $duplicates = AuthToken::where('user_id', $user->id)
+            ->whereNull('revoked_at')
+            ->where(function ($q) use ($sessionLabel, $name) {
+                $q->where('name', $sessionLabel);
+                if ($sessionLabel !== $name) {
+                    $q->orWhere('name', $name);
+                }
+            })
+            ->get();
+
+        if ($duplicates->isNotEmpty()) {
+            $cacheKeys = $duplicates->pluck('token_hash')->map(fn (string $h) => "stockly:sess:{$h}")->all();
+            RedisStore::unlink($cacheKeys);
+            AuthToken::whereIn('id', $duplicates->pluck('id')->all())->update(['revoked_at' => now()]);
+        }
+
+        // Prune stale expired/revoked tokens older than 7 days to keep table & session list clean
+        AuthToken::where('user_id', $user->id)
+            ->where(function ($q) {
+                $q->where('expires_at', '<', now()->subDays(7))
+                    ->orWhere(function ($rq) {
+                        $rq->whereNotNull('revoked_at')->where('revoked_at', '<', now()->subDays(7));
+                    });
+            })
+            ->delete();
+
         AuthToken::create([
             'user_id' => $user->id,
-            'name' => $name,
+            'name' => $sessionLabel,
             'token_hash' => hash('sha256', $plain),
             'expires_at' => $expiresAt,
         ]);
@@ -748,30 +839,49 @@ final class AuthController extends Controller
 
     private function serializeUser(User $user): array
     {
-        $user->loadMissing(['roles', 'partner']);
+        $user->loadMissing(['roles', 'partner', 'permissionOverrides']);
         $settings = null;
         try {
-            $settings = PlatformSetting::first();
+            $settings = PlatformSetting::current();
         } catch (\Throwable) {
             $settings = null;
+        }
+
+        $rolesList = $user->roles->map(fn (Role $r) => [
+            'id' => $r->id,
+            'slug' => $r->slug,
+            'name' => $r->name,
+            'color' => $r->color ?: '#2563EB',
+            'is_system' => $r->is_system,
+        ])->values()->all();
+
+        $primarySlug = $user->highestPriorityRoleSlug();
+        $hasPrimaryInList = collect($rolesList)->contains(fn (array $r) => $r['slug'] === $user->role->value);
+        if (!$hasPrimaryInList) {
+            if ($primaryRoleModel = Role::where('slug', $user->role->value)->first()) {
+                array_unshift($rolesList, [
+                    'id' => $primaryRoleModel->id,
+                    'slug' => $primaryRoleModel->slug,
+                    'name' => $primaryRoleModel->name,
+                    'color' => $primaryRoleModel->color ?: '#2563EB',
+                    'is_system' => $primaryRoleModel->is_system,
+                ]);
+            }
         }
 
         return [
             'id' => $user->id,
             'name' => $user->name,
             'email' => $user->email,
-            'role' => $user->role->value,
-            'roles' => $user->roles->map(fn (Role $r) => [
-                'id' => $r->id,
-                'slug' => $r->slug,
-                'name' => $r->name,
-                'color' => $r->color ?: '#2563EB',
-                'is_system' => $r->is_system,
-            ])->values(),
+            'role' => $primarySlug,
+            'is_staff' => $user->isStaff(),
+            'roles' => $rolesList,
             'custom_role_id' => $user->custom_role_id,
             'permissions' => $user->effectivePermissions(),
             'partner_id' => $user->partner_id,
             'avatar_url' => $user->avatar_url,
+            'telegram_linked' => (bool) ($user->partner?->telegram_chat_id),
+            'telegram_username' => $user->partner?->telegram_username,
             'is_active' => $user->is_active ?? true,
             'onboarding_completed' => (bool) ($settings?->onboarding_completed_at),
             'partner' => $user->partner,

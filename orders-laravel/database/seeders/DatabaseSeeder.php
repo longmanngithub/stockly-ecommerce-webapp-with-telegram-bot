@@ -32,7 +32,7 @@ class DatabaseSeeder extends Seeder
     {
         // Idempotent RBAC permissions & system roles seeding
         $permMap = [];
-        foreach (RbacCatalog::PERMISSIONS as $p) {
+        foreach (RbacCatalog::dbRows() as $p) {
             $permModel = Permission::updateOrCreate(['key' => $p['key']], $p);
             $permMap[$p['key']] = $permModel->id;
         }

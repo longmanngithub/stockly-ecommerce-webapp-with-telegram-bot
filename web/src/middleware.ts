@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { decodeSession, isStaffRole, SESSION_COOKIE_NAME } from "@/lib/session";
+import { decodeSession, isStaffSessionUser, SESSION_COOKIE_NAME } from "@/lib/session";
 
 const PUBLIC_PATHS = ["/login", "/register", "/forgot-password", "/invite", "/shop", "/products"];
+const SHARED_AUTH_PATHS = ["/account"];
 
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
@@ -23,8 +24,13 @@ export async function middleware(req: NextRequest) {
     return NextResponse.redirect(url);
   }
 
+  // Allow /account for both authenticated customers and staff
+  if (SHARED_AUTH_PATHS.some((p) => pathname === p || pathname.startsWith(p + "/"))) {
+    return NextResponse.next();
+  }
+
   // Customers who sign in are routed to /shop instead of staff console pages
-  if (!isStaffRole(session.user.role)) {
+  if (!isStaffSessionUser(session.user)) {
     const url = req.nextUrl.clone();
     url.pathname = "/shop";
     return NextResponse.redirect(url);

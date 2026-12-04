@@ -32,6 +32,14 @@
   --duration-fast: 150ms;
   --duration-base: 220ms;
   --duration-slow: 300ms;
+
+  /* Safe-area & Telegram Fullscreen Insets */
+  --tg-safe-top: 0px;
+  --tg-content-safe-top: 0px;
+  --tg-safe-bottom: 0px;
+  --tg-content-safe-bottom: 0px;
+  --app-safe-top: calc(max(var(--tg-safe-top), env(safe-area-inset-top, 0px)) + var(--tg-content-safe-top));
+  --app-safe-bottom: calc(max(var(--tg-safe-bottom), env(safe-area-inset-bottom, 0px)) + var(--tg-content-safe-bottom));
 }
 
 @media (prefers-color-scheme: dark) {
@@ -117,6 +125,14 @@
   --duration-fast: 150ms;
   --duration-base: 220ms;
   --duration-slow: 300ms;
+
+  /* Safe-area & Telegram Fullscreen Insets */
+  --tg-safe-top: 0px;
+  --tg-content-safe-top: 0px;
+  --tg-safe-bottom: 0px;
+  --tg-content-safe-bottom: 0px;
+  --app-safe-top: calc(max(var(--tg-safe-top), env(safe-area-inset-top, 0px)) + var(--tg-content-safe-top));
+  --app-safe-bottom: calc(max(var(--tg-safe-bottom), env(safe-area-inset-bottom, 0px)) + var(--tg-content-safe-bottom));
 }
 
 * {
@@ -470,4 +486,32 @@ tbody tr {
 html[data-tg-webapp="true"],
 html[data-tg-webapp="true"] body {
   overscroll-behavior-y: none;
+}
+
+/* Instant zero-flash Light/Dark brand logo switching */
+.brand-logo-light {
+  display: block;
+}
+.brand-logo-dark {
+  display: none;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .brand-logo-light {
+    display: none;
+  }
+  :root:not([data-theme="light"]) .brand-logo-dark {
+    display: block;
+  }
+}
+:root[data-theme="dark"] .brand-logo-light {
+  display: none;
+}
+:root[data-theme="dark"] .brand-logo-dark {
+  display: block;
+}
+:root[data-theme="light"] .brand-logo-light {
+  display: block;
+}
+:root[data-theme="light"] .brand-logo-dark {
+  display: none;
 }

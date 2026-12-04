@@ -9,6 +9,7 @@ import {
 
 interface ChatSessionState {
   mode: "shop" | "ops";
+  wasStaff: boolean;
   pending?: { action: PendingAction; expiresAt: number } | null;
   syncedChromeKey?: string;
 }
@@ -37,7 +38,10 @@ function getMenuCommandsForIdentity(identity: TelegramIdentityDTO, mode: "shop" 
     return CUSTOMER_MENU_COMMANDS;
   }
   const cmds = [...CUSTOMER_MENU_COMMANDS, { command: "admin", description: "Open Store Management menu" }];
-  const has = (p: string) => identity.role === "super_admin" || identity.permissions.includes(p);
+  const has = (p: string) =>
+    identity.role === "super_admin" ||
+    identity.roles.includes("super_admin") ||
+    identity.permissions.includes(p);
   if (has("orders.read")) cmds.push({ command: "admin_orders", description: "Latest sales orders" });
   if (has("inventory.read")) {
     cmds.push({ command: "admin_inventory", description: "Warehouse stock ledger" });
@@ -82,7 +86,10 @@ function buildPersistentKeyboard(
   const kb = new Keyboard().resized().persistent();
   const base = (frontendUrl || "").trim().replace(/\/$/, "");
   const httpsEnabled = isHttpsUrl(base);
-  const has = (p: string) => identity.role === "super_admin" || identity.permissions.includes(p);
+  const has = (p: string) =>
+    identity.role === "super_admin" ||
+    identity.roles.includes("super_admin") ||
+    identity.permissions.includes(p);
 
   if (mode === "admin_ops" && identity.is_staff) {
     if (httpsEnabled) {
@@ -212,9 +219,15 @@ export function createStocklyBot(
   function getSession(chatId: string, identity: TelegramIdentityDTO): ChatSessionState {
     let s = sessions.get(chatId);
     if (!s) {
-      s = { mode: identity.is_staff ? "ops" : "shop" };
+      s = { mode: identity.is_staff ? "ops" : "shop", wasStaff: identity.is_staff };
       sessions.set(chatId, s);
-    } else if (!identity.is_staff && s.mode === "ops") {
+    } else if (identity.is_staff && !s.wasStaff) {
+      // Automatically promote chat into Operations mode when user gains a staff role
+      s.mode = "ops";
+      s.wasStaff = true;
+      s.syncedChromeKey = undefined;
+    } else if (!identity.is_staff) {
+      s.wasStaff = false;
       s.mode = "shop";
     }
     return s;
@@ -272,8 +285,8 @@ export function createStocklyBot(
 
   bot.on("message:text", async (ctx) => {
     const chatId = String(ctx.chat.id);
-    const identity = await resolveIdentity(chatId);
-    const session = getSession(chatId, identity);
+    let identity = await resolveIdentity(chatId);
+    let session = getSession(chatId, identity);
 
     const reply = await handleBotCommand(
       ctx.message.text,
@@ -289,12 +302,18 @@ export function createStocklyBot(
       client
     );
 
+    if (ctx.message.text.trim().toLowerCase().startsWith("/link")) {
+      identity = await resolveIdentity(chatId);
+      session = getSession(chatId, identity);
+      session.syncedChromeKey = undefined;
+    }
+
     const prevMode = session.mode;
     applySessionUpdates(session, reply);
     await syncChatChrome(ctx, session, identity, frontendUrl);
 
     const shouldAttachReplyKb =
-      Boolean(reply.keyboardMode) || prevMode !== session.mode || ctx.message.text.trim().startsWith("/start");
+      Boolean(reply.keyboardMode) || prevMode !== session.mode || ctx.message.text.trim().startsWith("/start") || ctx.message.text.trim().toLowerCase().startsWith("/link");
     const replyKb = shouldAttachReplyKb
       ? buildPersistentKeyboard(
           reply.keyboardMode || (identity.is_staff ? (session.mode === "ops" ? "admin_ops" : "admin_shop") : "customer"),

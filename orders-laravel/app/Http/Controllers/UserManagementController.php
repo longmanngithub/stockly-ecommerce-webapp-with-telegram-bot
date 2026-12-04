@@ -181,6 +181,8 @@ final class UserManagementController extends Controller
             }
         });
 
+        $user->invalidateRbacCache();
+
         AuditLogger::record('user.updated', 'user', (string) $user->id, [
             'role' => $user->role->value,
             'is_active' => $user->is_active,
@@ -201,6 +203,7 @@ final class UserManagementController extends Controller
 
         $target->is_active = false;
         $target->save();
+        $target->invalidateRbacCache();
 
         AuditLogger::record('user.deactivated', 'user', (string) $target->id, ['email' => $target->email], $actor, $request);
 
@@ -270,7 +273,8 @@ final class UserManagementController extends Controller
             'id' => $u->id,
             'name' => $u->name,
             'email' => $u->email,
-            'role' => $u->role->value,
+            'role' => $u->highestPriorityRoleSlug(),
+            'is_staff' => $u->isStaff(),
             'roles' => $u->roles->map(fn (Role $r) => [
                 'id' => $r->id,
                 'slug' => $r->slug,

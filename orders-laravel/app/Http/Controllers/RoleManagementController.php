@@ -8,6 +8,7 @@ use App\Models\Role;
 use App\Models\User;
 use App\Services\AuditLogger;
 use App\Services\RbacCatalog;
+use App\Services\RedisStore;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -16,10 +17,21 @@ final class RoleManagementController extends Controller
 {
     public function permissions(): JsonResponse
     {
-        foreach (RbacCatalog::PERMISSIONS as $p) {
+        foreach (RbacCatalog::dbRows() as $p) {
             Permission::updateOrCreate(['key' => $p['key']], $p);
         }
-        return response()->json(['data' => Permission::orderBy('group')->orderBy('key')->get()]);
+        $parentMap = RbacCatalog::parentMap();
+        $rows = Permission::orderBy('group')->orderBy('key')->get()->map(function (Permission $p) use ($parentMap) {
+            return [
+                'id' => $p->id,
+                'key' => $p->key,
+                'group' => $p->group,
+                'parent' => $parentMap[$p->key] ?? null,
+                'label' => $p->label,
+                'description' => $p->description,
+            ];
+        });
+        return response()->json(['data' => $rows]);
     }
 
     public function index(): JsonResponse
@@ -111,6 +123,7 @@ final class RoleManagementController extends Controller
             $role->color = $data['color'];
         }
         $role->save();
+        RedisStore::bumpRbacEpoch();
 
         AuditLogger::record('role.updated', 'role', (string) $role->id, ['slug' => $role->slug], $request->attributes->get('auth_user'), $request);
 
@@ -138,6 +151,7 @@ final class RoleManagementController extends Controller
             $target->save();
         }
 
+        $target->invalidateRbacCache();
         AuditLogger::record('role.member_added', 'role', (string) $role->id, ['user_id' => $target->id, 'slug' => $role->slug], $request->attributes->get('auth_user'), $request);
 
         return response()->json($this->serializeRole($role->fresh(['permissions', 'users'])));
@@ -167,6 +181,7 @@ final class RoleManagementController extends Controller
             $target->save();
         }
 
+        $target?->invalidateRbacCache();
         AuditLogger::record('role.member_removed', 'role', (string) $role->id, ['user_id' => $userId, 'slug' => $role->slug], $request->attributes->get('auth_user'), $request);
 
         return response()->json($this->serializeRole($role->fresh(['permissions', 'users'])));
@@ -179,6 +194,7 @@ final class RoleManagementController extends Controller
             return response()->json(['error' => 'system_role_protected', 'message' => 'System roles cannot be deleted.'], 422);
         }
         $role->delete();
+        RedisStore::bumpRbacEpoch();
         AuditLogger::record('role.deleted', 'role', (string) $id, [], $request->attributes->get('auth_user'), $request);
         return response()->json(['deleted' => true]);
     }

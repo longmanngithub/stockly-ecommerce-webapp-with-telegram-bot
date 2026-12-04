@@ -179,7 +179,13 @@ export function formatAccountCard(
 ): string {
   const displayName = identity?.name || firstName || username || `Telegram ${chatId}`;
   const email = identity?.email || "Not linked to web email yet";
-  const roleLabel = (identity?.role || "customer").replace(/_/g, " ").toUpperCase();
+  const rolesText =
+    identity?.role_names && identity.role_names.length > 0
+      ? identity.role_names.join(" · ")
+      : (identity?.roles && identity.roles.length > 0
+          ? identity.roles.map((r) => r.replace(/_/g, " ").toUpperCase()).join(" · ")
+          : (identity?.role || "customer").replace(/_/g, " ").toUpperCase());
+  const permCount = identity?.permissions?.length ?? 1;
   const linkedBadge = identity?.linked ? "🟢 Linked" : "🟡 Telegram Chat Session";
 
   return [
@@ -188,7 +194,8 @@ export function formatAccountCard(
     `Name: <b>${escHtml(displayName)}</b>`,
     `Chat ID: <code>${escHtml(chatId)}</code>` + (username ? ` (@${escHtml(username)})` : ""),
     `Email: <code>${escHtml(email)}</code>`,
-    `Access Role: <b>${escHtml(roleLabel)}</b>`,
+    `Assigned Role(s): <b>${escHtml(rolesText)}</b>`,
+    `Permissions: <code>${permCount} granted</code>`,
     `Status: ${linkedBadge}`,
     `Orders Placed: <code>${identity?.orders_count ?? 0}</code>`,
     "",

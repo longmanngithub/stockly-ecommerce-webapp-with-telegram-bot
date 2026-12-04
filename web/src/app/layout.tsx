@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import Script from "next/script";
 import { TelegramWebAppBootstrap } from "@/components/TelegramWebAppBootstrap";
 import "./globals.css";
@@ -7,6 +7,12 @@ export const metadata: Metadata = {
   title: "Stockly — Retail Inventory & Order Command Center",
   description:
     "Enterprise inventory control, order orchestration, sales analytics, and Telegram operations platform.",
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
 };
 
 const themeInitScript = `

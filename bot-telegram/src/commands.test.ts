@@ -362,5 +362,28 @@ describe("Telegram Bot Customer & Admin Commands", () => {
     expect(invAccept.text).toContain("STAFF INVITATION ACCEPTED");
     expect(invAccept.keyboardMode).toBe("admin_ops");
     expect(client.acceptStaffInvitation).toHaveBeenCalledWith("invtoken99", "3003", undefined, "Sora");
+
+    // 5. Multi-role user holding both customer and admin gets full Operations Mode access
+    const multiRoleCtx = {
+      chatId: "4004",
+      firstName: "MultiAdmin",
+      identity: {
+        linked: true,
+        is_staff: true,
+        role: "admin",
+        roles: ["customer", "admin"],
+        role_names: ["Storefront Customer", "Operations Administrator"],
+        permissions: ["catalog.read", "orders.read", "inventory.read", "purchasing.receive", "reports.read"],
+        orders_count: 2,
+      },
+    };
+    const multiAdminStart = await handleBotCommand("/start", multiRoleCtx, client);
+    expect(multiAdminStart.keyboardMode).toBe("admin_ops");
+    const multiAdminMenu = await handleBotCommand("/admin", multiRoleCtx, client);
+    expect(multiAdminMenu.text).toContain("STORE MANAGEMENT CONSOLE");
+    expect(multiAdminMenu.keyboardMode).toBe("admin_ops");
+    const multiAcct = await handleBotCommand("/account", multiRoleCtx, client);
+    expect(multiAcct.text).toContain("Operations Administrator");
+    expect(multiAcct.text).toContain("5 granted");
   });
 });

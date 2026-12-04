@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Services\CutLuyApiException;
 use App\Services\CutLuyPaymentService;
 use App\Services\OrderService;
+use App\Services\RedisStore;
 use App\Services\StripePaymentService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -103,13 +104,19 @@ final class PaymentController extends Controller
         $paid = $session->payment_status === 'paid';
 
         if ($paid && $tx) {
-            DB::transaction(function () use ($tx, $orderService): void {
-                $locked = PaymentTransaction::lockForUpdate()->find($tx->id);
-                if ($locked) {
-                    ProcessPaymentWebhookJob::fulfillTransaction($locked, $orderService);
-                }
-            });
-            $order->refresh();
+            $lockKey = "stockly:lock:order_pay:{$order->id}";
+            $lockToken = RedisStore::acquireLock($lockKey, 15000);
+            try {
+                DB::transaction(function () use ($tx, $orderService): void {
+                    $locked = PaymentTransaction::lockForUpdate()->find($tx->id);
+                    if ($locked) {
+                        ProcessPaymentWebhookJob::fulfillTransaction($locked, $orderService);
+                    }
+                });
+                $order->refresh();
+            } finally {
+                RedisStore::releaseLock($lockKey, $lockToken);
+            }
         }
 
         return response()->json([
@@ -244,14 +251,20 @@ final class PaymentController extends Controller
                 $remote = $cutluy->getPayment($tx->provider_payment_id);
                 $remoteStatus = strtolower((string) ($remote['status'] ?? $tx->status));
                 if ($remoteStatus === 'paid') {
-                    DB::transaction(function () use ($tx, $orderService): void {
-                        $locked = PaymentTransaction::lockForUpdate()->find($tx->id);
-                        if ($locked) {
-                            ProcessPaymentWebhookJob::fulfillTransaction($locked, $orderService);
-                        }
-                    });
-                    $order->refresh();
-                    $tx->refresh();
+                    $lockKey = "stockly:lock:order_pay:{$order->id}";
+                    $lockToken = RedisStore::acquireLock($lockKey, 15000);
+                    try {
+                        DB::transaction(function () use ($tx, $orderService): void {
+                            $locked = PaymentTransaction::lockForUpdate()->find($tx->id);
+                            if ($locked) {
+                                ProcessPaymentWebhookJob::fulfillTransaction($locked, $orderService);
+                            }
+                        });
+                        $order->refresh();
+                        $tx->refresh();
+                    } finally {
+                        RedisStore::releaseLock($lockKey, $lockToken);
+                    }
                 } elseif (in_array($remoteStatus, ['scanned', 'expired', 'failed'], true)) {
                     // Never fulfil order on `scanned`
                     $tx->status = $remoteStatus;

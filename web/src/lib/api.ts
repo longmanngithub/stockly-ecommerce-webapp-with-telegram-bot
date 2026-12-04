@@ -22,12 +22,48 @@ export interface AuthUser {
   name: string;
   email: string;
   role: UserRoleName;
+  is_staff?: boolean;
   roles?: RoleSummary[];
   permissions?: string[];
   partner_id?: number | null;
   avatar_url?: string | null;
+  telegram_linked?: boolean;
+  telegram_username?: string | null;
   is_active?: boolean;
   onboarding_completed?: boolean;
+}
+
+export function isStaffUser(user?: Partial<AuthUser> | null): boolean {
+  if (!user) return false;
+  if (user.is_staff === true) return true;
+  if (user.role && user.role !== "customer") return true;
+  return Boolean(user.roles?.some((r) => r.slug && r.slug !== "customer"));
+}
+
+export interface CartItemDTO {
+  sku: string;
+  name: string;
+  price: number;
+  maxQty: number;
+  categoryName: string;
+  imageUrl?: string | null;
+  quantity: number;
+}
+
+export interface RedisStats {
+  connected: boolean;
+  driver: string;
+  cache_store: string;
+  queue_driver: string;
+  version: string;
+  uptime_seconds: number;
+  connected_clients: number;
+  used_memory_human: string;
+  keyspace_hits: number;
+  keyspace_misses: number;
+  hit_rate_pct: number;
+  rbac_epoch: number;
+  ttl_policies: Array<{ key_pattern: string; ttl_seconds: number; purpose: string }>;
 }
 
 export interface PaginationMeta {
@@ -699,6 +735,7 @@ export interface PermissionDef {
   id: number;
   key: string;
   group: string;
+  parent?: string | null;
   label: string;
   description?: string;
 }
@@ -1683,6 +1720,22 @@ export const api = {
   listSessions: () => apiFetch<{ data: SessionInfo[] }>("/api/proxy/orders/api/account/sessions"),
   revokeSession: (id: number) =>
     apiFetch<{ revoked: boolean }>(`/api/proxy/orders/api/account/sessions/${id}`, {
+      method: "DELETE",
+    }),
+  revokeOtherSessions: () =>
+    apiFetch<{ revoked_count: number }>("/api/proxy/orders/api/account/sessions/revoke-others", {
+      method: "POST",
+    }),
+  getRedisStats: () => apiFetch<RedisStats>("/api/proxy/orders/api/settings/redis-stats"),
+  getCart: () =>
+    apiFetch<{ items: CartItemDTO[]; ttl_seconds: number; storage: string }>("/api/cart"),
+  saveCart: (items: CartItemDTO[]) =>
+    apiFetch<{ items: CartItemDTO[]; ttl_seconds: number; storage: string }>("/api/cart", {
+      method: "PUT",
+      body: JSON.stringify({ items }),
+    }),
+  clearCart: () =>
+    apiFetch<{ cleared: boolean; items: CartItemDTO[] }>("/api/cart", {
       method: "DELETE",
     }),
   listScheduledJobs: () =>

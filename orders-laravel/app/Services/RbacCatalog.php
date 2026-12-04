@@ -5,38 +5,63 @@ namespace App\Services;
 final class RbacCatalog
 {
     public const PERMISSIONS = [
-        ['key' => 'catalog.read', 'group' => 'catalog', 'label' => 'View Catalog & Pricing', 'description' => 'Browse products, hardware variants, and public pricelists.'],
-        ['key' => 'catalog.write', 'group' => 'catalog', 'label' => 'Create & Edit Products', 'description' => 'Create, edit, or archive SKUs, categories, and variant media.'],
-        ['key' => 'inventory.read', 'group' => 'inventory', 'label' => 'Inspect Stock & Warehouses', 'description' => 'View live warehouse quants, locations, and stock movements.'],
-        ['key' => 'inventory.write', 'group' => 'inventory', 'label' => 'Adjust Stock, Lots & Scrap', 'description' => 'Record cycle counts, scrap orders, and lot serial numbers.'],
-        ['key' => 'inventory.transfers', 'group' => 'inventory', 'label' => 'Validate & Return Transfers', 'description' => 'Execute internal warehouse moves, receipts, and returns.'],
-        ['key' => 'inventory.orderpoints', 'group' => 'inventory', 'label' => 'Manage Reorder Rules', 'description' => 'Configure minimum stock thresholds and replenishment rules.'],
-        ['key' => 'suppliers.read', 'group' => 'purchasing', 'label' => 'View Suppliers & Vendor Prices', 'description' => 'Inspect vendor directory, lead times, and vendor pricelists.'],
-        ['key' => 'suppliers.write', 'group' => 'purchasing', 'label' => 'Manage Suppliers & Pricelists', 'description' => 'Add suppliers and modify vendor pricing contracts.'],
-        ['key' => 'purchasing.read', 'group' => 'purchasing', 'label' => 'View Purchase Orders & RFQs', 'description' => 'Review pending RFQs and confirmed purchase orders.'],
-        ['key' => 'purchasing.write', 'group' => 'purchasing', 'label' => 'Create & Confirm Purchase Orders', 'description' => 'Issue new RFQs and approve vendor purchase orders.'],
-        ['key' => 'purchasing.receive', 'group' => 'purchasing', 'label' => 'Receive POs & Run Replenishment', 'description' => 'Receive inbound shipments and trigger automated replenishment.'],
-        ['key' => 'orders.read', 'group' => 'sales', 'label' => 'View All Sales Orders & Quotes', 'description' => 'Access sales orders, quotes, and customer pipelines.'],
-        ['key' => 'orders.write', 'group' => 'sales', 'label' => 'Create, Send & Confirm Quotations', 'description' => 'Create quotations, send to buyers, and confirm orders.'],
-        ['key' => 'orders.deliver', 'group' => 'sales', 'label' => 'Deliver Sales Orders', 'description' => 'Validate outbound pickings and mark orders delivered.'],
-        ['key' => 'orders.cancel', 'group' => 'sales', 'label' => 'Cancel Sales Orders', 'description' => 'Cancel unlocked sales orders and release reserved stock.'],
-        ['key' => 'orders.lock', 'group' => 'sales', 'label' => 'Lock & Unlock Orders', 'description' => 'Prevent modifications on finalized sales orders.'],
-        ['key' => 'invoices.read', 'group' => 'sales', 'label' => 'View Customer Invoices', 'description' => 'Inspect posted invoices and payment status.'],
-        ['key' => 'invoices.write', 'group' => 'sales', 'label' => 'Create, Post & Pay Invoices', 'description' => 'Generate customer invoices, post entries, and register payments.'],
-        ['key' => 'accounting.read', 'group' => 'accounting', 'label' => 'View Bills, Payments & Journals', 'description' => 'Access payment gateway usage, journals, and vendor bills.'],
-        ['key' => 'accounting.write', 'group' => 'accounting', 'label' => 'Create Bills, Refunds & Tax Config', 'description' => 'Configure taxes, fiscal positions, journals, and issue refunds.'],
-        ['key' => 'contacts.read', 'group' => 'contacts', 'label' => 'View Customers & Vendors Directory', 'description' => 'Browse partner records and linked Telegram profiles.'],
-        ['key' => 'contacts.write', 'group' => 'contacts', 'label' => 'Create & Edit Contacts', 'description' => 'Create and update customer or vendor contact records.'],
-        ['key' => 'reports.read', 'group' => 'reports', 'label' => 'View Analytics & Export CSV', 'description' => 'View revenue telemetry and download sales CSV exports.'],
-        ['key' => 'reports.sync', 'group' => 'reports', 'label' => 'Trigger Analytics Sync', 'description' => 'Synchronize transactional order data to the analytics warehouse.'],
-        ['key' => 'bot.manage', 'group' => 'system', 'label' => 'Run Bot Simulator & Alerts', 'description' => 'Test Telegram commands and view notification dispatch logs.'],
-        ['key' => 'users.read', 'group' => 'users', 'label' => 'View Users & Permissions', 'description' => 'Inspect staff directory, customer list, and RBAC assignments.'],
-        ['key' => 'users.manage', 'group' => 'users', 'label' => 'Create, Edit & Override Users', 'description' => 'Invite staff, assign multiple roles, and grant/revoke overrides.'],
-        ['key' => 'roles.manage', 'group' => 'users', 'label' => 'Create & Modify RBAC Roles', 'description' => 'Create custom roles, customize permissions, and manage role members.'],
-        ['key' => 'audit.read', 'group' => 'system', 'label' => 'Inspect Immutable Audit Log', 'description' => 'Review security and operational events in the audit trail.'],
-        ['key' => 'settings.manage', 'group' => 'system', 'label' => 'Manage Platform Settings & Jobs', 'description' => 'Configure SMTP, company branding, and run background jobs.'],
-        ['key' => 'onboarding.manage', 'group' => 'system', 'label' => 'Run Super Admin Platform Setup', 'description' => 'Access initial platform bootstrap and configuration wizard.'],
+        ['key' => 'catalog.read', 'group' => 'catalog', 'parent' => null, 'label' => 'View Catalog & Pricing', 'description' => 'Browse products, hardware variants, and public pricelists.'],
+        ['key' => 'catalog.write', 'group' => 'catalog', 'parent' => 'catalog.read', 'label' => 'Create & Edit Products', 'description' => 'Create, edit, or archive SKUs, categories, and variant media.'],
+        ['key' => 'inventory.read', 'group' => 'inventory', 'parent' => null, 'label' => 'Inspect Stock & Warehouses', 'description' => 'View live warehouse quants, locations, and stock movements.'],
+        ['key' => 'inventory.write', 'group' => 'inventory', 'parent' => 'inventory.read', 'label' => 'Adjust Stock, Lots & Scrap', 'description' => 'Record cycle counts, scrap orders, and lot serial numbers.'],
+        ['key' => 'inventory.transfers', 'group' => 'inventory', 'parent' => 'inventory.read', 'label' => 'Validate & Return Transfers', 'description' => 'Execute internal warehouse moves, receipts, and returns.'],
+        ['key' => 'inventory.orderpoints', 'group' => 'inventory', 'parent' => 'inventory.read', 'label' => 'Manage Reorder Rules', 'description' => 'Configure minimum stock thresholds and replenishment rules.'],
+        ['key' => 'suppliers.read', 'group' => 'purchasing', 'parent' => null, 'label' => 'View Suppliers & Vendor Prices', 'description' => 'Inspect vendor directory, lead times, and vendor pricelists.'],
+        ['key' => 'suppliers.write', 'group' => 'purchasing', 'parent' => 'suppliers.read', 'label' => 'Manage Suppliers & Pricelists', 'description' => 'Add suppliers and modify vendor pricing contracts.'],
+        ['key' => 'purchasing.read', 'group' => 'purchasing', 'parent' => null, 'label' => 'View Purchase Orders & RFQs', 'description' => 'Review pending RFQs and confirmed purchase orders.'],
+        ['key' => 'purchasing.write', 'group' => 'purchasing', 'parent' => 'purchasing.read', 'label' => 'Create & Confirm Purchase Orders', 'description' => 'Issue new RFQs and approve vendor purchase orders.'],
+        ['key' => 'purchasing.receive', 'group' => 'purchasing', 'parent' => 'purchasing.read', 'label' => 'Receive POs & Run Replenishment', 'description' => 'Receive inbound shipments and trigger automated replenishment.'],
+        ['key' => 'orders.read', 'group' => 'sales', 'parent' => null, 'label' => 'View All Sales Orders & Quotes', 'description' => 'Access sales orders, quotes, and customer pipelines.'],
+        ['key' => 'orders.write', 'group' => 'sales', 'parent' => 'orders.read', 'label' => 'Create, Send & Confirm Quotations', 'description' => 'Create quotations, send to buyers, and confirm orders.'],
+        ['key' => 'orders.deliver', 'group' => 'sales', 'parent' => 'orders.read', 'label' => 'Deliver Sales Orders', 'description' => 'Validate outbound pickings and mark orders delivered.'],
+        ['key' => 'orders.cancel', 'group' => 'sales', 'parent' => 'orders.read', 'label' => 'Cancel Sales Orders', 'description' => 'Cancel unlocked sales orders and release reserved stock.'],
+        ['key' => 'orders.lock', 'group' => 'sales', 'parent' => 'orders.read', 'label' => 'Lock & Unlock Orders', 'description' => 'Prevent modifications on finalized sales orders.'],
+        ['key' => 'invoices.read', 'group' => 'sales', 'parent' => null, 'label' => 'View Customer Invoices', 'description' => 'Inspect posted invoices and payment status.'],
+        ['key' => 'invoices.write', 'group' => 'sales', 'parent' => 'invoices.read', 'label' => 'Create, Post & Pay Invoices', 'description' => 'Generate customer invoices, post entries, and register payments.'],
+        ['key' => 'accounting.read', 'group' => 'accounting', 'parent' => null, 'label' => 'View Bills, Payments & Journals', 'description' => 'Access payment gateway usage, journals, and vendor bills.'],
+        ['key' => 'accounting.write', 'group' => 'accounting', 'parent' => 'accounting.read', 'label' => 'Create Bills, Refunds & Tax Config', 'description' => 'Configure taxes, fiscal positions, journals, and issue refunds.'],
+        ['key' => 'contacts.read', 'group' => 'contacts', 'parent' => null, 'label' => 'View Customers & Vendors Directory', 'description' => 'Browse partner records and linked Telegram profiles.'],
+        ['key' => 'contacts.write', 'group' => 'contacts', 'parent' => 'contacts.read', 'label' => 'Create & Edit Contacts', 'description' => 'Create and update customer or vendor contact records.'],
+        ['key' => 'reports.read', 'group' => 'reports', 'parent' => null, 'label' => 'View Analytics & Export CSV', 'description' => 'View revenue telemetry and download sales CSV exports.'],
+        ['key' => 'reports.sync', 'group' => 'reports', 'parent' => 'reports.read', 'label' => 'Trigger Analytics Sync', 'description' => 'Synchronize transactional order data to the analytics warehouse.'],
+        ['key' => 'bot.manage', 'group' => 'system', 'parent' => null, 'label' => 'Run Bot Simulator & Alerts', 'description' => 'Test Telegram commands and view notification dispatch logs.'],
+        ['key' => 'users.read', 'group' => 'users', 'parent' => null, 'label' => 'View Users & Permissions', 'description' => 'Inspect staff directory, customer list, and RBAC assignments.'],
+        ['key' => 'users.manage', 'group' => 'users', 'parent' => 'users.read', 'label' => 'Create, Edit & Override Users', 'description' => 'Invite staff, assign multiple roles, and grant/revoke overrides.'],
+        ['key' => 'roles.manage', 'group' => 'users', 'parent' => 'users.read', 'label' => 'Create & Modify RBAC Roles', 'description' => 'Create custom roles, customize permissions, and manage role members.'],
+        ['key' => 'audit.read', 'group' => 'system', 'parent' => null, 'label' => 'Inspect Immutable Audit Log', 'description' => 'Review security and operational events in the audit trail.'],
+        ['key' => 'settings.manage', 'group' => 'system', 'parent' => null, 'label' => 'Manage Platform Settings & Jobs', 'description' => 'Configure SMTP, company branding, and run background jobs.'],
+        ['key' => 'onboarding.manage', 'group' => 'system', 'parent' => 'settings.manage', 'label' => 'Run Super Admin Platform Setup', 'description' => 'Access initial platform bootstrap and configuration wizard.'],
     ];
+
+    /**
+     * @return array<string, ?string>
+     */
+    public static function parentMap(): array
+    {
+        $map = [];
+        foreach (self::PERMISSIONS as $p) {
+            $map[$p['key']] = $p['parent'] ?? null;
+        }
+        return $map;
+    }
+
+    /**
+     * @return array<string, array{key: string, group: string, label: string, description: string}>
+     */
+    public static function dbRows(): array
+    {
+        return array_map(fn (array $p) => [
+            'key' => $p['key'],
+            'group' => $p['group'],
+            'label' => $p['label'],
+            'description' => $p['description'],
+        ], self::PERMISSIONS);
+    }
 
     public static function roleDefaults(): array
     {

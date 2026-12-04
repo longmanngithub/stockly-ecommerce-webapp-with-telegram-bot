@@ -4,6 +4,7 @@ use App\Http\Controllers\AccountingConfigController;
 use App\Http\Controllers\ActivityController;
 use App\Http\Controllers\AuditLogController;
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\CartController;
 use App\Http\Controllers\InvoiceController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\OnboardingController;
@@ -74,6 +75,11 @@ Route::prefix('auth')->group(function (): void {
 Route::post('/webhooks/cutluy', [PaymentController::class, 'cutLuyWebhook']);
 Route::post('/webhooks/stripe', [PaymentController::class, 'stripeWebhook']);
 
+// Redis-backed persistent shopping cart (supports both authenticated Bearer tokens & guest X-Cart-Guest-Id)
+Route::get('/cart', [CartController::class, 'show'])->middleware('throttle:120,1');
+Route::put('/cart', [CartController::class, 'update'])->middleware('throttle:120,1');
+Route::delete('/cart', [CartController::class, 'clear'])->middleware('throttle:120,1');
+
 // Authenticated session & enterprise API routes
 Route::middleware([AuthenticateEnterpriseRequest::class, 'throttle:120,1'])->group(function (): void {
     Route::prefix('auth')->group(function (): void {
@@ -87,6 +93,7 @@ Route::middleware([AuthenticateEnterpriseRequest::class, 'throttle:120,1'])->gro
     Route::patch('/account/profile', [SettingsController::class, 'updateProfile']);
     Route::post('/account/password', [SettingsController::class, 'changePassword']);
     Route::get('/account/sessions', [SettingsController::class, 'sessions']);
+    Route::post('/account/sessions/revoke-others', [SettingsController::class, 'revokeOtherSessions']);
     Route::delete('/account/sessions/{id}', [SettingsController::class, 'revokeSession']);
 
     // Customer-accessible (scoped strictly to own partner_id) + Staff/Internal
@@ -182,6 +189,7 @@ Route::middleware([AuthenticateEnterpriseRequest::class, 'throttle:120,1'])->gro
     Route::get('/settings', [SettingsController::class, 'show'])->middleware('permission:settings.manage');
     Route::patch('/settings', [SettingsController::class, 'update'])->middleware('permission:settings.manage');
     Route::post('/settings/test-email', [SettingsController::class, 'sendTestEmail'])->middleware('permission:settings.manage');
+    Route::get('/settings/redis-stats', [SettingsController::class, 'redisStats'])->middleware('permission:settings.manage');
 
     Route::get('/scheduled-jobs', [ScheduledJobController::class, 'index'])->middleware('permission:settings.manage');
     Route::post('/scheduled-jobs/{code}/run', [ScheduledJobController::class, 'run'])->middleware('permission:settings.manage');

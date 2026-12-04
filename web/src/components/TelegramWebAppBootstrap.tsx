@@ -1,17 +1,30 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { usePathname, useRouter } from "next/navigation";
-import { api, type AuthUser } from "@/lib/api";
+import { usePathname } from "next/navigation";
+import { api, isStaffUser, type AuthUser } from "@/lib/api";
+
+interface TelegramSafeAreaInset {
+  top?: number;
+  bottom?: number;
+  left?: number;
+  right?: number;
+}
 
 interface TelegramWebAppInstance {
   initData?: string;
   colorScheme?: "light" | "dark";
+  platform?: string;
   isExpanded?: boolean;
+  isFullscreen?: boolean;
+  safeAreaInset?: TelegramSafeAreaInset;
+  contentSafeAreaInset?: TelegramSafeAreaInset;
   ready?: () => void;
   expand?: () => void;
   disableVerticalSwipes?: () => void;
   requestFullscreen?: () => void;
+  onEvent?: (eventType: string, handler: () => void) => void;
+  offEvent?: (eventType: string, handler: () => void) => void;
 }
 
 function getTelegramWebApp(): TelegramWebAppInstance | undefined {
@@ -21,25 +34,43 @@ function getTelegramWebApp(): TelegramWebAppInstance | undefined {
   return w.Telegram?.WebApp;
 }
 
+function syncTelegramSafeAreas(tg: TelegramWebAppInstance) {
+  const rootStyle = document.documentElement.style;
+  let safeTop = Math.max(0, Number(tg.safeAreaInset?.top ?? 0));
+  let contentTop = Math.max(0, Number(tg.contentSafeAreaInset?.top ?? 0));
+  const safeBottom = Math.max(0, Number(tg.safeAreaInset?.bottom ?? 0));
+  const contentBottom = Math.max(0, Number(tg.contentSafeAreaInset?.bottom ?? 0));
+
+  const isMobileClient = tg.platform === "ios" || tg.platform === "android";
+  // Protective floor in Telegram fullscreen mode before the first safeAreaChanged callback arrives
+  if (tg.isFullscreen && isMobileClient && safeTop === 0 && contentTop === 0) {
+    safeTop = 48;
+    contentTop = 46;
+  }
+
+  rootStyle.setProperty("--tg-safe-top", `${safeTop}px`);
+  rootStyle.setProperty("--tg-content-safe-top", `${contentTop}px`);
+  rootStyle.setProperty("--tg-safe-bottom", `${safeBottom}px`);
+  rootStyle.setProperty("--tg-content-safe-bottom", `${contentBottom}px`);
+}
+
 export function TelegramWebAppBootstrap() {
   const pathname = usePathname();
-  const router = useRouter();
   const [authenticating, setAuthenticating] = useState(false);
   const attemptedRef = useRef(false);
 
   useEffect(() => {
-    if (attemptedRef.current) return;
-
     let stopped = false;
     let pollCount = 0;
+    let boundTg: TelegramWebAppInstance | undefined;
+    let safeAreaHandler: (() => void) | undefined;
 
     async function tryInitTelegramAuth() {
       const tg = getTelegramWebApp();
       if (!tg) return false;
 
       const initData = (tg.initData || "").trim();
-      // Only run Mini App initialization when genuinely opened inside Telegram (non-empty initData).
-      // Outside Telegram (regular desktop/mobile browsers), never let telegram-web-app.js alter theme or scroll.
+      // Only initialize inside genuine Telegram Mini App sessions (non-empty initData)
       if (!initData) {
         return true;
       }
@@ -54,7 +85,16 @@ export function TelegramWebAppBootstrap() {
         // Older Telegram clients ignore unsupported methods gracefully
       }
 
-      // Sync dark/light theme only if the user hasn't stored an explicit preference
+      syncTelegramSafeAreas(tg);
+      if (!safeAreaHandler && tg.onEvent) {
+        boundTg = tg;
+        safeAreaHandler = () => syncTelegramSafeAreas(tg);
+        tg.onEvent("safeAreaChanged", safeAreaHandler);
+        tg.onEvent("contentSafeAreaChanged", safeAreaHandler);
+        tg.onEvent("fullscreenChanged", safeAreaHandler);
+        tg.onEvent("viewportChanged", safeAreaHandler);
+      }
+
       try {
         const saved = localStorage.getItem("stockly-theme");
         if ((!saved || saved === "system") && tg.colorScheme) {
@@ -64,6 +104,9 @@ export function TelegramWebAppBootstrap() {
         // ignore storage restrictions
       }
 
+      if (attemptedRef.current) {
+        return true;
+      }
       attemptedRef.current = true;
       setAuthenticating(true);
       try {
@@ -83,14 +126,13 @@ export function TelegramWebAppBootstrap() {
         if (pathname === "/login") {
           const params = new URLSearchParams(window.location.search);
           const nextPath = params.get("next");
-          const target =
-            user.role === "customer"
-              ? "/shop"
-              : nextPath && nextPath.startsWith("/") && !nextPath.startsWith("//")
-              ? nextPath
-              : "/";
-          router.replace(target);
-          router.refresh();
+          const staff = isStaffUser(user);
+          const target = !staff
+            ? "/shop"
+            : nextPath && nextPath.startsWith("/") && !nextPath.startsWith("//")
+            ? nextPath
+            : "/";
+          window.location.assign(target);
         }
       } catch {
         // Ignore silent failure so user can still manually log in if expired
@@ -115,8 +157,14 @@ export function TelegramWebAppBootstrap() {
     return () => {
       stopped = true;
       clearInterval(timer);
+      if (boundTg && safeAreaHandler && boundTg.offEvent) {
+        boundTg.offEvent("safeAreaChanged", safeAreaHandler);
+        boundTg.offEvent("contentSafeAreaChanged", safeAreaHandler);
+        boundTg.offEvent("fullscreenChanged", safeAreaHandler);
+        boundTg.offEvent("viewportChanged", safeAreaHandler);
+      }
     };
-  }, [pathname, router]);
+  }, [pathname]);
 
   if (!authenticating || pathname !== "/login") {
     return null;

@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\UserRole;
 use App\Services\OpaClient;
 use App\Services\RbacCatalog;
+use App\Services\RedisStore;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -72,10 +73,58 @@ class User extends Authenticatable
         if ($this->role !== UserRole::Customer) {
             return true;
         }
+        if ($this->custom_role_id !== null) {
+            return true;
+        }
         $assigned = $this->relationLoaded('roles')
             ? $this->roles
             : $this->roles()->get();
         return $assigned->contains(fn (Role $r) => $r->slug !== 'customer');
+    }
+
+    public function highestPriorityRoleSlug(): string
+    {
+        $assigned = $this->relationLoaded('roles')
+            ? $this->roles
+            : $this->roles()->get();
+
+        $slugs = $assigned->pluck('slug')->all();
+        if (!in_array($this->role->value, $slugs, true)) {
+            $slugs[] = $this->role->value;
+        }
+
+        $priority = [
+            'super_admin',
+            'admin',
+            'sales_manager',
+            'inventory_manager',
+            'purchasing_manager',
+            'salesman',
+            'inventory_user',
+            'viewer',
+            'customer',
+        ];
+
+        foreach ($priority as $candidate) {
+            if ($candidate !== 'customer' && in_array($candidate, $slugs, true)) {
+                return $candidate;
+            }
+        }
+
+        // If user holds a custom non-customer role alongside customer, return it
+        foreach ($slugs as $s) {
+            if ($s !== 'customer') {
+                return $s;
+            }
+        }
+
+        return 'customer';
+    }
+
+    public function invalidateRbacCache(): void
+    {
+        $epoch = RedisStore::rbacEpoch();
+        RedisStore::unlink("stockly:rbac:v{$epoch}:u:{$this->id}");
     }
 
     /**
@@ -148,14 +197,22 @@ class User extends Authenticatable
     }
 
     /**
-     * Evaluates effective permissions via Open Policy Agent (OPA) combining multi-role union + overrides.
+     * Evaluates effective permissions via Open Policy Agent (OPA) combining multi-role union + overrides,
+     * backed by a Redis TTL cache keyed by RBAC epoch + user id.
      *
      * @return string[]
      */
     public function effectivePermissions(): array
     {
+        $epoch = RedisStore::rbacEpoch();
+        $cacheKey = "stockly:rbac:v{$epoch}:u:{$this->id}";
+        $cached = RedisStore::getJson($cacheKey);
+        if (is_array($cached) && isset($cached['permissions']) && is_array($cached['permissions'])) {
+            return $cached['permissions'];
+        }
+
         $ctx = $this->collectPolicyContext();
-        return app(OpaClient::class)->effectivePermissions(
+        $perms = app(OpaClient::class)->effectivePermissions(
             $ctx['slugs'],
             $ctx['permissions'],
             $ctx['grants'],
@@ -163,6 +220,9 @@ class User extends Authenticatable
             $this->is_active ?? true,
             $this->partner_id
         );
+
+        RedisStore::setJson($cacheKey, ['permissions' => $perms], RedisStore::TTL_RBAC);
+        return $perms;
     }
 
     public function hasPermission(string $permission, ?int $resourceOwnerId = null): bool

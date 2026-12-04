@@ -220,8 +220,14 @@ final class StaffInvitationController extends Controller
             $inv->accepted_by_user_id = $user->id;
             $inv->save();
 
+            if ($user->partner_id) {
+                $user->invalidateRbacCache();
+            }
+
             return $user;
         });
+
+        $user->invalidateRbacCache();
 
         $plain = 'stk_' . Str::random(56);
         $expiresAt = now()->addHours(24);
@@ -336,6 +342,8 @@ final class StaffInvitationController extends Controller
 
             return $user;
         });
+
+        $user->invalidateRbacCache();
 
         AuditLogger::record('staff.invitation_accepted_telegram', 'staff_invitation', (string) $inv->id, [
             'user_id' => $user->id,

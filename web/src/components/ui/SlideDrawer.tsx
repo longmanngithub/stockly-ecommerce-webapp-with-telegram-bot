@@ -120,7 +120,10 @@ export function SlideDrawer({
         <div className="flex-1 overflow-y-auto overscroll-contain p-5 space-y-5">{children}</div>
 
         {footer && (
-          <div className="px-5 py-4 border-t border-[var(--border)] bg-[var(--surface)] shrink-0">
+          <div
+            style={{ paddingBottom: "calc(1rem + var(--app-safe-bottom, 0px))" }}
+            className="px-5 pt-4 border-t border-[var(--border)] bg-[var(--surface)] shrink-0"
+          >
             {footer}
           </div>
         )}

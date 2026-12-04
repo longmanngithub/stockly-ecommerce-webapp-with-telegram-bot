@@ -41,6 +41,7 @@ import { useInfiniteScroll } from "@/hooks/useInfiniteScroll";
 import { acquireScrollLock, releaseScrollLock } from "@/lib/scrollLock";
 import {
   api,
+  isStaffUser,
   parseApiError,
   type AuthUser,
   type PriceEval,
@@ -409,6 +410,12 @@ export default function ShopPage() {
     fetchShopPage(1, false);
   }, [fetchShopPage]);
 
+  const syncCartToRedis = useCallback((nextBag: BagItem[]) => {
+    api.saveCart(nextBag).catch(() => {
+      // Ignore transient cart save errors; local state stays intact
+    });
+  }, []);
+
   const loadAccountAndOrders = useCallback(async () => {
     try {
       const meRes = await api.me();
@@ -420,6 +427,22 @@ export default function ShopPage() {
       setOrders([]);
     } finally {
       setAuthLoaded(true);
+    }
+    try {
+      const cartRes = await api.getCart();
+      if (Array.isArray(cartRes.items)) {
+        setBag(cartRes.items.map((item) => ({
+          sku: item.sku,
+          name: item.name,
+          price: item.price,
+          maxQty: item.maxQty,
+          categoryName: item.categoryName,
+          imageUrl: item.imageUrl ?? undefined,
+          quantity: item.quantity,
+        })));
+      }
+    } catch {
+      // ignore offline cart load failure
     }
   }, []);
 
@@ -464,6 +487,7 @@ export default function ShopPage() {
         .then(async (res) => {
           if (res.paid) {
             setBag([]);
+            api.clearCart().catch(() => {});
             setNotice(`[PAID & CONFIRMED] Order ${res.order_name} verified via Stripe and stock reserved.`);
             setAccountOpen(true);
             await Promise.all([fetchShopPage(1, false), loadAccountAndOrders()]);
@@ -494,6 +518,8 @@ export default function ShopPage() {
             : prev
         );
         if (res.paid) {
+          setBag([]);
+          api.clearCart().catch(() => {});
           setNotice(`[PAID & CONFIRMED] KHQR payment verified for ${res.order_name} and stock reserved.`);
           await Promise.all([fetchShopPage(1, false), loadAccountAndOrders()]);
         }
@@ -649,40 +675,43 @@ export default function ShopPage() {
     const safeMax = Math.max(1, Math.round(p.free_qty));
     setBag((prev) => {
       const existing = prev.find((item) => item.sku === p.sku);
-      if (existing) {
-        return prev.map((item) =>
-          item.sku === p.sku
-            ? { ...item, quantity: Math.min(safeMax, item.quantity + qty) }
-            : item
-        );
-      }
-      return [
-        ...prev,
-        {
-          sku: p.sku,
-          name: p.name,
-          price: p.price,
-          maxQty: safeMax,
-          categoryName: p.category_name,
-          imageUrl: p.image_url,
-          quantity: Math.min(safeMax, qty),
-        },
-      ];
+      const next = existing
+        ? prev.map((item) =>
+            item.sku === p.sku
+              ? { ...item, quantity: Math.min(safeMax, item.quantity + qty) }
+              : item
+          )
+        : [
+            ...prev,
+            {
+              sku: p.sku,
+              name: p.name,
+              price: p.price,
+              maxQty: safeMax,
+              categoryName: p.category_name,
+              imageUrl: p.image_url,
+              quantity: Math.min(safeMax, qty),
+            },
+          ];
+      syncCartToRedis(next);
+      return next;
     });
     setQuickViewProduct(null);
     setBagOpen(true);
   }
 
   function updateBagQty(sku: string, delta: number) {
-    setBag((prev) =>
-      prev
+    setBag((prev) => {
+      const next = prev
         .map((item) =>
           item.sku === sku
             ? { ...item, quantity: Math.min(item.maxQty, item.quantity + delta) }
             : item
         )
-        .filter((item) => item.quantity > 0)
-    );
+        .filter((item) => item.quantity > 0);
+      syncCartToRedis(next);
+      return next;
+    });
   }
 
   const deepLinkAppliedRef = useRef(false);
@@ -736,7 +765,11 @@ export default function ShopPage() {
       if (clRes.qr_string) {
         qrDataUrl = await QRCode.toDataURL(clRes.qr_string, { width: 260, margin: 2 });
       }
-      setBag([]);
+      // Keep items in the Shopping Bag until payment actually settles
+      if (clRes.status === "paid") {
+        setBag([]);
+        api.clearCart().catch(() => {});
+      }
       setBagOpen(false);
       setCutluyModal({
         orderName: created.name,
@@ -772,6 +805,8 @@ export default function ShopPage() {
           : null
       );
       if (res.paid) {
+        setBag([]);
+        api.clearCart().catch(() => {});
         setNotice(`[PAID & CONFIRMED] Payment verified for ${res.order_name} and stock reserved.`);
         await Promise.all([fetchShopPage(1, false), loadAccountAndOrders()]);
       } else if (res.status === "scanned") {
@@ -809,7 +844,7 @@ export default function ShopPage() {
 
   const totalBagCount = bag.reduce((s, i) => s + i.quantity, 0);
   const bagSubtotal = bag.reduce((s, i) => s + i.price * i.quantity, 0);
-  const isStaff = Boolean(user && user.role !== "customer");
+  const isStaff = isStaffUser(user);
 
   const activeMegaMenu = hoveredMenu ? MEGA_MENUS[hoveredMenu] : null;
   const activeMobileMega = mobileSubMenu ? MEGA_MENUS[mobileSubMenu] : null;
@@ -833,11 +868,12 @@ export default function ShopPage() {
         />
       )}
 
-      {/* 1:1 nothing.tech Floating Dual-Bar Sticky Header + Mega-Menus */}
+      {/* 1:1 nothing.tech Floating Dual-Bar Sticky Header + Safe-Area Offset */}
       <header
         onMouseEnter={cancelHoverClose}
         onMouseLeave={scheduleHoverClose}
-        className="fixed top-2 left-1/2 -translate-x-1/2 z-50 w-[calc(100%-16px)] max-w-[720px] flex flex-col gap-2"
+        style={{ top: "calc(var(--app-safe-top, 0px) + 8px)" }}
+        className="fixed left-1/2 -translate-x-1/2 z-50 w-[calc(100%-16px)] max-w-[720px] flex flex-col gap-2"
       >
         {/* Announcement Strip */}
         <button
@@ -1119,7 +1155,13 @@ export default function ShopPage() {
             : [];
 
           return (
-            <div className="md:hidden rounded-[4px] bg-[#E4E4E4]/95 backdrop-blur-md text-black p-4 border border-black/5 min-h-[calc(100svh-120px)] max-h-[calc(100svh-120px)] overflow-y-auto flex flex-col justify-between anim-popover-in">
+            <div
+              style={{
+                maxHeight: "calc(100svh - var(--app-safe-top, 0px) - var(--app-safe-bottom, 0px) - 120px)",
+                minHeight: "calc(100svh - var(--app-safe-top, 0px) - var(--app-safe-bottom, 0px) - 120px)",
+              }}
+              className="md:hidden rounded-[4px] bg-[#E4E4E4]/95 backdrop-blur-md text-black p-4 border border-black/5 overflow-y-auto flex flex-col justify-between anim-popover-in"
+            >
               <div>
                 <div className="mb-4 px-3 py-2 rounded-[4px] bg-[#F3F3F3] border border-black/10 focus-within:border-black/40 flex items-center gap-2 transition-colors">
                   <Search className="w-3.5 h-3.5 text-black/60 shrink-0" />
@@ -1555,7 +1597,12 @@ export default function ShopPage() {
       {/* Section 5: 1:1 nothing.tech Collection Toolbar & Product Grid */}
       <section
         id="collection-grid"
-        className={viewMode === "collection" ? "pt-32 sm:pt-36 pb-16" : "pt-12 pb-16"}
+        style={
+          viewMode === "collection"
+            ? { paddingTop: "calc(var(--app-safe-top, 0px) + 128px)" }
+            : undefined
+        }
+        className={viewMode === "collection" ? "pb-16" : "pt-12 pb-16"}
       >
         <div key={`${viewMode}-${activeCollection}`} className="max-w-[1440px] mx-auto anim-page-enter">
           <h1 className="font-doto text-4xl sm:text-5xl lg:text-[56px] uppercase tracking-[0.04em] text-black text-center px-4 mb-10 sm:mb-14">
@@ -1786,7 +1833,7 @@ export default function ShopPage() {
             </button>
 
             <Link
-              href={user ? "/settings" : "/login?next=/shop"}
+              href={user ? "/account" : "/login?next=/shop"}
               className="w-full h-12 px-4 rounded-[6px] bg-white/[0.06] hover:bg-white/[0.1] flex items-center justify-between font-mono text-xs uppercase text-white/90"
             >
               <span>{user ? `ACCOUNT : ${user.name.toUpperCase()}` : "SIGN IN / ACCOUNT"}</span>
@@ -2373,8 +2420,8 @@ export default function ShopPage() {
             <div className="flex items-center justify-between pb-3 border-b border-[var(--border)]">
               <div className="flex items-center gap-2">
                 <StatusBadge value={user.role} />
-                <Link href="/settings" className="font-mono text-xs underline text-[var(--text-secondary)]">
-                  Settings
+                <Link href="/account" className="font-mono text-xs underline text-[var(--text-secondary)]">
+                  Account Settings
                 </Link>
               </div>
               <button

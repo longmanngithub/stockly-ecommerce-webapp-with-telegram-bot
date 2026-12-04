@@ -21,6 +21,8 @@ export interface SessionPayload {
     name: string;
     email: string;
     role: UserRoleName;
+    is_staff?: boolean;
+    roles?: Array<{ id: number; slug: string; name?: string; color?: string; is_system?: boolean }>;
     permissions?: string[];
     partner_id?: number | null;
     avatar_url?: string | null;
@@ -113,4 +115,11 @@ export function clearSessionCookie(res: NextResponse): void {
 
 export function isStaffRole(role: string | undefined): boolean {
   return Boolean(role && role !== "customer");
+}
+
+export function isStaffSessionUser(user?: SessionPayload["user"] | null): boolean {
+  if (!user) return false;
+  if (user.is_staff === true) return true;
+  if (isStaffRole(user.role)) return true;
+  return Boolean(user.roles?.some((r) => r.slug && r.slug !== "customer"));
 }

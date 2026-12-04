@@ -7,6 +7,7 @@ use App\Models\PlatformSetting;
 use App\Models\User;
 use App\Rules\StrongPassword;
 use App\Services\AuditLogger;
+use App\Services\RedisStore;
 use App\Services\SmtpMailer;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -52,6 +53,7 @@ final class SettingsController extends Controller
             $settings->smtp_password_enc = Crypt::encryptString(trim($password));
         }
         $settings->save();
+        PlatformSetting::invalidateCache();
 
         AuditLogger::record('platform.settings_updated', 'platform_setting', (string) $settings->id, array_keys($data), $request->attributes->get('auth_user'), $request);
 
@@ -141,7 +143,14 @@ final class SettingsController extends Controller
         $user->password = $data['new_password'];
         $user->save();
 
-        // Revoke all other active sessions on password rotation
+        // Revoke all other active sessions on password rotation and unlink their Redis fast-path keys
+        $otherHashes = AuthToken::where('user_id', $user->id)
+            ->when($curToken, fn ($q) => $q->where('id', '!=', $curToken->id))
+            ->whereNull('revoked_at')
+            ->pluck('token_hash')
+            ->map(fn (string $h) => "stockly:sess:{$h}")
+            ->all();
+        RedisStore::unlink($otherHashes);
         AuthToken::where('user_id', $user->id)
             ->when($curToken, fn ($q) => $q->where('id', '!=', $curToken->id))
             ->whereNull('revoked_at')
@@ -190,9 +199,40 @@ final class SettingsController extends Controller
         /** @var User $user */
         $user = $request->attributes->get('auth_user');
         $token = AuthToken::where('user_id', $user->id)->findOrFail($id);
+        RedisStore::unlink("stockly:sess:{$token->token_hash}");
         $token->revoked_at = now();
         $token->save();
 
         return response()->json(['revoked' => true, 'id' => $id]);
+    }
+
+    public function revokeOtherSessions(Request $request): JsonResponse
+    {
+        /** @var User $user */
+        $user = $request->attributes->get('auth_user');
+        /** @var AuthToken|null $cur */
+        $cur = $request->attributes->get('auth_token');
+
+        $hashes = AuthToken::where('user_id', $user->id)
+            ->when($cur, fn ($q) => $q->where('id', '!=', $cur->id))
+            ->whereNull('revoked_at')
+            ->pluck('token_hash')
+            ->map(fn (string $h) => "stockly:sess:{$h}")
+            ->all();
+        RedisStore::unlink($hashes);
+
+        $count = AuthToken::where('user_id', $user->id)
+            ->when($cur, fn ($q) => $q->where('id', '!=', $cur->id))
+            ->whereNull('revoked_at')
+            ->update(['revoked_at' => now()]);
+
+        AuditLogger::record('account.sessions_revoked_others', 'user', (string) $user->id, ['revoked_count' => $count], $user, $request);
+
+        return response()->json(['revoked_count' => $count]);
+    }
+
+    public function redisStats(): JsonResponse
+    {
+        return response()->json(RedisStore::stats());
     }
 }

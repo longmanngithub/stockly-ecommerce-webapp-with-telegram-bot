@@ -53,7 +53,15 @@ class PlatformSetting extends Model
 
     public static function current(): self
     {
-        return self::first() ?? self::create([
+        $cached = \App\Services\RedisStore::getJson('stockly:settings:current');
+        if (is_array($cached) && !empty($cached['id'])) {
+            $model = new self();
+            $model->forceFill($cached);
+            $model->exists = true;
+            return $model;
+        }
+
+        $record = self::first() ?? self::create([
             'company_name' => 'Stockly Enterprise',
             'currency' => 'USD',
             'country_code' => 'US',
@@ -67,5 +75,19 @@ class PlatformSetting extends Model
             'smtp_encryption' => 'tls',
             'smtp_from_name' => 'Stockly',
         ]);
+
+        \App\Services\RedisStore::setJson('stockly:settings:current', $record->getAttributes(), \App\Services\RedisStore::TTL_SETTINGS);
+        return $record;
+    }
+
+    public static function invalidateCache(): void
+    {
+        \App\Services\RedisStore::unlink('stockly:settings:current');
+    }
+
+    protected static function booted(): void
+    {
+        static::saved(fn () => self::invalidateCache());
+        static::deleted(fn () => self::invalidateCache());
     }
 }

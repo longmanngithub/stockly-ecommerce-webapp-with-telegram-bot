@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Partner;
+use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -127,6 +128,15 @@ final class PartnerController extends Controller
             $partner->telegram_username = $data['telegram_username'];
         }
         $partner->save();
+
+        // Also link any existing staff or customer User sharing this email so roles propagate automatically
+        if ($user = User::whereRaw('LOWER(email) = ?', [strtolower($data['email'])])->first()) {
+            if (!$user->partner_id) {
+                $user->partner_id = $partner->id;
+                $user->save();
+            }
+            $user->invalidateRbacCache();
+        }
 
         return response()->json([
             'linked' => true,
