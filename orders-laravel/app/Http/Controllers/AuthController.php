@@ -160,12 +160,12 @@ final class AuthController extends Controller
                 );
 
                 $frontendBase = rtrim((string) config('app.frontend_url', 'http://localhost:3000'), '/');
-                $resetUrl = $frontendBase . '/forgot-password?token=' . urlencode($resetToken) . '&email=' . urlencode($email);
+                $resetUrl = $frontendBase . '/forgot-password?token=' . urlencode($resetToken);
 
                 SmtpMailer::send(
                     $email,
                     'Reset Your Stockly Password',
-                    "Hello {$user->name},\n\nWe received a request to reset your Stockly password.\n\nClick the link below to choose a new password (expires in 30 minutes):\n{$resetUrl}\n\nVerification Token (if entering manually):\n{$resetToken}\n\nIf you did not request this, you can safely ignore this email.",
+                    "Hello {$user->name},\n\nWe received a request to reset your Stockly password.\n\nOpen the secure link below to choose a new password (expires in 30 minutes):\n{$resetUrl}\n\nIf you did not request this change, you can safely ignore this email.",
                     'res.users',
                     $user->id,
                 );
@@ -179,37 +179,61 @@ final class AuthController extends Controller
         ]);
     }
 
-    public function resetPassword(Request $request): JsonResponse
+    public function verifyResetToken(Request $request): JsonResponse
     {
         $data = $request->validate([
-            'email' => ['required', 'email'],
             'token' => ['required', 'string', 'min:32'],
-            'password' => [
-                'required',
-                'string',
-                'confirmed',
-                new StrongPassword($request->input('email')),
-            ],
         ]);
 
-        $email = strtolower(trim($data['email']));
-        $record = DB::table('password_reset_tokens')->where('email', $email)->first();
+        $resolved = $this->resolveValidResetToken($data['token']);
+        if (!$resolved) {
+            return response()->json([
+                'valid' => false,
+                'error' => 'invalid_reset_token',
+                'message' => 'This password reset link is invalid or has expired. Please request a new one.',
+            ], 422);
+        }
 
-        if (
-            !$record ||
-            !hash_equals($record->token, hash('sha256', trim($data['token']))) ||
-            Carbon::parse($record->created_at)->addMinutes(30)->isPast()
-        ) {
+        return response()->json([
+            'valid' => true,
+            'email_hint' => $this->maskEmail($resolved['user']->email),
+        ]);
+    }
+
+    public function resetPassword(Request $request): JsonResponse
+    {
+        $meta = $request->validate([
+            'token' => ['required', 'string', 'min:32'],
+            'email' => ['nullable', 'email'],
+        ]);
+
+        $resolved = $this->resolveValidResetToken($meta['token']);
+        if (!$resolved) {
             return response()->json([
                 'error' => 'invalid_reset_token',
                 'message' => 'Reset link is invalid or has expired. Please request a new one.',
             ], 422);
         }
 
-        $user = User::where('email', $email)->first();
-        if (!$user) {
-            return response()->json(['error' => 'invalid_reset_token', 'message' => 'Reset link is invalid or has expired.'], 422);
+        /** @var User $user */
+        $user = $resolved['user'];
+        $email = strtolower($user->email);
+
+        if (!empty($meta['email']) && !hash_equals($email, strtolower(trim($meta['email'])))) {
+            return response()->json([
+                'error' => 'invalid_reset_token',
+                'message' => 'Reset link is invalid or has expired. Please request a new one.',
+            ], 422);
         }
+
+        $data = $request->validate([
+            'password' => [
+                'required',
+                'string',
+                'confirmed',
+                new StrongPassword($user->email, $user->name),
+            ],
+        ]);
 
         if (Hash::check($data['password'], $user->password)) {
             return response()->json([
@@ -236,6 +260,40 @@ final class AuthController extends Controller
         AuditLogger::record('auth.password_reset_completed', 'user', (string) $user->id, [], $user, $request);
 
         return response()->json(['reset' => true]);
+    }
+
+    /**
+     * Resolve an unexpired, active-user password reset token by its SHA-256 digest.
+     *
+     * @return array{record: object, user: User}|null
+     */
+    private function resolveValidResetToken(string $plainToken): ?array
+    {
+        $record = DB::table('password_reset_tokens')
+            ->where('token', hash('sha256', trim($plainToken)))
+            ->first();
+
+        if (!$record || Carbon::parse($record->created_at)->addMinutes(30)->isPast()) {
+            return null;
+        }
+
+        $user = User::where('email', strtolower((string) $record->email))->first();
+        if (!$user || $user->is_active === false) {
+            return null;
+        }
+
+        return ['record' => $record, 'user' => $user];
+    }
+
+    private function maskEmail(string $email): string
+    {
+        $parts = explode('@', $email, 2);
+        if (count($parts) !== 2) {
+            return '***';
+        }
+        [$local, $domain] = $parts;
+        $visible = mb_substr($local, 0, min(2, mb_strlen($local)));
+        return $visible . str_repeat('*', max(3, mb_strlen($local) - mb_strlen($visible))) . '@' . $domain;
     }
 
     /**

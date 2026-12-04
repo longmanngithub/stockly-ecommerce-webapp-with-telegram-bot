@@ -55,7 +55,8 @@ Route::prefix('auth')->group(function (): void {
         Route::post('/telegram-code/verify', [AuthController::class, 'verifyTelegramCode']);
     });
     Route::post('/forgot-password', [AuthController::class, 'forgotPassword'])->middleware('throttle:5,1,auth_forgot');
-    Route::post('/reset-password', [AuthController::class, 'resetPassword'])->middleware('throttle:5,1,auth_reset');
+    Route::get('/reset-password/verify', [AuthController::class, 'verifyResetToken'])->middleware('throttle:15,1,auth_reset_verify');
+    Route::post('/reset-password', [AuthController::class, 'resetPassword'])->middleware('throttle:10,1,auth_reset');
 });
 
 // Authenticated session & enterprise API routes

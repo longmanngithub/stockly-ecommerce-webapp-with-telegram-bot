@@ -4,9 +4,10 @@ import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
+  AlertTriangle,
   ArrowRight,
   CheckCircle2,
-  KeyRound,
+  Loader2,
   Lock,
   Mail,
   ShieldCheck,
@@ -17,17 +18,20 @@ import {
 } from "@/components/ui/PasswordStrengthField";
 import { api, parseApiError } from "@/lib/api";
 
+type TokenState = "none" | "checking" | "valid" | "invalid";
+
 function ForgotPasswordInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const urlToken = searchParams.get("token") ?? "";
-  const urlEmail = searchParams.get("email") ?? "";
+  const urlToken = searchParams.get("token")?.trim() ?? "";
 
-  const [step, setStep] = useState<"request" | "reset">(
-    urlToken ? "reset" : "request"
+  const [email, setEmail] = useState("");
+  const [tokenState, setTokenState] = useState<TokenState>(
+    urlToken ? "checking" : "none"
   );
-  const [email, setEmail] = useState(urlEmail);
-  const [token, setToken] = useState(urlToken);
+  const [emailHint, setEmailHint] = useState("");
+  const [tokenError, setTokenError] = useState("");
+
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [loading, setLoading] = useState(false);
@@ -37,14 +41,40 @@ function ForgotPasswordInner() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    if (urlToken) {
-      setToken(urlToken);
-      setStep("reset");
+    if (!urlToken) {
+      setTokenState("none");
+      setEmailHint("");
+      setTokenError("");
+      return;
     }
-    if (urlEmail) {
-      setEmail(urlEmail);
-    }
-  }, [urlToken, urlEmail]);
+
+    let cancelled = false;
+    setTokenState("checking");
+    setError("");
+    setNotice("");
+
+    api
+      .verifyResetToken(urlToken)
+      .then((res) => {
+        if (cancelled) return;
+        setTokenState("valid");
+        setEmailHint(res.email_hint || "");
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setTokenState("invalid");
+        setTokenError(
+          parseApiError(
+            err,
+            "This password reset link is invalid or has expired. Please request a new one."
+          )
+        );
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [urlToken]);
 
   async function handleRequest(e: React.FormEvent) {
     e.preventDefault();
@@ -56,7 +86,7 @@ function ForgotPasswordInner() {
       setRequested(true);
       setNotice(
         res.message ||
-          "If an account exists for that email, password recovery instructions have been sent."
+          "If an account matches that email address, password reset instructions have been sent."
       );
     } catch (err) {
       setError(parseApiError(err, "Unable to process recovery request"));
@@ -70,8 +100,9 @@ function ForgotPasswordInner() {
     setError("");
     setNotice("");
 
-    if (!token.trim()) {
-      setError("Recovery token is required.");
+    if (!urlToken) {
+      setTokenState("invalid");
+      setTokenError("Missing recovery token. Please open the link from your email again.");
       return;
     }
 
@@ -80,9 +111,9 @@ function ForgotPasswordInner() {
       return;
     }
 
-    if (!isStrongPassword(password, { email })) {
+    if (!isStrongPassword(password)) {
       setError(
-        "New password must be 12–128 characters with uppercase, lowercase, number, and symbol, avoiding your email or common words."
+        "New password must be 12–128 characters with uppercase, lowercase, number, and symbol, avoiding common words."
       );
       return;
     }
@@ -90,8 +121,7 @@ function ForgotPasswordInner() {
     setLoading(true);
     try {
       const res = await api.resetPassword({
-        email: email.trim(),
-        token: token.trim(),
+        token: urlToken,
         password,
         password_confirmation: confirmPassword,
       });
@@ -104,11 +134,19 @@ function ForgotPasswordInner() {
         router.replace("/login");
       }, 2000);
     } catch (err) {
-      setError(parseApiError(err, "Password reset failed"));
+      const msg = parseApiError(err, "Password reset failed");
+      if (msg.toLowerCase().includes("invalid or has expired")) {
+        setTokenState("invalid");
+        setTokenError(msg);
+      } else {
+        setError(msg);
+      }
     } finally {
       setLoading(false);
     }
   }
+
+  const isResetFlow = tokenState !== "none";
 
   return (
     <div className="min-h-screen bg-[var(--black)] flex items-center justify-center p-4 sm:p-6">
@@ -139,12 +177,18 @@ function ForgotPasswordInner() {
           <div>
             <div className="label-tech">Security Protocol</div>
             <h1 className="font-doto text-2xl font-bold text-[var(--text-display)] tracking-[-0.02em] mt-1">
-              {step === "request" ? "Reset Your Password" : "Set New Password"}
+              {isResetFlow ? "Set New Password" : "Reset Your Password"}
             </h1>
             <p className="text-xs text-[var(--text-secondary)] mt-1">
-              {step === "request"
+              {!isResetFlow
                 ? "Enter your registered email address to receive a single-use recovery link valid for 30 minutes."
-                : "Enter your recovery link token and choose a compliant 12+ character password."}
+                : tokenState === "checking"
+                ? "Verifying your single-use recovery link..."
+                : tokenState === "valid"
+                ? emailHint
+                  ? `Recovery link verified for ${emailHint}. Choose a strong new password below.`
+                  : "Recovery link verified. Choose a strong new password below."
+                : "This recovery link can no longer be used."}
             </p>
           </div>
 
@@ -165,10 +209,10 @@ function ForgotPasswordInner() {
               <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
               <div>
                 <div>{notice}</div>
-                {requested && step === "request" && (
+                {requested && !isResetFlow && (
                   <p className="mt-1.5 text-[11px] opacity-85">
-                    Check your inbox and click the Stockly reset link. No recovery
-                    token is ever exposed in browser responses.
+                    Check your inbox and click the reset link inside the email to
+                    set your new password.
                   </p>
                 )}
               </div>
@@ -189,7 +233,64 @@ function ForgotPasswordInner() {
                 <ArrowRight className="w-4 h-4" />
               </Link>
             </div>
-          ) : step === "request" ? (
+          ) : tokenState === "checking" ? (
+            <div className="py-8 flex flex-col items-center justify-center gap-3 text-xs font-mono text-[var(--text-secondary)]">
+              <Loader2 className="w-5 h-5 animate-spin text-[var(--text-display)]" />
+              <span>Validating your recovery link...</span>
+            </div>
+          ) : tokenState === "invalid" ? (
+            <div className="space-y-4">
+              <div
+                role="alert"
+                className="px-3.5 py-3 rounded-[10px] border border-[var(--accent)]/40 bg-[var(--accent-subtle)] text-xs font-mono text-[var(--accent)] flex items-start gap-2.5"
+              >
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{tokenError}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setTokenError("");
+                  setError("");
+                  setNotice("");
+                  router.replace("/forgot-password");
+                }}
+                className="nd-btn-primary w-full h-11 inline-flex items-center justify-center gap-2"
+              >
+                Request New Reset Link
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
+          ) : tokenState === "valid" ? (
+            <form onSubmit={handleReset} className="space-y-4">
+              {emailHint && (
+                <div className="px-3.5 py-2 rounded-[10px] border border-[var(--success)]/35 bg-[var(--success)]/10 flex items-center justify-between text-xs font-mono text-[var(--success)]">
+                  <span>Account</span>
+                  <span>{emailHint}</span>
+                </div>
+              )}
+
+              <PasswordStrengthField
+                id="reset-password"
+                label="New Password"
+                confirmLabel="Confirm New Password"
+                value={password}
+                onChange={setPassword}
+                confirmValue={confirmPassword}
+                onConfirmChange={setConfirmPassword}
+                leftIcon={<Lock className="w-4 h-4" />}
+              />
+
+              <button
+                type="submit"
+                disabled={loading}
+                className="nd-btn-primary w-full h-11 inline-flex items-center justify-center gap-2 disabled:opacity-50"
+              >
+                {loading ? "Updating Password..." : "Confirm Password Reset"}
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </form>
+          ) : (
             <form onSubmit={handleRequest} className="space-y-4">
               <div>
                 <label className="block text-[11px] font-mono uppercase tracking-[0.08em] text-[var(--text-secondary)] mb-1.5">
@@ -217,102 +318,6 @@ function ForgotPasswordInner() {
                 {loading ? "Dispatching Recovery Link..." : "Send Recovery Link"}
                 <ArrowRight className="w-4 h-4" />
               </button>
-
-              <div className="pt-2 flex items-center justify-between text-xs font-mono text-[var(--text-secondary)]">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setError("");
-                    setNotice("");
-                    setStep("reset");
-                  }}
-                  className="hover:text-[var(--text-display)] underline-offset-4 hover:underline"
-                >
-                  Already have a token? Enter manually →
-                </button>
-              </div>
-            </form>
-          ) : (
-            <form onSubmit={handleReset} className="space-y-4">
-              <div>
-                <label className="block text-[11px] font-mono uppercase tracking-[0.08em] text-[var(--text-secondary)] mb-1.5">
-                  Account Email
-                </label>
-                <div className="relative">
-                  <Mail className="w-4 h-4 text-[var(--text-secondary)] absolute left-3.5 top-3.5" />
-                  <input
-                    type="email"
-                    required
-                    autoComplete="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="you@company.com"
-                    className="h-11 w-full pl-10 pr-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm text-[var(--text-display)]"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <label className="block text-[11px] font-mono uppercase tracking-[0.08em] text-[var(--text-secondary)]">
-                    Recovery Token
-                  </label>
-                  {urlToken && (
-                    <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--success)]">
-                      Loaded from link
-                    </span>
-                  )}
-                </div>
-                <div className="relative">
-                  <KeyRound className="w-4 h-4 text-[var(--text-secondary)] absolute left-3.5 top-3.5" />
-                  <input
-                    type="text"
-                    required
-                    value={token}
-                    onChange={(e) => setToken(e.target.value)}
-                    placeholder="Paste token from recovery email"
-                    className="h-11 w-full pl-10 pr-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-xs font-mono text-[var(--text-display)]"
-                  />
-                </div>
-              </div>
-
-              <PasswordStrengthField
-                id="reset-password"
-                label="New Password"
-                confirmLabel="Confirm New Password"
-                value={password}
-                onChange={setPassword}
-                confirmValue={confirmPassword}
-                onConfirmChange={setConfirmPassword}
-                emailContext={email}
-                leftIcon={<Lock className="w-4 h-4" />}
-              />
-
-              <button
-                type="submit"
-                disabled={loading}
-                className="nd-btn-primary w-full h-11 inline-flex items-center justify-center gap-2 disabled:opacity-50"
-              >
-                {loading ? "Updating Password..." : "Confirm Password Reset"}
-                <ArrowRight className="w-4 h-4" />
-              </button>
-
-              <div className="pt-2 flex items-center justify-between text-xs font-mono text-[var(--text-secondary)]">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setError("");
-                    setNotice("");
-                    setStep("request");
-                  }}
-                  className="hover:text-[var(--text-display)]"
-                >
-                  ← Request new link
-                </button>
-                <Link href="/login" className="hover:text-[var(--text-display)]">
-                  Back to Sign In
-                </Link>
-              </div>
             </form>
           )}
         </div>

@@ -892,11 +892,15 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ email }),
     }),
+  verifyResetToken: (token: string) =>
+    apiFetch<{ valid: boolean; email_hint?: string }>(
+      `/api/auth/forgot-password?token=${encodeURIComponent(token)}`
+    ),
   resetPassword: (body: {
-    email: string;
     token: string;
     password: string;
     password_confirmation: string;
+    email?: string;
   }) =>
     apiFetch<{ reset?: boolean; message?: string }>("/api/auth/forgot-password", {
       method: "POST",

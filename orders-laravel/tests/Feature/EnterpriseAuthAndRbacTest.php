@@ -61,28 +61,43 @@ class EnterpriseAuthAndRbacTest extends TestCase
             ->first();
         $this->assertNotNull($resetMail);
         $this->assertStringContainsString('/forgot-password?token=', $resetMail->body);
+        $this->assertStringNotContainsString('&email=', $resetMail->body);
         preg_match('/token=([a-f0-9]{64})/', $resetMail->body, $matches);
         $resetToken = $matches[1] ?? '';
         $this->assertNotEmpty($resetToken);
 
-        // Reject reusing the exact same password
+        // Token verification endpoint identifies masked account cleanly & rejects bad tokens
+        $this->getJson('/api/auth/reset-password/verify?token=' . str_repeat('b', 64))
+            ->assertStatus(422)
+            ->assertJsonPath('valid', false);
+
+        $this->getJson('/api/auth/reset-password/verify?token=' . $resetToken)
+            ->assertOk()
+            ->assertJsonPath('valid', true)
+            ->assertJsonPath('email_hint', 'cl***@mayfair.co.uk');
+
+        // Reject reusing the exact same password (no email param needed — identified by token)
         $this->postJson('/api/auth/reset-password', [
-            'email' => 'clara@mayfair.co.uk',
             'token' => $resetToken,
             'password' => 'StocklyVault#2026!',
             'password_confirmation' => 'StocklyVault#2026!',
         ])->assertStatus(422);
 
+        // Reject personal email/name token resolved from user record
+        $this->postJson('/api/auth/reset-password', [
+            'token' => $resetToken,
+            'password' => 'ClaraVault#2026!',
+            'password_confirmation' => 'ClaraVault#2026!',
+        ])->assertStatus(422);
+
         // Reject weak replacement password
         $this->postJson('/api/auth/reset-password', [
-            'email' => 'clara@mayfair.co.uk',
             'token' => $resetToken,
             'password' => 'weak1234',
             'password_confirmation' => 'weak1234',
         ])->assertStatus(422);
 
         $this->postJson('/api/auth/reset-password', [
-            'email' => 'clara@mayfair.co.uk',
             'token' => $resetToken,
             'password' => 'NewSecureVault#2026!',
             'password_confirmation' => 'NewSecureVault#2026!',
