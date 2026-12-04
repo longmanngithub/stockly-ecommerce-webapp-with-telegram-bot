@@ -179,20 +179,20 @@ cd web && npm test && npm run lint && npm run build
 
 ## Production Deployment (Vercel + Supabase + Upstash — Singapore)
 
-Stockly deploys to **`https://stockly-store.vercel.app`** with every runtime and data store co-located in **Singapore (`sin1` / `ap-southeast-1`)**:
+Stockly deploys to **`https://stockly-shop.vercel.app`** with every runtime and data store co-located in **Singapore (`sin1` / `ap-southeast-1`)**:
 
 | Layer | Provider | Region | Notes |
 | --- | --- | --- | --- |
 | App & Polyglot Services | Vercel Services (`vercel.json`) | `sin1` (Singapore) | `web` is the sole public ingress; `inventory`, `integrations`, `orders`, and `reports` are private services connected via internal bindings + `X-Internal-Secret`. |
 | Primary Database | Supabase Postgres 17 | `ap-southeast-1` (Singapore) | Isolated schemas (`inventory`, `orders`, `reports`, `integrations`) connected via `DATABASE_URL` / `SUPABASE_DB_URL` (`sslmode=require`). |
 | Object Storage | Supabase Storage (S3 API) | `ap-southeast-1` (Singapore) | `stockly-media` bucket via `S3_ENDPOINT=https://<project-ref>.storage.supabase.co/storage/v1/s3` (`forcePathStyle: true`). |
-| Cache, Carts & Pub/Sub | Upstash Redis (TLS) | `ap-southeast-1` (Singapore) | Provisioned via Vercel Marketplace; all services support `REDIS_URL=rediss://...`. |
-| CI/CD | GitHub Actions + Vercel Git | Auto on `main` | `.github/workflows/ci.yml` runs all 6 test suites; Vercel Git integration builds preview URLs on PRs and deploys `main` to `https://stockly-store.vercel.app`. |
+| Cache, Carts & Pub/Sub | Upstash Redis (TLS) | `ap-southeast-1` (Singapore) | Provisioned via Upstash / Vercel Marketplace; all services support `REDIS_URL=rediss://...`. |
+| CI/CD | GitHub Actions + Vercel Git | Auto on `main` | `.github/workflows/ci.yml` runs all 6 test suites; Vercel Git integration builds preview URLs on PRs and deploys `main` to `https://stockly-shop.vercel.app`. |
 
 ### Post-Deploy Setup Checklist
 
 1. Generate strong random secrets for `APP_KEY`, `DJANGO_SECRET_KEY`, `AUTH_COOKIE_SECRET`, `INTERNAL_SERVICE_SECRET`, `TELEGRAM_WEBHOOK_SECRET`, and `INTEGRATIONS_MASTER_KEY` (32+ chars).
 2. In Supabase Dashboard → **Project Settings → Storage → S3 Access Keys**, generate an S3 Access Key ID & Secret Access Key and add them in `/integrations` (under **S3 / Cloudflare R2**) or as `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` in Vercel env vars.
-3. Open `https://stockly-store.vercel.app/onboarding` once to create the initial Super Admin and organization workspace (permanently locks after completion).
+3. Open `https://stockly-shop.vercel.app/onboarding` once to create the initial Super Admin and organization workspace (permanently locks after completion).
 4. Configure Stripe Sandbox, CutLuy KHQR, Telegram Bot, and Gmail SMTP live inside `/integrations` (zero restart required).
-5. Point Stripe & CutLuy webhooks to `https://stockly-store.vercel.app/api/webhooks/stripe` and `https://stockly-store.vercel.app/api/webhooks/cutluy`, and Telegram webhook to `https://stockly-store.vercel.app/api/telegram/webhook`.
+5. Point Stripe & CutLuy webhooks to `https://stockly-shop.vercel.app/api/webhooks/stripe` and `https://stockly-shop.vercel.app/api/webhooks/cutluy`, and Telegram webhook to `https://stockly-shop.vercel.app/api/telegram/webhook`.

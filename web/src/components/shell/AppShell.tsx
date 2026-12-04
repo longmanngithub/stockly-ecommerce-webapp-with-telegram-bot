@@ -150,9 +150,22 @@ export function AppShell({
     api
       .me()
       .then((res) => {
-        if (active) setUser(res.user);
+        if (!active) return;
+        const u = res.user;
+        const isStaff =
+          u.role !== "customer" ||
+          Boolean(u.roles?.some((r) => r.slug !== "customer")) ||
+          Boolean(u.permissions?.some((p) => p !== "shop.checkout"));
+        if (!isStaff && pathname !== "/account" && !pathname.startsWith("/account/")) {
+          router.replace("/shop");
+          return;
+        }
+        setUser(u);
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!active) return;
+        router.replace(`/login?next=${encodeURIComponent(pathname || "/")}`);
+      });
     api
       .systemStatus()
       .then((res) => {
@@ -162,7 +175,7 @@ export function AppShell({
     return () => {
       active = false;
     };
-  }, []);
+  }, [pathname, router]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
