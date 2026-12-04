@@ -1,9 +1,10 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { Download, RefreshCw } from "lucide-react";
+import { BarChart3, Download, RefreshCw } from "lucide-react";
 import { AppShell } from "@/components/shell/AppShell";
 import { CountryBarsChart, MonthlyOrdersChart } from "@/components/charts/Charts";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { PopoverSelect } from "@/components/ui/PopoverSelect";
 import { SkeletonBox, SkeletonProvider } from "@/components/ui/Skeleton";
 import {
@@ -217,42 +218,61 @@ export default function ReportsPage() {
               ))}
             </div>
 
-            <div className="hidden md:block overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="border-b border-[var(--border)] label-tech">
-                    <th className="py-3 pr-3">SKU</th>
-                    <th className="py-3 px-3">Product</th>
-                    <th className="py-3 px-3">Category</th>
-                    <th className="py-3 px-3 text-right">Units Sold</th>
-                    <th className="py-3 px-3 text-right">Unit Price</th>
-                    <th className="py-3 pl-3 text-right">Revenue</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border)] text-sm">
-                  {productSales.map((row) => (
-                    <tr key={row.sku}>
-                      <td className="py-3 pr-3 font-mono font-bold text-[var(--text-display)]">
-                        {row.sku}
-                      </td>
-                      <td className="py-3 px-3 text-[var(--text-primary)]">{row.name}</td>
-                      <td className="py-3 px-3 text-xs font-mono text-[var(--text-secondary)]">
-                        {row.category}
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono tabular-nums">
-                        {row.items_sold}
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono tabular-nums text-[var(--text-secondary)]">
-                        ${row.new_price.toFixed(2)}
-                      </td>
-                      <td className="py-3 pl-3 text-right font-mono font-bold tabular-nums text-[var(--text-display)]">
-                        ${row.revenue.toFixed(2)}
-                      </td>
+            {!loading && productSales.length === 0 ? (
+              <EmptyState
+                icon={BarChart3}
+                title="No Product Sales Recorded"
+                description="Confirmed sales orders have not been synced into the analytics warehouse yet."
+                action={
+                  <button
+                    type="button"
+                    onClick={handleSync}
+                    disabled={syncing}
+                    className="nd-btn-secondary h-9 px-4 gap-2 text-xs"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${syncing ? "animate-spin" : ""}`} />
+                    <span>{syncing ? "Syncing..." : "Sync Analytics Now"}</span>
+                  </button>
+                }
+              />
+            ) : (
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-[var(--border)] label-tech">
+                      <th className="py-3 pr-3">SKU</th>
+                      <th className="py-3 px-3">Product</th>
+                      <th className="py-3 px-3">Category</th>
+                      <th className="py-3 px-3 text-right">Units Sold</th>
+                      <th className="py-3 px-3 text-right">Unit Price</th>
+                      <th className="py-3 pl-3 text-right">Revenue</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border)] text-sm">
+                    {productSales.map((row) => (
+                      <tr key={row.sku}>
+                        <td className="py-3 pr-3 font-mono font-bold text-[var(--text-display)]">
+                          {row.sku}
+                        </td>
+                        <td className="py-3 px-3 text-[var(--text-primary)]">{row.name}</td>
+                        <td className="py-3 px-3 text-xs font-mono text-[var(--text-secondary)]">
+                          {row.category}
+                        </td>
+                        <td className="py-3 px-3 text-right font-mono tabular-nums">
+                          {row.items_sold}
+                        </td>
+                        <td className="py-3 px-3 text-right font-mono tabular-nums text-[var(--text-secondary)]">
+                          ${row.new_price.toFixed(2)}
+                        </td>
+                        <td className="py-3 pl-3 text-right font-mono font-bold tabular-nums text-[var(--text-display)]">
+                          ${row.revenue.toFixed(2)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </section>
 
           <section className="nd-section space-y-3">
@@ -294,36 +314,73 @@ export default function ReportsPage() {
               ))}
             </div>
 
-            <div className="hidden md:block overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="border-b border-[var(--border)] label-tech">
-                    <th className="py-3 pr-3">Date</th>
-                    <th className="py-3 px-3">SKU</th>
-                    <th className="py-3 px-3">Product</th>
-                    <th className="py-3 px-3 text-right">Units</th>
-                    <th className="py-3 pl-3 text-right">Revenue</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border)] text-sm">
-                  {dailyRows.slice(0, 40).map((r, i) => (
-                    <tr key={`${r.day}-${r.sku}-${i}`}>
-                      <td className="py-2.5 pr-3 font-mono text-xs text-[var(--text-secondary)]">
-                        {r.day || "—"}
-                      </td>
-                      <td className="py-2.5 px-3 font-mono font-bold text-[var(--text-display)]">
-                        {r.sku}
-                      </td>
-                      <td className="py-2.5 px-3 text-[var(--text-primary)]">{r.product_name}</td>
-                      <td className="py-2.5 px-3 text-right font-mono tabular-nums">{r.units}</td>
-                      <td className="py-2.5 pl-3 text-right font-mono font-bold tabular-nums text-[var(--text-display)]">
-                        ${r.revenue.toFixed(2)}
-                      </td>
+            {!loading && dailyRows.length === 0 ? (
+              <EmptyState
+                icon={BarChart3}
+                title="No Daily Sales Entries"
+                description={
+                  fromDate || toDate || skuFilter
+                    ? "No sales match your active date or SKU filters."
+                    : "Sync confirmed orders to populate the daily sales ledger."
+                }
+                action={
+                  fromDate || toDate || skuFilter ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFromDate("");
+                        setToDate("");
+                        setSkuFilter("");
+                      }}
+                      className="nd-btn-secondary h-9 px-4 text-xs"
+                    >
+                      Clear Filters
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={handleSync}
+                      disabled={syncing}
+                      className="nd-btn-secondary h-9 px-4 gap-2 text-xs"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${syncing ? "animate-spin" : ""}`} />
+                      <span>{syncing ? "Syncing..." : "Sync Analytics Now"}</span>
+                    </button>
+                  )
+                }
+              />
+            ) : (
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-[var(--border)] label-tech">
+                      <th className="py-3 pr-3">Date</th>
+                      <th className="py-3 px-3">SKU</th>
+                      <th className="py-3 px-3">Product</th>
+                      <th className="py-3 px-3 text-right">Units</th>
+                      <th className="py-3 pl-3 text-right">Revenue</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border)] text-sm">
+                    {dailyRows.slice(0, 40).map((r, i) => (
+                      <tr key={`${r.day}-${r.sku}-${i}`}>
+                        <td className="py-2.5 pr-3 font-mono text-xs text-[var(--text-secondary)]">
+                          {r.day || "—"}
+                        </td>
+                        <td className="py-2.5 px-3 font-mono font-bold text-[var(--text-display)]">
+                          {r.sku}
+                        </td>
+                        <td className="py-2.5 px-3 text-[var(--text-primary)]">{r.product_name}</td>
+                        <td className="py-2.5 px-3 text-right font-mono tabular-nums">{r.units}</td>
+                        <td className="py-2.5 pl-3 text-right font-mono font-bold tabular-nums text-[var(--text-display)]">
+                          ${r.revenue.toFixed(2)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </section>
         </div>
       </SkeletonProvider>

@@ -56,6 +56,11 @@ func NewPostgresStore(ctx context.Context, dsn string, vault *crypto.Vault) (*Po
 	if err != nil {
 		return nil, err
 	}
+	cfg.MaxConns = 3
+	cfg.MinConns = 0
+	cfg.MaxConnLifetime = 5 * time.Minute
+	cfg.MaxConnIdleTime = 30 * time.Second
+	cfg.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeSimpleProtocol
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, err

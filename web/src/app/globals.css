@@ -255,14 +255,24 @@ body {
   visibility: hidden !important;
 }
 
-/* 1:1 Layout-Mirroring Skeletons: preserve outer card/grid/table borders while pulsing leaf content nodes */
+/* 1:1 Layout-Mirroring Skeletons: preserve outer card/grid/table borders while masking all leaf content */
 [data-skeleton-root="true"] {
   pointer-events: none;
   user-select: none;
 }
 
+[data-skeleton-root="true"],
+[data-skeleton-root="true"] * {
+  color: transparent !important;
+  text-shadow: none !important;
+  caret-color: transparent !important;
+}
+
 [data-skeleton-root="true"] img,
-[data-skeleton-root="true"] svg,
+[data-skeleton-root="true"] svg {
+  opacity: 0 !important;
+}
+
 [data-skeleton-root="true"] input,
 [data-skeleton-root="true"] textarea,
 [data-skeleton-root="true"] select,
@@ -272,7 +282,6 @@ body {
 [data-skeleton-root="true"] h2,
 [data-skeleton-root="true"] h3,
 [data-skeleton-root="true"] p,
-[data-skeleton-root="true"] th,
 [data-skeleton-root="true"] td > *,
 [data-skeleton-root="true"] .label-tech,
 [data-skeleton-root="true"] [class*="font-doto"],
@@ -281,13 +290,20 @@ body {
   color: transparent !important;
   background-color: var(--bar-empty) !important;
   border-color: var(--border) !important;
+  border-radius: 6px;
   box-shadow: none !important;
   animation: nd-skel-pulse 1.45s ease-in-out infinite;
 }
 
-[data-skeleton-root="true"] img,
-[data-skeleton-root="true"] svg {
-  opacity: 0.16 !important;
+[data-skeleton-root="true"] th {
+  color: transparent !important;
+}
+
+[data-skeleton-root="true"] td > * * {
+  background-color: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  animation: none !important;
 }
 
 [data-skeleton-root="true"] button *,

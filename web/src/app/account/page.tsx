@@ -17,6 +17,7 @@ import {
 import { AppShell } from "@/components/shell/AppShell";
 import { BrandLogo } from "@/components/ui/BrandLogo";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { EmptyState } from "@/components/ui/EmptyState";
 import {
   PasswordStrengthField,
   isStrongPassword,
@@ -386,6 +387,13 @@ export default function AccountSettingsPage() {
                 )}
               </div>
             ))}
+            {!loading && sessions.length === 0 && (
+              <EmptyState
+                title="No Active Sessions"
+                description="Sign-in sessions for your account will appear here."
+                className="py-8"
+              />
+            )}
           </div>
         </section>
       </div>

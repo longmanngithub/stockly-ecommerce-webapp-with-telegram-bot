@@ -12,6 +12,8 @@ ALLOWED_HOSTS = [
     for h in os.getenv("DJANGO_ALLOWED_HOSTS", "*").split(",")
     if h.strip()
 ]
+if os.getenv("VERCEL") and ".services.vercel-infra.com" not in ALLOWED_HOSTS and "*" not in ALLOWED_HOSTS:
+    ALLOWED_HOSTS.append(".services.vercel-infra.com")
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -59,11 +61,15 @@ WSGI_APPLICATION = "config.wsgi.application"
 
 DATABASE_URL = os.getenv("SUPABASE_DB_URL") or os.getenv("DATABASE_URL") or ""
 if DATABASE_URL:
+    is_pgbouncer = ":6543/" in DATABASE_URL or os.getenv("DB_PGBOUNCER", "").lower() == "true"
     DATABASES = {
-        "default": dj_database_url.parse(DATABASE_URL, conn_max_age=600)
+        "default": dj_database_url.parse(DATABASE_URL, conn_max_age=0 if is_pgbouncer or os.getenv("VERCEL") else 600)
     }
-    DATABASES["default"].setdefault("OPTIONS", {})
-    DATABASES["default"]["OPTIONS"]["options"] = "-c search_path=reports,public"
+    if is_pgbouncer or os.getenv("VERCEL"):
+        DATABASES["default"]["DISABLE_SERVER_SIDE_CURSORS"] = True
+    if not is_pgbouncer:
+        DATABASES["default"].setdefault("OPTIONS", {})
+        DATABASES["default"]["OPTIONS"]["options"] = "-c search_path=reports,public"
 else:
     DATABASES = {
         "default": {

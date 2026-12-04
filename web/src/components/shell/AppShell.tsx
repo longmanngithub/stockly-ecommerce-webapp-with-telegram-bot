@@ -162,9 +162,13 @@ export function AppShell({
         }
         setUser(u);
       })
-      .catch(() => {
+      .catch((err: unknown) => {
         if (!active) return;
-        router.replace(`/login?next=${encodeURIComponent(pathname || "/")}`);
+        const msg = err instanceof Error ? err.message : "";
+        // Only redirect to /login on actual unauthenticated/401 responses, never on transient 5xx
+        if (msg.includes("401") || msg.toLowerCase().includes("unauth") || msg.includes("Please sign in")) {
+          router.replace(`/login?next=${encodeURIComponent(pathname || "/")}`);
+        }
       });
     api
       .systemStatus()

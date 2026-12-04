@@ -40,9 +40,13 @@ export async function GET() {
       cache: "no-store",
     });
     if (!upstream.ok) {
-      const res = NextResponse.json({ user: null }, { status: 401 });
-      clearSessionCookie(res);
-      return res;
+      if (upstream.status === 401 || upstream.status === 403) {
+        const res = NextResponse.json({ user: null }, { status: 401 });
+        clearSessionCookie(res);
+        return res;
+      }
+      // Transient 5xx from upstream: keep the valid signed session cookie intact
+      return NextResponse.json({ user: session.user });
     }
     const data = (await upstream.json()) as { user?: SessionPayload["user"] };
     const res = NextResponse.json({ user: data.user });

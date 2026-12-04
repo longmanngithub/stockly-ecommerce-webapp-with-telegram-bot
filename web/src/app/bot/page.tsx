@@ -3,7 +3,9 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { Send, Terminal } from "lucide-react";
 import { AppShell } from "@/components/shell/AppShell";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { PopoverSelect } from "@/components/ui/PopoverSelect";
+import { SkeletonBox, SkeletonProvider } from "@/components/ui/Skeleton";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { api, parseApiError, type NotificationItem, type Product } from "@/lib/api";
 
@@ -38,6 +40,7 @@ export default function BotPage() {
   >([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
+  const [loadingFeed, setLoadingFeed] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -51,6 +54,8 @@ export default function BotPage() {
       setProducts(prodRes.data);
     } catch {
       // silent
+    } finally {
+      setLoadingFeed(false);
     }
   }, []);
 
@@ -191,30 +196,44 @@ export default function BotPage() {
             <span className="label-tech">{notifications.length} recent</span>
           </div>
 
-          <div className="divide-y divide-[var(--border)] max-h-[600px] overflow-y-auto pr-1">
-            {notifications.length === 0 ? (
-              <div className="py-8 text-center text-xs font-mono text-[var(--text-secondary)]">
-                [NO NOTIFICATIONS LOGGED]
-              </div>
-            ) : (
-              notifications.map((n) => (
-                <div key={n.id} className="py-3.5 space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="label-tech">
-                      {n.channel} · {n.recipient || "broadcast"}
-                    </span>
-                    <StatusBadge value={n.status} />
+          <SkeletonProvider loading={loadingFeed && notifications.length === 0}>
+            <SkeletonBox className="divide-y divide-[var(--border)] max-h-[600px] overflow-y-auto pr-1">
+              {!loadingFeed && notifications.length === 0 ? (
+                <EmptyState
+                  title="No Notifications Logged"
+                  description="Email and Telegram delivery logs will appear here as orders and alerts are dispatched."
+                  className="py-8"
+                />
+              ) : (
+                (loadingFeed && notifications.length === 0
+                  ? [1, 2, 3].map((id) => ({
+                      id,
+                      channel: "telegram",
+                      recipient: "ops-channel",
+                      status: "sent",
+                      subject: "Order confirmation dispatched",
+                      body: "Placeholder delivery notification message preview line.",
+                    }))
+                  : notifications
+                ).map((n) => (
+                  <div key={n.id} className="py-3.5 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="label-tech">
+                        {n.channel} · {n.recipient || "broadcast"}
+                      </span>
+                      <StatusBadge value={n.status} />
+                    </div>
+                    <div className="text-sm font-medium text-[var(--text-display)]">
+                      {n.subject}
+                    </div>
+                    <div className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                      {n.body.replace(/<\/?(?:b|code|i|strong|em)>/gi, "")}
+                    </div>
                   </div>
-                  <div className="text-sm font-medium text-[var(--text-display)]">
-                    {n.subject}
-                  </div>
-                  <div className="text-xs text-[var(--text-secondary)] leading-relaxed">
-                    {n.body.replace(/<\/?(?:b|code|i|strong|em)>/gi, "")}
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
+                ))
+              )}
+            </SkeletonBox>
+          </SkeletonProvider>
         </section>
       </div>
     </AppShell>
