@@ -4,6 +4,8 @@ namespace Tests\Feature;
 
 use App\Enums\OrderStatus;
 use App\Enums\UserRole;
+use App\Mail\StocklyPlainMail;
+use App\Models\AuthToken;
 use App\Models\Partner;
 use App\Models\PaymentTransaction;
 use App\Models\SaleOrder;
@@ -11,6 +13,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Mail;
 use Tests\TestCase;
 
 class ComprehensiveCoverageTest extends TestCase
@@ -333,13 +336,7 @@ class ComprehensiveCoverageTest extends TestCase
         Mail::assertSent(StocklyPlainMail::class, fn ($m) => $m->hasTo('marcus.welcome@example.com') && str_contains($m->mailSubject, 'Payment Receipt: SO09050'));
 
         // 3. Invoice post + manual send + pay send invoice & paid receipt emails
-        $admin = User::create([
-            'name' => 'Billing Admin',
-            'email' => 'billing.admin@example.com',
-            'password' => 'BillingPass#2026!',
-            'role' => UserRole::SuperAdmin,
-        ]);
-        [$adminToken] = AuthToken::issueFor($admin, 'test');
+        $adminToken = $this->createStaffToken(UserRole::SuperAdmin, 'billing.admin@example.com');
 
         $invRes = $this->postJson('/api/orders/SO09050/invoice', [], [
             'Authorization' => "Bearer {$adminToken}",

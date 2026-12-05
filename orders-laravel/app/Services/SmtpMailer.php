@@ -116,7 +116,10 @@ class SmtpMailer
      */
     private static function resolveMailer(): ?array
     {
-        if (app()->environment('testing') && config('mail.default') === 'array') {
+        if (
+            app()->environment('testing') &&
+            (config('mail.default') === 'array' || Mail::getFacadeRoot() instanceof \Illuminate\Support\Testing\Fakes\MailFake)
+        ) {
             return [
                 'mailer' => 'array',
                 'host' => 'array',
