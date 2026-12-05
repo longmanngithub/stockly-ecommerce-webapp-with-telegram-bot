@@ -31,8 +31,10 @@ final class TelegramNotifier
     {
         $token = IntegrationsClient::secret('telegram', 'bot_token', (string) config('services.telegram.token'));
         $status = 'logged';
+        $isTesting = app()->environment('testing') || defined('PHPUNIT_COMPOSER_INSTALL');
+        $allowSend = !$isTesting || self::hasHttpFakeStubs();
 
-        if ($token !== '' && $chatId !== '') {
+        if ($allowSend && $token !== '' && $chatId !== '') {
             try {
                 $payload = [
                     'chat_id' => $chatId,
@@ -158,6 +160,19 @@ final class TelegramNotifier
     {
         try {
             return Partner::where('telegram_chat_id', $chatId)->exists();
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    private static function hasHttpFakeStubs(): bool
+    {
+        try {
+            $factory = Http::getFacadeRoot();
+            $prop = new \ReflectionProperty($factory, 'stubCallbacks');
+            $prop->setAccessible(true);
+            $stubs = $prop->getValue($factory);
+            return $stubs instanceof \Illuminate\Support\Collection && $stubs->isNotEmpty();
         } catch (\Throwable) {
             return false;
         }
