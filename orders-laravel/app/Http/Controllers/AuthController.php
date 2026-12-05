@@ -60,6 +60,15 @@ final class AuthController extends Controller
         $issued = $this->issueToken($user, 'web-register', $request);
         AuditLogger::record('auth.register', 'user', (string) $user->id, ['email' => $user->email], $user, $request);
 
+        $frontendBase = rtrim((string) config('app.frontend_url', 'http://localhost:3000'), '/');
+        SmtpMailer::send(
+            $user->email,
+            'Welcome to Stockly',
+            "Hello {$user->name},\n\nYour Stockly customer account is ready.\n\nBrowse the store, track deliveries, and manage your orders anytime:\n{$frontendBase}/",
+            'res.users',
+            $user->id,
+        );
+
         return response()->json([
             'user' => $this->serializeUser($user),
             'token' => $issued['plain'],

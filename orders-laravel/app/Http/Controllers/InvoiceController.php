@@ -11,6 +11,7 @@ use App\Models\SaleOrder;
 use App\Models\User;
 use App\Services\AuditLogger;
 use App\Services\InventoryClient;
+use App\Services\SmtpMailer;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -250,19 +251,37 @@ final class InvoiceController extends Controller
 
     public function post(int $id, Request $request): JsonResponse
     {
-        $inv = Invoice::findOrFail($id);
+        $inv = Invoice::with('partner')->findOrFail($id);
         if ($inv->state !== 'draft') {
             return response()->json(['error' => 'invalid_state', 'message' => 'Only draft entries can be posted.'], 422);
         }
         $inv->state = 'posted';
         $inv->save();
         AuditLogger::record('invoice.posted', 'invoice', $inv->name, [], $request->attributes->get('auth_user'), $request);
+        if (($inv->move_type ?? 'out_invoice') === 'out_invoice' && !empty($inv->partner?->email)) {
+            $this->dispatchInvoiceEmail($inv, false);
+        }
         return response()->json($this->serializeInvoice($inv->load(['saleOrder', 'partner', 'journal'])));
+    }
+
+    public function send(int $id, Request $request): JsonResponse
+    {
+        $inv = Invoice::with('partner')->findOrFail($id);
+        if ($inv->state === 'cancel') {
+            return response()->json(['error' => 'invalid_state', 'message' => 'Cancelled invoices cannot be emailed.'], 422);
+        }
+        $email = trim((string) ($inv->partner?->email ?? ''));
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            return response()->json(['error' => 'missing_email', 'message' => 'Customer does not have a valid email address.'], 422);
+        }
+        $msg = $this->dispatchInvoiceEmail($inv, $inv->payment_state === 'paid');
+        AuditLogger::record('invoice.emailed', 'invoice', $inv->name, ['recipient' => $email, 'status' => $msg->status], $request->attributes->get('auth_user'), $request);
+        return response()->json(['sent' => true, 'status' => $msg->status, 'recipient' => $email]);
     }
 
     public function pay(int $id, Request $request): JsonResponse
     {
-        $inv = Invoice::findOrFail($id);
+        $inv = Invoice::with('partner')->findOrFail($id);
         if (!in_array($inv->state, ['draft', 'posted'], true)) {
             return response()->json(['error' => 'invalid_state', 'message' => 'Entry cannot be paid in current state.'], 422);
         }
@@ -275,8 +294,32 @@ final class InvoiceController extends Controller
         $inv->save();
 
         AuditLogger::record('invoice.paid', 'invoice', $inv->name, ['method' => $method], $request->attributes->get('auth_user'), $request);
+        if (($inv->move_type ?? 'out_invoice') === 'out_invoice' && !empty($inv->partner?->email)) {
+            $this->dispatchInvoiceEmail($inv, true);
+        }
 
         return response()->json($this->serializeInvoice($inv->load(['saleOrder', 'partner', 'journal'])));
+    }
+
+    private function dispatchInvoiceEmail(Invoice $inv, bool $paidReceipt): \App\Models\MailMessage
+    {
+        $customerName = $inv->partner?->name ?? 'Customer';
+        $due = $inv->due_date ? $inv->due_date->toDateString() : 'Upon receipt';
+        $subject = $paidReceipt
+            ? "Invoice Paid Receipt: {$inv->name}"
+            : "Invoice Ready: {$inv->name}";
+        $statusLine = $paidReceipt
+            ? "Status: Paid in full (\$" . number_format((float) $inv->amount_paid, 2) . " {$inv->currency})"
+            : "Amount Due: \$" . number_format((float) max(0, $inv->amount_total - $inv->amount_paid), 2) . " {$inv->currency}\nDue Date: {$due}";
+        $body = "Hello {$customerName},\n\nInvoice: {$inv->name}\nTotal: \$" . number_format((float) $inv->amount_total, 2) . " {$inv->currency}\n{$statusLine}\n\nThank you for your business with Stockly.";
+
+        return SmtpMailer::send(
+            (string) $inv->partner?->email,
+            $subject,
+            $body,
+            'account.move',
+            $inv->id,
+        );
     }
 
     public function payments(Request $request): JsonResponse

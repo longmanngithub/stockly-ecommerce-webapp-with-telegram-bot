@@ -265,6 +265,16 @@ final class OrderService
 
         $chatId = (string) ($order->partner?->telegram_chat_id ?? '');
         AuditLogger::record('order.cancelled', 'sale_order', $order->name, ['reason' => $reason]);
+        if (!empty($order->partner?->email)) {
+            $reasonLine = $reason ? "\nReason: {$reason}" : '';
+            SmtpMailer::send(
+                (string) $order->partner->email,
+                "Order Cancelled: {$order->name}",
+                "Hello " . ($order->partner?->name ?? 'Customer') . ",\n\nYour order {$order->name} (\$" . number_format((float) $order->amount_total, 2) . " USD) has been cancelled and any reserved inventory has been released.{$reasonLine}",
+                'sale.order',
+                $order->id,
+            );
+        }
         RedisStore::publishEvent('order.cancelled', [
             'order_name' => $order->name,
             'partner_id' => $order->partner_id,

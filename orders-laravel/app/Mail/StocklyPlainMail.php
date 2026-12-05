@@ -32,8 +32,12 @@ class StocklyPlainMail extends Mailable
     public function content(): Content
     {
         return new Content(
+            view: 'emails.brand',
             text: 'emails.plain',
-            with: ['bodyText' => $this->mailBody],
+            with: [
+                'mailSubject' => $this->mailSubject,
+                'bodyText' => $this->mailBody,
+            ],
         );
     }
 }

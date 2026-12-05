@@ -279,4 +279,85 @@ class ComprehensiveCoverageTest extends TestCase
             'password' => 'BrandNewPass#2026!',
         ])->assertOk();
     }
+
+    public function test_welcome_receipt_cancellation_and_invoice_emails(): void
+    {
+        Mail::fake();
+
+        // 1. Customer registration sends Welcome email
+        $this->postJson('/api/auth/register', [
+            'name' => 'Marcus Lee',
+            'email' => 'marcus.welcome@example.com',
+            'password' => 'Z8#kQ4!wP9mX26',
+            'password_confirmation' => 'Z8#kQ4!wP9mX26',
+        ])->assertCreated();
+
+        Mail::assertSent(StocklyPlainMail::class, fn ($m) => $m->hasTo('marcus.welcome@example.com') && str_contains($m->mailSubject, 'Welcome to Stockly'));
+
+        // 2. Payment fulfillment sends Payment Receipt email
+        $partner = Partner::where('email', 'marcus.welcome@example.com')->firstOrFail();
+        $order = SaleOrder::create([
+            'name' => 'SO09050',
+            'partner_id' => $partner->id,
+            'state' => OrderStatus::Draft,
+            'amount_untaxed' => 199.00,
+            'amount_tax' => 0,
+            'amount_total' => 199.00,
+        ]);
+        $order->lines()->create([
+            'sku' => 'SKU-4',
+            'product_name' => 'Ear (a)',
+            'product_uom_qty' => 1,
+            'price_unit' => 199.00,
+            'price_subtotal' => 199.00,
+            'price_total' => 199.00,
+        ]);
+
+        Http::fake([
+            '*/api/v1/inventory/reserve' => Http::response(['reserved' => true], 200),
+            '*/api/v1/inventory/release' => Http::response(['released' => true], 200),
+        ]);
+
+        $tx = PaymentTransaction::create([
+            'sale_order_id' => $order->id,
+            'provider' => 'stripe',
+            'provider_payment_id' => 'pi_receipt_test_1',
+            'idempotency_key' => 'idem_receipt_1',
+            'status' => 'pending',
+            'amount' => 199.00,
+            'currency' => 'USD',
+        ]);
+
+        \App\Jobs\ProcessPaymentWebhookJob::fulfillTransaction($tx, app(\App\Services\OrderService::class));
+
+        Mail::assertSent(StocklyPlainMail::class, fn ($m) => $m->hasTo('marcus.welcome@example.com') && str_contains($m->mailSubject, 'Payment Receipt: SO09050'));
+
+        // 3. Invoice post + manual send + pay send invoice & paid receipt emails
+        $admin = User::create([
+            'name' => 'Billing Admin',
+            'email' => 'billing.admin@example.com',
+            'password' => 'BillingPass#2026!',
+            'role' => UserRole::SuperAdmin,
+        ]);
+        [$adminToken] = AuthToken::issueFor($admin, 'test');
+
+        $invRes = $this->postJson('/api/orders/SO09050/invoice', [], [
+            'Authorization' => "Bearer {$adminToken}",
+        ])->assertCreated();
+        $invId = (int) $invRes->json('id');
+
+        $this->postJson("/api/invoices/{$invId}/post", [], ['Authorization' => "Bearer {$adminToken}"])->assertOk();
+        Mail::assertSent(StocklyPlainMail::class, fn ($m) => $m->hasTo('marcus.welcome@example.com') && str_contains($m->mailSubject, 'Invoice Ready:'));
+
+        $this->postJson("/api/invoices/{$invId}/send", [], ['Authorization' => "Bearer {$adminToken}"])
+            ->assertOk()
+            ->assertJsonPath('sent', true);
+
+        $this->postJson("/api/invoices/{$invId}/pay", ['payment_method' => 'card'], ['Authorization' => "Bearer {$adminToken}"])->assertOk();
+        Mail::assertSent(StocklyPlainMail::class, fn ($m) => $m->hasTo('marcus.welcome@example.com') && str_contains($m->mailSubject, 'Invoice Paid Receipt:'));
+
+        // 4. Order cancellation sends cancellation notice email
+        $this->postJson('/api/orders/SO09050/cancel', ['reason' => 'Customer requested refund'], ['Authorization' => "Bearer {$adminToken}"])->assertOk();
+        Mail::assertSent(StocklyPlainMail::class, fn ($m) => $m->hasTo('marcus.welcome@example.com') && str_contains($m->mailSubject, 'Order Cancelled: SO09050'));
+    }
 }

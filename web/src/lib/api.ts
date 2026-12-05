@@ -1553,6 +1553,10 @@ export const api = {
     apiFetch<Invoice>(`/api/proxy/orders/api/invoices/${id}/credit-note`, { method: "POST" }),
   postInvoice: (id: number) =>
     apiFetch<Invoice>(`/api/proxy/orders/api/invoices/${id}/post`, { method: "POST" }),
+  sendInvoice: (id: number) =>
+    apiFetch<{ sent: boolean; status: string; recipient: string }>(`/api/proxy/orders/api/invoices/${id}/send`, {
+      method: "POST",
+    }),
   payInvoice: (id: number, paymentMethod = "card") =>
     apiFetch<Invoice>(`/api/proxy/orders/api/invoices/${id}/pay`, {
       method: "POST",

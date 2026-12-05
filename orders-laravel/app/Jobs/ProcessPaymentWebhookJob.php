@@ -10,6 +10,7 @@ use App\Models\WebhookEvent;
 use App\Services\AuditLogger;
 use App\Services\OrderService;
 use App\Services\RedisStore;
+use App\Services\SmtpMailer;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -205,6 +206,17 @@ class ProcessPaymentWebhookJob implements ShouldQueue
                 'body' => ucfirst($tx->provider) . " payment {$tx->provider_payment_id} verified ($" . number_format($tx->amount, 2) . " USD).",
                 'status' => 'logged',
             ]);
+
+            if (!empty($order->partner?->email)) {
+                $providerLabel = $tx->provider === 'cutluy' ? 'CutLuy KHQR' : 'Stripe Sandbox';
+                SmtpMailer::send(
+                    (string) $order->partner->email,
+                    "Payment Receipt: {$order->name}",
+                    "Hello " . ($order->partner?->name ?? 'Customer') . ",\n\nWe have received your payment for order {$order->name}.\n\nMethod: {$providerLabel}\nTransaction ID: {$tx->provider_payment_id}\nAmount Paid: \$" . number_format((float) $tx->amount, 2) . " USD\n\nThank you for shopping with Stockly.",
+                    'sale.order',
+                    $order->id,
+                );
+            }
 
             if ($order->state === OrderStatus::Draft || $order->state === OrderStatus::Sent) {
                 $orderService->confirm($order);

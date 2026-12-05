@@ -132,6 +132,19 @@ export default function InvoicingPage() {
     }
   }
 
+  async function handleSendEmail(inv: Invoice) {
+    setBusy(true);
+    setError("");
+    try {
+      const res = await api.sendInvoice(inv.id);
+      setNotice(`[EMAILED] Invoice ${inv.name} sent to ${res.recipient}`);
+    } catch (err) {
+      setError(parseApiError(err, "Failed to email invoice"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleCreditNote(inv: Invoice) {
     setBusy(true);
     setError("");
@@ -443,6 +456,7 @@ export default function InvoicingPage() {
                             label={`Actions for ${inv.name}`}
                             items={[
                               { label: "Inspect Entry", onSelect: () => setSelected(inv) },
+                              ...(inv.state !== "cancel" ? [{ label: "Send Email", onSelect: () => handleSendEmail(inv) }] : []),
                               ...(inv.state !== "cancel" ? [{ label: "Create Credit Note", onSelect: () => setCreditNoteTarget(inv) }] : []),
                             ]}
                           />

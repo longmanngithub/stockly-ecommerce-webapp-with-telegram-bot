@@ -126,6 +126,7 @@ Route::middleware([AuthenticateEnterpriseRequest::class, 'throttle:120,1'])->gro
     Route::post('/orders/{idOrRef}/invoice', [InvoiceController::class, 'createFromOrder'])->middleware('permission:invoices.write');
     Route::post('/bills', [InvoiceController::class, 'createBill'])->middleware('permission:accounting.write');
     Route::post('/invoices/{id}/post', [InvoiceController::class, 'post'])->middleware('permission:invoices.write');
+    Route::post('/invoices/{id}/send', [InvoiceController::class, 'send'])->middleware('permission:invoices.write');
     Route::post('/invoices/{id}/pay', [InvoiceController::class, 'pay'])->middleware('permission:invoices.write');
     Route::post('/invoices/{id}/credit-note', [InvoiceController::class, 'createCreditNote'])->middleware('permission:invoices.write');
     Route::get('/payments', [InvoiceController::class, 'payments'])->middleware('permission:accounting.read');
