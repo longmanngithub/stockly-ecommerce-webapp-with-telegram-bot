@@ -358,4 +358,230 @@ class ComprehensiveCoverageTest extends TestCase
         $this->postJson('/api/orders/SO09050/cancel', ['reason' => 'Customer requested refund'], ['Authorization' => "Bearer {$adminToken}"])->assertOk();
         Mail::assertSent(StocklyPlainMail::class, fn ($m) => $m->hasTo('marcus.welcome@example.com') && str_contains($m->mailSubject, 'Order Cancelled: SO09050'));
     }
+
+    public function test_stripe_strict_verification_non_success_webhooks_and_idempotency(): void
+    {
+        Mail::fake();
+        config([
+            'services.stripe.secret_key' => 'sk_test_mock_key_123',
+            'services.stripe.publishable_key' => 'pk_test_mock_key_123',
+            'services.stripe.webhook_secret' => 'whsec_test_stripe_123',
+        ]);
+
+        Http::fake([
+            '*/products/SKU-1' => Http::response(['sku' => 'SKU-1', 'name' => 'Phone (4a) Pro', 'unit_price' => 349.00, 'cost_price' => 200.00], 200),
+            '*/products/*/reserve' => Http::response(['reserved' => true], 200),
+            '*/products/*/release' => Http::response(['released' => true], 200),
+            '*' => Http::response(['ok' => true], 200),
+        ]);
+
+        $partner = Partner::create([
+            'name' => 'Stripe Strict Customer',
+            'email' => 'stripe.strict@example.com',
+            'country_code' => 'US',
+            'segment' => 'men',
+        ]);
+        User::create([
+            'name' => 'Stripe Strict Customer',
+            'email' => 'stripe.strict@example.com',
+            'password' => 'StrongCust#2026!',
+            'role' => UserRole::Customer,
+            'partner_id' => $partner->id,
+            'is_active' => true,
+        ]);
+        $login = $this->postJson('/api/auth/login', [
+            'email' => 'stripe.strict@example.com',
+            'password' => 'StrongCust#2026!',
+        ])->assertOk();
+        $custHeaders = [
+            'Authorization' => 'Bearer ' . $login->json('token'),
+        ];
+
+        // 1. Idempotent order creation with Idempotency-Key returns the same SaleOrder
+        $orderKey = 'idem_order_bag_001';
+        $orderRes1 = $this->postJson('/api/orders', [
+            'partner_id' => $partner->id,
+            'channel' => 'web',
+            'lines' => [['sku' => 'SKU-1', 'quantity' => 1]],
+        ], array_merge($custHeaders, ['Idempotency-Key' => $orderKey]))->assertCreated();
+
+        $orderRes2 = $this->postJson('/api/orders', [
+            'partner_id' => $partner->id,
+            'channel' => 'web',
+            'lines' => [['sku' => 'SKU-1', 'quantity' => 1]],
+        ], array_merge($custHeaders, ['Idempotency-Key' => $orderKey]));
+        $this->assertTrue(in_array($orderRes2->status(), [200, 201], true));
+        $orderName = (string) $orderRes1->json('name');
+        $this->assertSame($orderName, (string) $orderRes2->json('name'));
+        $this->assertSame(1, SaleOrder::where('partner_id', $partner->id)->count());
+
+        $order = SaleOrder::where('name', $orderName)->firstOrFail();
+
+        // Create a second unrelated order for cross-order mismatch check
+        $otherOrder = SaleOrder::create([
+            'name' => 'SO99002',
+            'partner_id' => $partner->id,
+            'state' => OrderStatus::Draft,
+            'payment_state' => 'unpaid',
+            'amount_untaxed' => 349.00,
+            'amount_total' => 349.00,
+            'channel' => 'web',
+        ]);
+
+        // Mock Stripe SDK HTTP transport
+        $mockStripeState = (object) [
+            'intentStatus' => 'requires_payment_method',
+            'amountReceived' => 0,
+            'currency' => 'usd',
+            'orderName' => $orderName,
+            'createCalls' => 0,
+        ];
+
+        $fakeStripeClient = new class($mockStripeState) implements \Stripe\HttpClient\ClientInterface {
+            public function __construct(private object $state) {}
+            public function request($method, $absUrl, $headers, $params, $hasFile, $apiMode = 'v1', $maxNetworkRetries = null)
+            {
+                if (str_ends_with($absUrl, '/v1/payment_intents') && strtolower($method) === 'post') {
+                    $this->state->createCalls++;
+                    $body = json_encode([
+                        'id' => 'pi_strict_test_' . $this->state->createCalls,
+                        'object' => 'payment_intent',
+                        'status' => 'requires_payment_method',
+                        'client_secret' => 'pi_strict_test_' . $this->state->createCalls . '_secret_abc',
+                        'amount' => 34900,
+                        'amount_received' => 0,
+                        'currency' => 'usd',
+                        'metadata' => ['order_name' => $this->state->orderName],
+                    ]);
+                    return [$body, 200, []];
+                }
+                if (preg_match('#/v1/payment_intents/([^/?]+)#', $absUrl, $m) && strtolower($method) === 'get') {
+                    $body = json_encode([
+                        'id' => $m[1],
+                        'object' => 'payment_intent',
+                        'status' => $this->state->intentStatus,
+                        'amount' => 34900,
+                        'amount_received' => $this->state->amountReceived,
+                        'currency' => $this->state->currency,
+                        'metadata' => ['order_name' => $this->state->orderName],
+                    ]);
+                    return [$body, 200, []];
+                }
+                return ['{}', 200, []];
+            }
+        };
+
+        \Stripe\ApiRequestor::setHttpClient($fakeStripeClient);
+        try {
+            // 2. Idempotent Stripe intent creation reuses the same PI
+            $piRes1 = $this->postJson('/api/payments/stripe/intent', [
+                'order_ref' => $orderName,
+            ], array_merge($custHeaders, ['Idempotency-Key' => 'pay_idem_1']))->assertCreated();
+
+            $piRes2 = $this->postJson('/api/payments/stripe/intent', [
+                'order_ref' => $orderName,
+            ], array_merge($custHeaders, ['Idempotency-Key' => 'pay_idem_1']))->assertOk();
+
+            $piId = (string) $piRes1->json('payment_id');
+            $this->assertSame($piId, (string) $piRes2->json('payment_id'));
+            $this->assertSame(1, $mockStripeState->createCalls);
+
+            // 3. Non-succeeded Stripe webhook must NEVER mark order as paid or confirmed
+            $sendWebhook = function (string $eventId, string $eventType, array $obj) {
+                $payload = json_encode([
+                    'id' => $eventId,
+                    'object' => 'event',
+                    'type' => $eventType,
+                    'data' => ['object' => $obj],
+                ]);
+                $ts = time();
+                $sig = "t={$ts},v1=" . hash_hmac('sha256', "{$ts}.{$payload}", 'whsec_test_stripe_123');
+                return $this->call('POST', '/api/webhooks/stripe', [], [], [], [
+                    'CONTENT_TYPE' => 'application/json',
+                    'HTTP_STRIPE_SIGNATURE' => $sig,
+                ], $payload);
+            };
+
+            // Event type has 'payment_intent.processing' / status 'processing' -> never marks paid
+            $sendWebhook('evt_processing_1', 'payment_intent.processing', [
+                'id' => $piId,
+                'object' => 'payment_intent',
+                'status' => 'processing',
+                'amount' => 34900,
+                'amount_received' => 0,
+                'currency' => 'usd',
+                'metadata' => ['order_name' => $orderName],
+            ])->assertOk();
+
+            $order->refresh();
+            $this->assertNotSame('paid', $order->payment_state);
+            $this->assertSame(OrderStatus::Draft, $order->state);
+
+            // Payment failed webhook marks failed, never paid
+            $sendWebhook('evt_failed_1', 'payment_intent.payment_failed', [
+                'id' => $piId,
+                'object' => 'payment_intent',
+                'status' => 'requires_payment_method',
+                'amount' => 34900,
+                'amount_received' => 0,
+                'currency' => 'usd',
+                'metadata' => ['order_name' => $orderName],
+            ])->assertOk();
+
+            $order->refresh();
+            $this->assertSame('failed', $order->payment_state);
+            $this->assertSame(OrderStatus::Draft, $order->state);
+
+            // 4. Cross-order mismatch on verify-intent is rejected (422)
+            $this->getJson('/api/payments/stripe/verify-intent?payment_intent_id=' . urlencode($piId) . '&order_ref=' . urlencode($otherOrder->name), $custHeaders)
+                ->assertStatus(422)
+                ->assertJsonPath('error', 'transaction_mismatch');
+
+            // 5. verify-intent with requires_payment_method stays failed/unpaid
+            $mockStripeState->intentStatus = 'requires_payment_method';
+            $mockStripeState->amountReceived = 0;
+            $this->getJson('/api/payments/stripe/verify-intent?payment_intent_id=' . urlencode($piId) . '&order_ref=' . urlencode($orderName), $custHeaders)
+                ->assertOk()
+                ->assertJsonPath('paid', false)
+                ->assertJsonPath('status', 'failed');
+
+            $order->refresh();
+            $this->assertSame('failed', $order->payment_state);
+            $this->assertSame(OrderStatus::Draft, $order->state);
+
+            // 6. Retry issues a new PI since prior PI failed, and underpaid succeeded PI is rejected (422)
+            $piRetryRes = $this->postJson('/api/payments/stripe/intent', [
+                'order_ref' => $orderName,
+            ], array_merge($custHeaders, ['Idempotency-Key' => 'pay_idem_2']))->assertCreated();
+            $retryPiId = (string) $piRetryRes->json('payment_id');
+            $this->assertNotSame($piId, $retryPiId);
+
+            $mockStripeState->intentStatus = 'succeeded';
+            $mockStripeState->amountReceived = 100; // $1.00 < $349.00
+            $this->getJson('/api/payments/stripe/verify-intent?payment_intent_id=' . urlencode($retryPiId) . '&order_ref=' . urlencode($orderName), $custHeaders)
+                ->assertStatus(422)
+                ->assertJsonPath('error', 'verification_failed');
+
+            $order->refresh();
+            $this->assertSame(OrderStatus::Draft, $order->state);
+
+            // 7. Full amount succeeded PI fulfills & confirms order once (and replay is idempotent)
+            $mockStripeState->intentStatus = 'succeeded';
+            $mockStripeState->amountReceived = 34900;
+            $this->getJson('/api/payments/stripe/verify-intent?payment_intent_id=' . urlencode($retryPiId) . '&order_ref=' . urlencode($orderName), $custHeaders)
+                ->assertOk()
+                ->assertJsonPath('paid', true)
+                ->assertJsonPath('payment_state', 'paid')
+                ->assertJsonPath('order_state', 'sale');
+
+            $this->getJson('/api/payments/stripe/verify-intent?payment_intent_id=' . urlencode($retryPiId) . '&order_ref=' . urlencode($orderName), $custHeaders)
+                ->assertOk()
+                ->assertJsonPath('paid', true)
+                ->assertJsonPath('order_state', 'sale');
+
+            Mail::assertSentTimes(StocklyPlainMail::class, 1);
+        } finally {
+            \Stripe\ApiRequestor::setHttpClient(\Stripe\HttpClient\CurlClient::instance());
+        }
+    }
 }

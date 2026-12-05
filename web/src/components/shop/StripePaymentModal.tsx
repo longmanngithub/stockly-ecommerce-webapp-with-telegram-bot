@@ -91,12 +91,33 @@ function StripeCheckoutForm({
         return;
       }
 
+      const piStatus = result.paymentIntent?.status;
+      if (piStatus && piStatus !== "succeeded" && piStatus !== "processing") {
+        setError(`Payment authorization incomplete (status: ${piStatus}). No charge was captured.`);
+        setSubmitting(false);
+        return;
+      }
+
       const piId = result.paymentIntent?.id || paymentId;
-      const verified = await api.verifyStripeIntent(piId, orderName);
+      let verified;
+      try {
+        verified = await api.verifyStripeIntent(piId, orderName);
+      } catch (verifyErr) {
+        // Fallback status check if proxy timed out while fulfillment completed on the backend
+        try {
+          verified = await api.getPaymentStatus(orderName);
+        } catch {
+          throw verifyErr;
+        }
+        if (!verified.paid) {
+          throw verifyErr;
+        }
+      }
+
       if (verified.paid) {
         onSuccess();
       } else {
-        setError(`Payment status is "${verified.status}". Please wait a moment and try again.`);
+        setError(`Payment status is "${verified.status}". Order will not be confirmed until payment succeeds.`);
       }
     } catch (err) {
       setError(parseApiError(err, "Unable to confirm card payment"));

@@ -383,6 +383,7 @@ export default function ShopPage() {
   } | null>(null);
   const [checkingPayment, setCheckingPayment] = useState(false);
   const [stripeModal, setStripeModal] = useState<StripeModalState | null>(null);
+  const checkoutIdemRef = useRef<{ signature: string; key: string } | null>(null);
 
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
@@ -783,13 +784,13 @@ export default function ShopPage() {
     }
   }, [allProducts]);
 
-  async function initiateOrderPayment(orderName: string, method: "cutluy" | "stripe", fallbackAmount = 0) {
+  async function initiateOrderPayment(orderName: string, method: "cutluy" | "stripe", fallbackAmount = 0, idemKey?: string) {
     setBusy(true);
     setError("");
     setNotice("");
     try {
       if (method === "stripe") {
-        const stripeRes = await api.createStripeIntent(orderName);
+        const stripeRes = await api.createStripeIntent(orderName, idemKey ? `${idemKey}-stripe` : undefined);
         setBagOpen(false);
         setAccountOpen(false);
         setStripeModal({
@@ -804,12 +805,13 @@ export default function ShopPage() {
         return;
       }
 
-      const clRes = await api.createCutLuyPayment(orderName);
+      const clRes = await api.createCutLuyPayment(orderName, idemKey ? `${idemKey}-cutluy` : undefined);
       let qrDataUrl: string | undefined;
       if (clRes.qr_string) {
         qrDataUrl = await QRCode.toDataURL(clRes.qr_string, { width: 260, margin: 2 });
       }
       if (clRes.status === "paid") {
+        checkoutIdemRef.current = null;
         setBag([]);
         api.clearCart().catch(() => {});
       }
@@ -844,14 +846,29 @@ export default function ShopPage() {
     setError("");
     setNotice("");
     try {
+      const signature = JSON.stringify(
+        bag.map((b) => ({ sku: b.sku, qty: b.quantity })).sort((a, b) => a.sku.localeCompare(b.sku))
+      );
+      if (!checkoutIdemRef.current || checkoutIdemRef.current.signature !== signature) {
+        const rand =
+          typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+            ? crypto.randomUUID()
+            : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+        checkoutIdemRef.current = { signature, key: `web-checkout-${rand}` };
+      }
+      const idemKey = checkoutIdemRef.current.key;
+
       // Order stays draft/unpaid until Stripe or CutLuy payment actually completes
-      const created = await api.createOrder({
-        lines: bag.map((b) => ({ sku: b.sku, quantity: b.quantity })),
-        auto_confirm: false,
-        payment_state: "unpaid",
-        source: "web",
-      });
-      await initiateOrderPayment(created.name, paymentMethod, created.amount_total);
+      const created = await api.createOrder(
+        {
+          lines: bag.map((b) => ({ sku: b.sku, quantity: b.quantity })),
+          auto_confirm: false,
+          payment_state: "unpaid",
+          source: "web",
+        },
+        idemKey
+      );
+      await initiateOrderPayment(created.name, paymentMethod, created.amount_total, idemKey);
     } catch (err) {
       setError(parseApiError(err, "Checkout payment failed"));
     } finally {
@@ -875,6 +892,7 @@ export default function ShopPage() {
           : null
       );
       if (res.paid) {
+        checkoutIdemRef.current = null;
         setBag([]);
         api.clearCart().catch(() => {});
         setNotice(`[PAID & CONFIRMED] Payment verified for ${res.order_name} and stock reserved.`);
@@ -2755,6 +2773,7 @@ export default function ShopPage() {
         modal={stripeModal}
         onClose={() => setStripeModal(null)}
         onPaid={async (orderName) => {
+          checkoutIdemRef.current = null;
           setBag([]);
           api.clearCart().catch(() => {});
           setNotice(`[PAID & CONFIRMED] Stripe Sandbox payment verified for ${orderName} and stock reserved.`);

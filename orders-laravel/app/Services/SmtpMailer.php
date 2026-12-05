@@ -156,7 +156,7 @@ class SmtpMailer
                     'port' => $port,
                     'username' => $username,
                     'password' => $password,
-                    'timeout' => 15,
+                    'timeout' => 8,
                     'local_domain' => parse_url((string) config('app.url', 'http://localhost'), PHP_URL_HOST) ?: 'localhost',
                 ]);
                 Mail::purge('gmail_runtime');
@@ -184,7 +184,7 @@ class SmtpMailer
                     'port' => $port,
                     'username' => trim($settings->smtp_username),
                     'password' => $password,
-                    'timeout' => 15,
+                    'timeout' => 8,
                     'local_domain' => parse_url((string) config('app.url', 'http://localhost'), PHP_URL_HOST) ?: 'localhost',
                 ]);
                 Mail::purge('gmail_runtime');

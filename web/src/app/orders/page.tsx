@@ -428,7 +428,14 @@ export default function OrdersPage() {
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="font-mono text-sm font-bold text-[var(--text-display)]">{o.name}</span>
                             <StatusBadge value={o.state} />
-                            <StatusBadge value={o.delivery_status} />
+                            <StatusBadge
+                              value={o.payment_state || "unpaid"}
+                              label={o.payment_state === "pending" ? "PAY PENDING" : undefined}
+                            />
+                            <StatusBadge
+                              value={o.delivery_status}
+                              label={o.delivery_status === "pending" ? "TO DELIVER" : undefined}
+                            />
                             {o.signed_by && <StatusBadge value="sale" label={`SIGNED: ${o.signed_by}`} />}
                           </div>
                           <div className="text-xs font-mono text-[var(--text-secondary)]">

@@ -1222,9 +1222,10 @@ export const api = {
     payment_state?: "unpaid" | "pending" | "paid";
     source?: "web" | "telegram" | "api";
     note?: string;
-  }) =>
+  }, idempotencyKey?: string) =>
     apiFetch<SaleOrder>("/api/proxy/orders/api/orders", {
       method: "POST",
+      headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
       body: JSON.stringify(body),
     }),
   confirmOrder: (name: string) =>
@@ -1717,27 +1718,30 @@ export const api = {
     }),
 
   // Payments (Stripe Sandbox In-App Intent + Checkout & CutLuy KHQR USD)
-  createStripeCheckout: (orderRef: string) =>
+  createStripeCheckout: (orderRef: string, idempotencyKey?: string) =>
     apiFetch<PaymentCheckoutResponse>("/api/proxy/orders/api/payments/stripe/checkout", {
       method: "POST",
+      headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
       body: JSON.stringify({ order_ref: orderRef }),
     }),
   verifyStripeSession: (sessionId: string, orderRef?: string) =>
     apiFetch<PaymentStatusResponse>(
       `/api/proxy/orders/api/payments/stripe/verify${buildQuery({ session_id: sessionId, order_ref: orderRef })}`
     ),
-  createStripeIntent: (orderRef: string) =>
+  createStripeIntent: (orderRef: string, idempotencyKey?: string) =>
     apiFetch<StripeIntentResponse>("/api/proxy/orders/api/payments/stripe/intent", {
       method: "POST",
+      headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
       body: JSON.stringify({ order_ref: orderRef }),
     }),
   verifyStripeIntent: (paymentIntentId: string, orderRef?: string) =>
     apiFetch<PaymentStatusResponse>(
       `/api/proxy/orders/api/payments/stripe/verify-intent${buildQuery({ payment_intent_id: paymentIntentId, order_ref: orderRef })}`
     ),
-  createCutLuyPayment: (orderRef: string) =>
+  createCutLuyPayment: (orderRef: string, idempotencyKey?: string) =>
     apiFetch<PaymentCheckoutResponse>("/api/proxy/orders/api/payments/cutluy/create", {
       method: "POST",
+      headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
       body: JSON.stringify({ order_ref: orderRef }),
     }),
   getPaymentStatus: (orderRef: string, refresh = false) =>

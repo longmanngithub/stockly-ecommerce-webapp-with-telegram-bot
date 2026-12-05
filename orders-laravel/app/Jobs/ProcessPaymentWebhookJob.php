@@ -141,16 +141,32 @@ class ProcessPaymentWebhookJob implements ShouldQueue
 
     private function handleStripeEvent(PaymentTransaction $tx, OrderService $orderService): void
     {
-        if ($this->eventType === 'checkout.session.completed' || $this->eventType === 'payment_intent.succeeded') {
-            $paymentStatus = strtolower((string) ($this->payload['payment_status'] ?? 'paid'));
-            if ($paymentStatus === 'paid' || $paymentStatus === 'succeeded') {
+        if (
+            $this->eventType === 'checkout.session.completed' ||
+            $this->eventType === 'checkout.session.async_payment_succeeded' ||
+            $this->eventType === 'payment_intent.succeeded'
+        ) {
+            $paymentStatus = strtolower((string) ($this->payload['payment_status'] ?? ''));
+            $order = $tx->saleOrder;
+            $expectedCents = $order ? max(50, (int) round((float) $order->amount_total * 100)) : 0;
+            $receivedCents = isset($this->payload['amount_cents']) ? (int) $this->payload['amount_cents'] : null;
+            $payloadCurrency = strtolower((string) ($this->payload['currency'] ?? ''));
+            $orderCurrency = strtolower((string) ($order?->currency ?? 'usd'));
+
+            $amountOk = $receivedCents === null || $receivedCents >= $expectedCents;
+            $currencyOk = $payloadCurrency === '' || $payloadCurrency === $orderCurrency;
+
+            if (($paymentStatus === 'paid' || $paymentStatus === 'succeeded') && $amountOk && $currencyOk) {
                 self::fulfillTransaction($tx, $orderService);
             }
         } elseif ($this->eventType === 'checkout.session.expired' && $tx->status !== 'paid') {
             $tx->status = 'expired';
             $tx->save();
             $this->markOrderUnpaidState($tx, 'expired');
-        } elseif ($this->eventType === 'payment_intent.payment_failed' && $tx->status !== 'paid') {
+        } elseif (
+            in_array($this->eventType, ['payment_intent.payment_failed', 'payment_intent.canceled', 'checkout.session.async_payment_failed'], true) &&
+            $tx->status !== 'paid'
+        ) {
             $tx->status = 'failed';
             $tx->save();
             $this->markOrderUnpaidState($tx, 'failed');
@@ -180,46 +196,68 @@ class ProcessPaymentWebhookJob implements ShouldQueue
         $lockKey = "stockly:lock:order_pay:{$tx->sale_order_id}";
         $lockToken = RedisStore::acquireLock($lockKey, 15000);
         try {
-            if ($tx->status !== 'paid') {
-                $tx->status = 'paid';
-                $tx->paid_at = now();
-                $tx->save();
-            }
-
+            $alreadyFulfilled = false;
             /** @var SaleOrder|null $order */
-            $order = SaleOrder::with('partner')->find($tx->sale_order_id);
-            if (!$order) {
+            $order = null;
+
+            DB::transaction(function () use ($tx, &$alreadyFulfilled, &$order): void {
+                $lockedTx = PaymentTransaction::lockForUpdate()->find($tx->id);
+                if (!$lockedTx) {
+                    return;
+                }
+                $order = SaleOrder::with('partner')->lockForUpdate()->find($lockedTx->sale_order_id);
+                if (!$order) {
+                    return;
+                }
+
+                if ($lockedTx->status === 'paid' && $order->payment_state === 'paid' && $order->state->isConfirmed()) {
+                    $alreadyFulfilled = true;
+                    return;
+                }
+
+                if ($lockedTx->status !== 'paid') {
+                    $lockedTx->status = 'paid';
+                    $lockedTx->paid_at = now();
+                    $lockedTx->save();
+                }
+
+                if ($order->payment_state !== 'paid') {
+                    $order->payment_state = 'paid';
+                    $order->save();
+                }
+
+                MailMessage::firstOrCreate(
+                    [
+                        'model' => 'sale.order',
+                        'res_id' => $order->id,
+                        'channel' => 'chatter',
+                        'subject' => "Payment received for {$order->name}",
+                    ],
+                    [
+                        'recipient' => $order->partner?->email,
+                        'body' => ucfirst($lockedTx->provider) . " payment {$lockedTx->provider_payment_id} verified ($" . number_format($lockedTx->amount, 2) . " USD).",
+                        'status' => 'logged',
+                    ]
+                );
+            });
+
+            if (!$order || $alreadyFulfilled) {
                 return;
             }
 
-            if ($order->payment_state !== 'paid') {
-                $order->payment_state = 'paid';
-                $order->save();
+            if ($order->state === OrderStatus::Draft || $order->state === OrderStatus::Sent) {
+                $orderService->confirm($order, null, skipConfirmationEmail: true);
             }
-
-            MailMessage::create([
-                'model' => 'sale.order',
-                'res_id' => $order->id,
-                'channel' => 'chatter',
-                'recipient' => $order->partner?->email,
-                'subject' => "Payment received for {$order->name}",
-                'body' => ucfirst($tx->provider) . " payment {$tx->provider_payment_id} verified ($" . number_format($tx->amount, 2) . " USD).",
-                'status' => 'logged',
-            ]);
 
             if (!empty($order->partner?->email)) {
                 $providerLabel = $tx->provider === 'cutluy' ? 'CutLuy KHQR' : 'Stripe Sandbox';
                 SmtpMailer::send(
                     (string) $order->partner->email,
                     "Payment Receipt: {$order->name}",
-                    "Hello " . ($order->partner?->name ?? 'Customer') . ",\n\nWe have received your payment for order {$order->name}.\n\nMethod: {$providerLabel}\nTransaction ID: {$tx->provider_payment_id}\nAmount Paid: \$" . number_format((float) $tx->amount, 2) . " USD\n\nThank you for shopping with Stockly.",
+                    "Hello " . ($order->partner?->name ?? 'Customer') . ",\n\nWe have received your payment and confirmed your order {$order->name}.\n\nMethod: {$providerLabel}\nTransaction ID: {$tx->provider_payment_id}\nAmount Paid: \$" . number_format((float) $tx->amount, 2) . " USD\n\nThank you for shopping with Stockly.",
                     'sale.order',
                     $order->id,
                 );
-            }
-
-            if ($order->state === OrderStatus::Draft || $order->state === OrderStatus::Sent) {
-                $orderService->confirm($order);
             }
 
             AuditLogger::record('payment.completed', 'sale_order', $order->name, [

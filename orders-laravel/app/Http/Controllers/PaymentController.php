@@ -33,50 +33,64 @@ final class PaymentController extends Controller
             return response()->json(['error' => 'already_paid', 'message' => 'This order is already paid.'], 422);
         }
 
-        $frontendBase = rtrim((string) config('app.frontend_url', 'http://localhost:3000'), '/');
-        $successUrl = "{$frontendBase}/?payment=stripe&order=" . urlencode($order->name) . "&session_id={CHECKOUT_SESSION_ID}";
-        $cancelUrl = "{$frontendBase}/?payment=cancelled&order=" . urlencode($order->name);
-        $idempotencyKey = "stripe_{$order->name}_" . substr(sha1((string) $order->updated_at . $order->amount_total), 0, 12);
+        $lockKey = "stockly:lock:pay_init:{$order->id}:stripe_cs";
+        $lockToken = RedisStore::acquireLock($lockKey, 10000);
+        try {
+            $order->refresh();
+            if ($order->payment_state === 'paid') {
+                return response()->json(['error' => 'already_paid', 'message' => 'This order is already paid.'], 422);
+            }
 
-        $existing = PaymentTransaction::where('idempotency_key', $idempotencyKey)->first();
-        if ($existing && $existing->checkout_url) {
+            $frontendBase = rtrim((string) config('app.frontend_url', 'http://localhost:3000'), '/');
+            $successUrl = "{$frontendBase}/?payment=stripe&order=" . urlencode($order->name) . "&session_id={CHECKOUT_SESSION_ID}";
+            $cancelUrl = "{$frontendBase}/?payment=cancelled&order=" . urlencode($order->name);
+            $clientKey = $this->resolveClientIdempotencyKey($request, $order, 'stripe_cs');
+            $idempotencyKey = $clientKey ?? ("stripe_{$order->name}_" . substr(sha1((string) $order->updated_at . $order->amount_total), 0, 12));
+
+            $existing = PaymentTransaction::where('idempotency_key', $idempotencyKey)
+                ->where('sale_order_id', $order->id)
+                ->first();
+            if ($existing && $existing->checkout_url) {
+                return response()->json([
+                    'payment_id' => $existing->provider_payment_id,
+                    'status' => $existing->status,
+                    'checkout_url' => $existing->checkout_url,
+                    'order_name' => $order->name,
+                    'amount' => $existing->amount,
+                    'currency' => $existing->currency,
+                ]);
+            }
+
+            $session = $stripe->createCheckoutSession($order, $successUrl, $cancelUrl, $idempotencyKey);
+
+            $tx = PaymentTransaction::updateOrCreate(
+                ['idempotency_key' => $idempotencyKey],
+                [
+                    'sale_order_id' => $order->id,
+                    'provider' => 'stripe',
+                    'provider_payment_id' => $session['id'],
+                    'status' => $session['status'],
+                    'amount' => $order->amount_total,
+                    'currency' => 'USD',
+                    'checkout_url' => $session['checkout_url'],
+                    'metadata' => ['order_name' => $order->name],
+                ]
+            );
+
+            $order->payment_state = 'pending';
+            $order->save();
+
             return response()->json([
-                'payment_id' => $existing->provider_payment_id,
-                'status' => $existing->status,
-                'checkout_url' => $existing->checkout_url,
+                'payment_id' => $tx->provider_payment_id,
+                'status' => $tx->status,
+                'checkout_url' => $tx->checkout_url,
                 'order_name' => $order->name,
-                'amount' => $existing->amount,
-                'currency' => $existing->currency,
-            ]);
+                'amount' => $tx->amount,
+                'currency' => $tx->currency,
+            ], 201);
+        } finally {
+            RedisStore::releaseLock($lockKey, $lockToken);
         }
-
-        $session = $stripe->createCheckoutSession($order, $successUrl, $cancelUrl, $idempotencyKey);
-
-        $tx = PaymentTransaction::updateOrCreate(
-            ['idempotency_key' => $idempotencyKey],
-            [
-                'sale_order_id' => $order->id,
-                'provider' => 'stripe',
-                'provider_payment_id' => $session['id'],
-                'status' => $session['status'],
-                'amount' => $order->amount_total,
-                'currency' => 'USD',
-                'checkout_url' => $session['checkout_url'],
-                'metadata' => ['order_name' => $order->name],
-            ]
-        );
-
-        $order->payment_state = 'pending';
-        $order->save();
-
-        return response()->json([
-            'payment_id' => $tx->provider_payment_id,
-            'status' => $tx->status,
-            'checkout_url' => $tx->checkout_url,
-            'order_name' => $order->name,
-            'amount' => $tx->amount,
-            'currency' => $tx->currency,
-        ], 201);
     }
 
     public function verifyStripeSession(Request $request, StripePaymentService $stripe, OrderService $orderService): JsonResponse
@@ -91,7 +105,7 @@ final class PaymentController extends Controller
             ->first();
 
         $orderRef = $data['order_ref'] ?? ($tx?->saleOrder?->name);
-        if (!$orderRef) {
+        if (!$orderRef || !$tx) {
             return response()->json(['error' => 'not_found', 'message' => 'Payment session not found.'], 404);
         }
 
@@ -99,23 +113,44 @@ final class PaymentController extends Controller
         if (!$order) {
             return response()->json(['error' => 'forbidden'], 403);
         }
+        if ((int) $tx->sale_order_id !== (int) $order->id) {
+            return response()->json(['error' => 'transaction_mismatch', 'message' => 'Payment session does not belong to this order.'], 422);
+        }
 
         $session = $stripe->retrieveSession($data['session_id']);
-        $paid = $session->payment_status === 'paid';
+        $sessionOrderRef = isset($session->metadata['order_name']) ? (string) $session->metadata['order_name'] : null;
+        $sessionCurrency = strtolower((string) ($session->currency ?? ($tx->currency ?: 'usd')));
+        $expectedCents = max(50, (int) round((float) $order->amount_total * 100));
+        $paidCents = (int) ($session->amount_total ?? 0);
 
-        if ($paid && $tx) {
-            $lockKey = "stockly:lock:order_pay:{$order->id}";
-            $lockToken = RedisStore::acquireLock($lockKey, 15000);
-            try {
-                DB::transaction(function () use ($tx, $orderService): void {
-                    $locked = PaymentTransaction::lockForUpdate()->find($tx->id);
-                    if ($locked) {
-                        ProcessPaymentWebhookJob::fulfillTransaction($locked, $orderService);
-                    }
-                });
-                $order->refresh();
-            } finally {
-                RedisStore::releaseLock($lockKey, $lockToken);
+        $metadataMatches = $sessionOrderRef === null || $sessionOrderRef === $order->name;
+        $currencyMatches = $sessionCurrency === strtolower((string) ($tx->currency ?: 'usd'));
+        $paid = ($session->payment_status === 'paid') && $paidCents >= $expectedCents && $currencyMatches && $metadataMatches;
+
+        if ($session->payment_status === 'paid' && !$paid && $tx->status !== 'paid') {
+            $tx->status = 'failed';
+            $tx->save();
+            if ($order->payment_state !== 'paid') {
+                $order->payment_state = 'failed';
+                $order->save();
+            }
+            return response()->json([
+                'error' => 'verification_failed',
+                'message' => 'Stripe session amount, currency, or order metadata did not match.',
+                'order_name' => $order->name,
+                'paid' => false,
+            ], 422);
+        }
+
+        if ($paid) {
+            ProcessPaymentWebhookJob::fulfillTransaction($tx, $orderService);
+            $order->refresh();
+        } elseif (($session->status ?? '') === 'expired' && $tx->status !== 'paid') {
+            $tx->status = 'expired';
+            $tx->save();
+            if ($order->payment_state !== 'paid') {
+                $order->payment_state = 'expired';
+                $order->save();
             }
         }
 
@@ -143,64 +178,100 @@ final class PaymentController extends Controller
             return response()->json(['error' => 'already_paid', 'message' => 'This order is already paid.'], 422);
         }
 
-        // Reuse an active pending PaymentIntent for this order when possible so modal retries remain idempotent
-        $latestIntentTx = PaymentTransaction::where('sale_order_id', $order->id)
-            ->where('provider', 'stripe')
-            ->where('provider_payment_id', 'like', 'pi_%')
-            ->latest('id')
-            ->first();
+        $lockKey = "stockly:lock:pay_init:{$order->id}:stripe_pi";
+        $lockToken = RedisStore::acquireLock($lockKey, 10000);
+        try {
+            $order->refresh();
+            if ($order->payment_state === 'paid') {
+                return response()->json(['error' => 'already_paid', 'message' => 'This order is already paid.'], 422);
+            }
 
-        if (
-            $latestIntentTx &&
-            !in_array($latestIntentTx->status, ['paid', 'expired', 'failed'], true) &&
-            !empty($latestIntentTx->metadata['client_secret'])
-        ) {
-            return response()->json([
-                'payment_id' => $latestIntentTx->provider_payment_id,
-                'client_secret' => $latestIntentTx->metadata['client_secret'],
-                'publishable_key' => $stripe->publishableKey(),
-                'status' => $latestIntentTx->status,
-                'order_name' => $order->name,
-                'amount' => $latestIntentTx->amount,
-                'currency' => $latestIntentTx->currency,
-            ]);
-        }
+            $clientKey = $this->resolveClientIdempotencyKey($request, $order, 'stripe_pi');
+            if ($clientKey) {
+                $existingByKey = PaymentTransaction::where('idempotency_key', $clientKey)
+                    ->where('sale_order_id', $order->id)
+                    ->first();
+                if (
+                    $existingByKey &&
+                    !in_array($existingByKey->status, ['expired', 'failed', 'canceled'], true) &&
+                    !empty($existingByKey->metadata['client_secret'])
+                ) {
+                    return response()->json([
+                        'payment_id' => $existingByKey->provider_payment_id,
+                        'client_secret' => $existingByKey->metadata['client_secret'],
+                        'publishable_key' => $stripe->publishableKey(),
+                        'status' => $existingByKey->status,
+                        'order_name' => $order->name,
+                        'amount' => $existingByKey->amount,
+                        'currency' => $existingByKey->currency,
+                    ]);
+                }
+            }
 
-        $attemptCount = PaymentTransaction::where('sale_order_id', $order->id)
-            ->where('provider', 'stripe')
-            ->count();
-        $idempotencyKey = "stripe_pi_{$order->name}_" . substr(sha1((string) $order->updated_at . $order->amount_total), 0, 10) . "_{$attemptCount}";
+            // Reuse an active pending PaymentIntent for this order when possible so modal retries remain idempotent
+            $latestIntentTx = PaymentTransaction::where('sale_order_id', $order->id)
+                ->where('provider', 'stripe')
+                ->where('provider_payment_id', 'like', 'pi_%')
+                ->latest('id')
+                ->first();
 
-        $intent = $stripe->createPaymentIntent($order, $idempotencyKey);
-
-        $tx = PaymentTransaction::updateOrCreate(
-            ['idempotency_key' => $idempotencyKey],
-            [
-                'sale_order_id' => $order->id,
-                'provider' => 'stripe',
-                'provider_payment_id' => $intent['id'],
-                'status' => $intent['status'],
-                'amount' => $order->amount_total,
-                'currency' => 'USD',
-                'metadata' => [
+            if (
+                $latestIntentTx &&
+                !in_array($latestIntentTx->status, ['paid', 'succeeded', 'expired', 'failed', 'canceled'], true) &&
+                !empty($latestIntentTx->metadata['client_secret']) &&
+                round((float) $latestIntentTx->amount, 2) === round((float) $order->amount_total, 2)
+            ) {
+                return response()->json([
+                    'payment_id' => $latestIntentTx->provider_payment_id,
+                    'client_secret' => $latestIntentTx->metadata['client_secret'],
+                    'publishable_key' => $stripe->publishableKey(),
+                    'status' => $latestIntentTx->status,
                     'order_name' => $order->name,
-                    'client_secret' => $intent['client_secret'],
-                ],
-            ]
-        );
+                    'amount' => $latestIntentTx->amount,
+                    'currency' => $latestIntentTx->currency,
+                ]);
+            }
 
-        $order->payment_state = 'pending';
-        $order->save();
+            $attemptCount = PaymentTransaction::where('sale_order_id', $order->id)
+                ->where('provider', 'stripe')
+                ->count();
+            $idempotencyKey = $clientKey ?? ("stripe_pi_{$order->name}_" . substr(sha1((string) $order->updated_at . $order->amount_total), 0, 10) . "_{$attemptCount}");
 
-        return response()->json([
-            'payment_id' => $tx->provider_payment_id,
-            'client_secret' => $intent['client_secret'],
-            'publishable_key' => $intent['publishable_key'],
-            'status' => $tx->status,
-            'order_name' => $order->name,
-            'amount' => $tx->amount,
-            'currency' => $tx->currency,
-        ], 201);
+            $intent = $stripe->createPaymentIntent($order, $idempotencyKey);
+
+            $tx = PaymentTransaction::updateOrCreate(
+                ['idempotency_key' => $idempotencyKey],
+                [
+                    'sale_order_id' => $order->id,
+                    'provider' => 'stripe',
+                    'provider_payment_id' => $intent['id'],
+                    'status' => $intent['status'],
+                    'amount' => $order->amount_total,
+                    'currency' => 'USD',
+                    'metadata' => [
+                        'order_name' => $order->name,
+                        'client_secret' => $intent['client_secret'],
+                    ],
+                ]
+            );
+
+            if ($order->payment_state !== 'paid') {
+                $order->payment_state = 'pending';
+                $order->save();
+            }
+
+            return response()->json([
+                'payment_id' => $tx->provider_payment_id,
+                'client_secret' => $intent['client_secret'],
+                'publishable_key' => $intent['publishable_key'],
+                'status' => $tx->status,
+                'order_name' => $order->name,
+                'amount' => $tx->amount,
+                'currency' => $tx->currency,
+            ], 201);
+        } finally {
+            RedisStore::releaseLock($lockKey, $lockToken);
+        }
     }
 
     public function verifyStripeIntent(Request $request, StripePaymentService $stripe, OrderService $orderService): JsonResponse
@@ -215,7 +286,7 @@ final class PaymentController extends Controller
             ->first();
 
         $orderRef = $data['order_ref'] ?? ($tx?->saleOrder?->name);
-        if (!$orderRef) {
+        if (!$orderRef || !$tx) {
             return response()->json(['error' => 'not_found', 'message' => 'Payment intent not found.'], 404);
         }
 
@@ -223,25 +294,40 @@ final class PaymentController extends Controller
         if (!$order) {
             return response()->json(['error' => 'forbidden'], 403);
         }
+        if ((int) $tx->sale_order_id !== (int) $order->id) {
+            return response()->json(['error' => 'transaction_mismatch', 'message' => 'Payment intent does not belong to this order.'], 422);
+        }
 
         $intent = $stripe->retrievePaymentIntent($data['payment_intent_id']);
-        $paid = $intent->status === 'succeeded';
+        $intentStatus = (string) ($intent->status ?? 'pending');
+        $intentOrderRef = isset($intent->metadata['order_name']) ? (string) $intent->metadata['order_name'] : null;
+        $intentCurrency = strtolower((string) ($intent->currency ?? ($tx->currency ?: 'usd')));
+        $expectedCents = max(50, (int) round((float) $order->amount_total * 100));
+        $receivedCents = (int) ($intent->amount_received ?? 0);
 
-        if ($paid && $tx) {
-            $lockKey = "stockly:lock:order_pay:{$order->id}";
-            $lockToken = RedisStore::acquireLock($lockKey, 15000);
-            try {
-                DB::transaction(function () use ($tx, $orderService): void {
-                    $locked = PaymentTransaction::lockForUpdate()->find($tx->id);
-                    if ($locked) {
-                        ProcessPaymentWebhookJob::fulfillTransaction($locked, $orderService);
-                    }
-                });
-                $order->refresh();
-            } finally {
-                RedisStore::releaseLock($lockKey, $lockToken);
+        $metadataMatches = $intentOrderRef === null || $intentOrderRef === $order->name;
+        $currencyMatches = $intentCurrency === strtolower((string) ($tx->currency ?: 'usd'));
+        $paid = $intentStatus === 'succeeded' && $receivedCents >= $expectedCents && $currencyMatches && $metadataMatches;
+
+        if ($intentStatus === 'succeeded' && !$paid && $tx->status !== 'paid') {
+            $tx->status = 'failed';
+            $tx->save();
+            if ($order->payment_state !== 'paid') {
+                $order->payment_state = 'failed';
+                $order->save();
             }
-        } elseif ($intent->status === 'canceled' && $tx && $tx->status !== 'paid') {
+            return response()->json([
+                'error' => 'verification_failed',
+                'message' => 'Stripe payment amount, currency, or order metadata did not match.',
+                'order_name' => $order->name,
+                'paid' => false,
+            ], 422);
+        }
+
+        if ($paid) {
+            ProcessPaymentWebhookJob::fulfillTransaction($tx, $orderService);
+            $order->refresh();
+        } elseif (in_array($intentStatus, ['canceled', 'requires_payment_method'], true) && $tx->status !== 'paid') {
             $tx->status = 'failed';
             $tx->save();
             if ($order->payment_state !== 'paid') {
@@ -255,7 +341,7 @@ final class PaymentController extends Controller
             'order_state' => $order->state->value,
             'payment_state' => $order->payment_state,
             'provider' => 'stripe',
-            'status' => $paid ? 'paid' : ($intent->status ?? 'pending'),
+            'status' => $paid ? 'paid' : ($intentStatus === 'requires_payment_method' ? 'failed' : $intentStatus),
             'paid' => $order->payment_state === 'paid',
         ]);
     }
@@ -274,74 +360,103 @@ final class PaymentController extends Controller
             return response()->json(['error' => 'already_paid', 'message' => 'This order is already paid.'], 422);
         }
 
-        $latestCutLuy = PaymentTransaction::where('sale_order_id', $order->id)
-            ->where('provider', 'cutluy')
-            ->latest('id')
-            ->first();
-        if ($latestCutLuy && !in_array($latestCutLuy->status, ['paid', 'expired', 'failed'], true)) {
-            return response()->json([
-                'payment_id' => $latestCutLuy->provider_payment_id,
-                'status' => $latestCutLuy->status,
-                'amount' => $latestCutLuy->amount,
-                'currency' => 'USD',
-                'checkout_url' => $latestCutLuy->checkout_url,
-                'qr_string' => $latestCutLuy->qr_string,
-                'order_name' => $order->name,
-            ]);
-        }
-
-        $attemptCount = PaymentTransaction::where('sale_order_id', $order->id)
-            ->where('provider', 'cutluy')
-            ->count();
-        $idempotencyKey = "cutluy_{$order->name}_" . substr(sha1((string) $order->updated_at . $order->amount_total), 0, 10) . "_{$attemptCount}";
-
+        $lockKey = "stockly:lock:pay_init:{$order->id}:cutluy";
+        $lockToken = RedisStore::acquireLock($lockKey, 10000);
         try {
-            $res = $cutluy->createPayment(
-                (float) $order->amount_total,
-                $order->name,
-                [
-                    'order_id' => $order->id,
+            $order->refresh();
+            if ($order->payment_state === 'paid') {
+                return response()->json(['error' => 'already_paid', 'message' => 'This order is already paid.'], 422);
+            }
+
+            $clientKey = $this->resolveClientIdempotencyKey($request, $order, 'cutluy');
+            if ($clientKey) {
+                $existingByKey = PaymentTransaction::where('idempotency_key', $clientKey)
+                    ->where('sale_order_id', $order->id)
+                    ->first();
+                if ($existingByKey && !in_array($existingByKey->status, ['expired', 'failed'], true)) {
+                    return response()->json([
+                        'payment_id' => $existingByKey->provider_payment_id,
+                        'status' => $existingByKey->status,
+                        'amount' => $existingByKey->amount,
+                        'currency' => 'USD',
+                        'checkout_url' => $existingByKey->checkout_url,
+                        'qr_string' => $existingByKey->qr_string,
+                        'order_name' => $order->name,
+                    ]);
+                }
+            }
+
+            $latestCutLuy = PaymentTransaction::where('sale_order_id', $order->id)
+                ->where('provider', 'cutluy')
+                ->latest('id')
+                ->first();
+            if ($latestCutLuy && !in_array($latestCutLuy->status, ['paid', 'expired', 'failed'], true)) {
+                return response()->json([
+                    'payment_id' => $latestCutLuy->provider_payment_id,
+                    'status' => $latestCutLuy->status,
+                    'amount' => $latestCutLuy->amount,
+                    'currency' => 'USD',
+                    'checkout_url' => $latestCutLuy->checkout_url,
+                    'qr_string' => $latestCutLuy->qr_string,
                     'order_name' => $order->name,
-                    'source' => 'stockly',
-                ],
-                $idempotencyKey
+                ]);
+            }
+
+            $attemptCount = PaymentTransaction::where('sale_order_id', $order->id)
+                ->where('provider', 'cutluy')
+                ->count();
+            $idempotencyKey = $clientKey ?? ("cutluy_{$order->name}_" . substr(sha1((string) $order->updated_at . $order->amount_total), 0, 10) . "_{$attemptCount}");
+
+            try {
+                $res = $cutluy->createPayment(
+                    (float) $order->amount_total,
+                    $order->name,
+                    [
+                        'order_id' => $order->id,
+                        'order_name' => $order->name,
+                        'source' => 'stockly',
+                    ],
+                    $idempotencyKey
+                );
+            } catch (CutLuyApiException $e) {
+                $headers = $e->retryAfter ? ['Retry-After' => (string) $e->retryAfter] : [];
+                return response()->json([
+                    'error' => $e->errorCode,
+                    'message' => $e->getMessage(),
+                    'retry_after' => $e->retryAfter,
+                ], $e->httpStatus, $headers);
+            }
+
+            $tx = PaymentTransaction::updateOrCreate(
+                ['idempotency_key' => $idempotencyKey],
+                [
+                    'sale_order_id' => $order->id,
+                    'provider' => 'cutluy',
+                    'provider_payment_id' => (string) ($res['id'] ?? ''),
+                    'status' => (string) ($res['status'] ?? 'pending'),
+                    'amount' => (float) ($res['amount'] ?? $order->amount_total),
+                    'currency' => 'USD',
+                    'checkout_url' => $res['checkout_url'] ?? null,
+                    'qr_string' => $res['qr_string'] ?? null,
+                    'metadata' => $res,
+                ]
             );
-        } catch (CutLuyApiException $e) {
-            $headers = $e->retryAfter ? ['Retry-After' => (string) $e->retryAfter] : [];
+
+            $order->payment_state = 'pending';
+            $order->save();
+
             return response()->json([
-                'error' => $e->errorCode,
-                'message' => $e->getMessage(),
-                'retry_after' => $e->retryAfter,
-            ], $e->httpStatus, $headers);
+                'payment_id' => $tx->provider_payment_id,
+                'status' => $tx->status,
+                'amount' => $tx->amount,
+                'currency' => $tx->currency,
+                'checkout_url' => $tx->checkout_url,
+                'qr_string' => $tx->qr_string,
+                'order_name' => $order->name,
+            ], 201);
+        } finally {
+            RedisStore::releaseLock($lockKey, $lockToken);
         }
-
-        $tx = PaymentTransaction::updateOrCreate(
-            ['idempotency_key' => $idempotencyKey],
-            [
-                'sale_order_id' => $order->id,
-                'provider' => 'cutluy',
-                'provider_payment_id' => (string) ($res['id'] ?? ''),
-                'status' => (string) ($res['status'] ?? 'pending'),
-                'amount' => (float) ($res['amount'] ?? $order->amount_total),
-                'currency' => 'USD',
-                'checkout_url' => $res['checkout_url'] ?? null,
-                'qr_string' => $res['qr_string'] ?? null,
-                'metadata' => $res,
-            ]
-        );
-
-        $order->payment_state = 'pending';
-        $order->save();
-
-        return response()->json([
-            'payment_id' => $tx->provider_payment_id,
-            'status' => $tx->status,
-            'amount' => $tx->amount,
-            'currency' => $tx->currency,
-            'checkout_url' => $tx->checkout_url,
-            'qr_string' => $tx->qr_string,
-            'order_name' => $order->name,
-        ], 201);
     }
 
     public function cutLuyUsage(CutLuyPaymentService $cutluy): JsonResponse
@@ -389,20 +504,9 @@ final class PaymentController extends Controller
                 $remote = $cutluy->getPayment($tx->provider_payment_id);
                 $remoteStatus = strtolower((string) ($remote['status'] ?? $tx->status));
                 if ($remoteStatus === 'paid') {
-                    $lockKey = "stockly:lock:order_pay:{$order->id}";
-                    $lockToken = RedisStore::acquireLock($lockKey, 15000);
-                    try {
-                        DB::transaction(function () use ($tx, $orderService): void {
-                            $locked = PaymentTransaction::lockForUpdate()->find($tx->id);
-                            if ($locked) {
-                                ProcessPaymentWebhookJob::fulfillTransaction($locked, $orderService);
-                            }
-                        });
-                        $order->refresh();
-                        $tx->refresh();
-                    } finally {
-                        RedisStore::releaseLock($lockKey, $lockToken);
-                    }
+                    ProcessPaymentWebhookJob::fulfillTransaction($tx, $orderService);
+                    $order->refresh();
+                    $tx->refresh();
                 } elseif (in_array($remoteStatus, ['scanned', 'expired', 'failed'], true)) {
                     // Never fulfil order on `scanned`
                     $prevStatus = $tx->status;
@@ -503,9 +607,24 @@ final class PaymentController extends Controller
         $obj = $event->data->object ?? null;
         $sessionId = isset($obj->id) ? (string) $obj->id : null;
         $orderRef = isset($obj->metadata['order_name']) ? (string) $obj->metadata['order_name'] : null;
-        $paymentStatus = isset($obj->payment_status)
-            ? (string) $obj->payment_status
-            : (isset($obj->status) && $obj->status === 'succeeded' ? 'paid' : 'paid');
+
+        if (isset($obj->payment_status)) {
+            $paymentStatus = strtolower((string) $obj->payment_status);
+        } elseif (isset($obj->status)) {
+            $rawStatus = strtolower((string) $obj->status);
+            $paymentStatus = $rawStatus === 'succeeded' ? 'paid' : $rawStatus;
+        } else {
+            $paymentStatus = 'pending';
+        }
+
+        $amountCents = null;
+        if (isset($obj->amount_received)) {
+            $amountCents = (int) $obj->amount_received;
+        } elseif (isset($obj->amount_total)) {
+            $amountCents = (int) $obj->amount_total;
+        }
+
+        $currency = isset($obj->currency) ? strtolower((string) $obj->currency) : null;
 
         ProcessPaymentWebhookJob::dispatch(
             'stripe',
@@ -513,10 +632,27 @@ final class PaymentController extends Controller
             (string) $event->type,
             $sessionId,
             $orderRef,
-            ['payment_status' => $paymentStatus]
+            [
+                'payment_status' => $paymentStatus,
+                'amount_cents' => $amountCents,
+                'currency' => $currency,
+            ]
         );
 
         return response()->json(['received' => true]);
+    }
+
+    private function resolveClientIdempotencyKey(Request $request, SaleOrder $order, string $providerPrefix): ?string
+    {
+        $raw = trim((string) $request->header('Idempotency-Key', ''));
+        if ($raw === '') {
+            return null;
+        }
+        $clean = preg_replace('/[^A-Za-z0-9_.:-]/', '', $raw);
+        if (!$clean) {
+            return null;
+        }
+        return substr("{$providerPrefix}_{$order->name}_{$clean}", 0, 120);
     }
 
     private function findAuthorizedOrder(string $idOrRef, Request $request): ?SaleOrder

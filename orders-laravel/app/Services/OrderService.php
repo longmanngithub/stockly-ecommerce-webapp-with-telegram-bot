@@ -151,7 +151,7 @@ final class OrderService
         return $order->load(['partner', 'lines', 'messages']);
     }
 
-    public function confirm(SaleOrder $order, ?string $requestId = null): SaleOrder
+    public function confirm(SaleOrder $order, ?string $requestId = null, bool $skipConfirmationEmail = false): SaleOrder
     {
         if ($order->state->isConfirmed()) {
             return $order->load(['partner', 'lines', 'messages']);
@@ -160,8 +160,8 @@ final class OrderService
             throw ValidationException::withMessages(['state' => ['Cancelled orders cannot be confirmed.']]);
         }
 
-        return DB::transaction(function () use ($order, $requestId): SaleOrder {
-            return $this->confirmOrderInternal($order, $requestId, null);
+        return DB::transaction(function () use ($order, $requestId, $skipConfirmationEmail): SaleOrder {
+            return $this->confirmOrderInternal($order, $requestId, null, $skipConfirmationEmail);
         })->load(['partner', 'lines', 'messages']);
     }
 
@@ -343,7 +343,7 @@ final class OrderService
         return $order->fresh(['partner', 'lines', 'messages']);
     }
 
-    private function confirmOrderInternal(SaleOrder $order, ?string $requestId, ?string $idempotencyKey): SaleOrder
+    private function confirmOrderInternal(SaleOrder $order, ?string $requestId, ?string $idempotencyKey, bool $skipConfirmationEmail = false): SaleOrder
     {
         $order->loadMissing('lines', 'partner');
 
@@ -374,7 +374,9 @@ final class OrderService
             'status' => 'logged',
         ]);
 
-        SendOrderConfirmationEmail::dispatch($order);
+        if (!$skipConfirmationEmail) {
+            SendOrderConfirmationEmail::dispatch($order);
+        }
         AuditLogger::record('order.confirmed', 'sale_order', $order->name, [
             'amount_total' => $order->amount_total,
             'picking_ref' => $pickingRef,
