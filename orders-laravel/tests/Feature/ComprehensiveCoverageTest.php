@@ -317,8 +317,9 @@ class ComprehensiveCoverageTest extends TestCase
         ]);
 
         Http::fake([
-            '*/api/v1/inventory/reserve' => Http::response(['reserved' => true], 200),
-            '*/api/v1/inventory/release' => Http::response(['released' => true], 200),
+            '*/products/*/reserve' => Http::response(['reserved' => true], 200),
+            '*/products/*/release' => Http::response(['released' => true], 200),
+            '*' => Http::response(['ok' => true], 200),
         ]);
 
         $tx = PaymentTransaction::create([
