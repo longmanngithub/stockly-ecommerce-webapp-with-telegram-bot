@@ -49,7 +49,7 @@ export default function OnboardingPage() {
       .then((res) => {
         if (res.completed) {
           setAlreadyDone(true);
-          router.replace("/");
+          router.replace("/dashboard");
           return;
         }
         setAlreadyDone(false);
@@ -90,7 +90,7 @@ export default function OnboardingPage() {
         s3_enabled: s3Enabled,
         telegram_bot_username: botUsername.trim() || undefined,
       });
-      router.push("/");
+      router.push("/dashboard");
       router.refresh();
     } catch (err) {
       setError(parseApiError(err, "Super Admin permissions required to activate onboarding"));

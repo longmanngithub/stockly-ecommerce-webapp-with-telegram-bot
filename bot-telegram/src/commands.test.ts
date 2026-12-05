@@ -431,7 +431,7 @@ describe("Telegram Bot Customer & Admin Commands", () => {
     expect(created.text).toContain("Awaiting Payment");
     expect(created.buttons?.flat().some((b) => b.callbackData === "pay:cutluy:SO00043")).toBe(true);
     expect(
-      created.buttons?.flat().some((b) => b.webAppUrl === "https://stockly.ngrok-free.app/shop?pay=SO00043&method=stripe")
+      created.buttons?.flat().some((b) => b.webAppUrl === "https://stockly.ngrok-free.app/?pay=SO00043&method=stripe")
     ).toBe(true);
 
     const khqr = await handleBotCommand("pay:cutluy:SO00043", ctx, client);
@@ -442,7 +442,7 @@ describe("Telegram Bot Customer & Admin Commands", () => {
 
     const stripe = await handleBotCommand("pay:stripe:SO00043", ctx, client);
     expect(stripe.text).toContain("Stripe Sandbox");
-    expect(stripe.buttons?.flat().some((b) => b.webAppUrl?.includes("/shop?pay=SO00043&method=stripe"))).toBe(true);
+    expect(stripe.buttons?.flat().some((b) => b.webAppUrl?.includes("/?pay=SO00043&method=stripe"))).toBe(true);
 
     const verified = await handleBotCommand("pay:check:SO00043", ctx, client);
     expect(verified.text).toContain("Payment Confirmed");

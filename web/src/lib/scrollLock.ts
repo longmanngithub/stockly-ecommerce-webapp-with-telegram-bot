@@ -1,6 +1,6 @@
 let lockCount = 0;
 
-function findScrollableAncestor(start: EventTarget | null): HTMLElement | null {
+function findVerticalScrollableAncestor(start: EventTarget | null): HTMLElement | null {
   let el = start instanceof HTMLElement ? start : null;
   while (el && el !== document.body && el !== document.documentElement) {
     if (el.dataset.scrollLockAllow === "true") {
@@ -17,10 +17,29 @@ function findScrollableAncestor(start: EventTarget | null): HTMLElement | null {
   return null;
 }
 
+function findHorizontalScrollableAncestor(start: EventTarget | null): HTMLElement | null {
+  let el = start instanceof HTMLElement ? start : null;
+  while (el && el !== document.body && el !== document.documentElement) {
+    const style = window.getComputedStyle(el);
+    const overflowX = style.overflowX;
+    const isScrollable = (overflowX === "auto" || overflowX === "scroll") && el.scrollWidth > el.clientWidth + 1;
+    if (isScrollable && el.closest('[data-scroll-lock-allow="true"]')) {
+      return el;
+    }
+    if (el.dataset.scrollLockAllow === "true") {
+      return null;
+    }
+    el = el.parentElement;
+  }
+  return null;
+}
+
+let lastTouchX: number | null = null;
 let lastTouchY: number | null = null;
 
 function onTouchStart(e: TouchEvent) {
   if (e.touches.length === 1) {
+    lastTouchX = e.touches[0].clientX;
     lastTouchY = e.touches[0].clientY;
   }
 }
@@ -33,7 +52,14 @@ function onWheel(e: WheelEvent) {
     e.preventDefault();
     return;
   }
-  const scrollable = findScrollableAncestor(target);
+  if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+    const hScroll = findHorizontalScrollableAncestor(target);
+    if (!hScroll) {
+      e.preventDefault();
+    }
+    return;
+  }
+  const scrollable = findVerticalScrollableAncestor(target);
   if (!scrollable) {
     e.preventDefault();
     return;
@@ -54,14 +80,25 @@ function onTouchMove(e: TouchEvent) {
     e.preventDefault();
     return;
   }
-  const scrollable = findScrollableAncestor(target);
-  if (!scrollable || scrollable.scrollHeight <= scrollable.clientHeight + 1) {
-    e.preventDefault();
-    return;
-  }
-  if (e.touches.length === 1 && lastTouchY !== null) {
+  if (e.touches.length === 1 && lastTouchX !== null && lastTouchY !== null) {
+    const dx = lastTouchX - e.touches[0].clientX;
     const dy = lastTouchY - e.touches[0].clientY;
+    lastTouchX = e.touches[0].clientX;
     lastTouchY = e.touches[0].clientY;
+
+    // Allow horizontal swipe gestures inside overflow-x-auto carousels/tab bars
+    if (Math.abs(dx) > Math.abs(dy)) {
+      const hScroll = findHorizontalScrollableAncestor(target);
+      if (hScroll) {
+        return;
+      }
+    }
+
+    const scrollable = findVerticalScrollableAncestor(target);
+    if (!scrollable || scrollable.scrollHeight <= scrollable.clientHeight + 1) {
+      e.preventDefault();
+      return;
+    }
     const atTop = scrollable.scrollTop <= 0 && dy < 0;
     const atBottom =
       scrollable.scrollTop + scrollable.clientHeight >= scrollable.scrollHeight - 1 && dy > 0;
@@ -90,6 +127,7 @@ export function releaseScrollLock(): void {
   if (typeof window === "undefined") return;
   lockCount = Math.max(0, lockCount - 1);
   if (lockCount === 0) {
+    lastTouchX = null;
     lastTouchY = null;
     window.removeEventListener("wheel", onWheel);
     window.removeEventListener("touchstart", onTouchStart);

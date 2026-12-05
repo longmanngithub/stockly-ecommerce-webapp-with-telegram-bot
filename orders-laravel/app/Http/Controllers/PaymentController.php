@@ -34,8 +34,8 @@ final class PaymentController extends Controller
         }
 
         $frontendBase = rtrim((string) config('app.frontend_url', 'http://localhost:3000'), '/');
-        $successUrl = "{$frontendBase}/shop?payment=stripe&order=" . urlencode($order->name) . "&session_id={CHECKOUT_SESSION_ID}";
-        $cancelUrl = "{$frontendBase}/shop?payment=cancelled&order=" . urlencode($order->name);
+        $successUrl = "{$frontendBase}/?payment=stripe&order=" . urlencode($order->name) . "&session_id={CHECKOUT_SESSION_ID}";
+        $cancelUrl = "{$frontendBase}/?payment=cancelled&order=" . urlencode($order->name);
         $idempotencyKey = "stripe_{$order->name}_" . substr(sha1((string) $order->updated_at . $order->amount_total), 0, 12);
 
         $existing = PaymentTransaction::where('idempotency_key', $idempotencyKey)->first();

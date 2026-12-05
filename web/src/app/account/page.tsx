@@ -410,7 +410,7 @@ export default function AccountSettingsPage() {
         >
           <div className="flex items-center gap-3">
             <Link
-              href="/shop"
+              href="/"
               className="h-9 px-3 rounded-full border border-[var(--border-visible)] text-xs font-mono uppercase inline-flex items-center gap-1.5 text-[var(--text-display)] hover:border-[var(--text-display)]"
             >
               <ArrowLeft className="w-3.5 h-3.5" />

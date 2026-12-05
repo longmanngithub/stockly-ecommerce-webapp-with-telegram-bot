@@ -152,7 +152,7 @@ function ForgotPasswordInner() {
     <div className="min-h-screen bg-[var(--black)] flex items-center justify-center p-4 sm:p-6">
       <div className="w-full max-w-md space-y-6">
         <div className="flex items-center justify-between">
-          <Link href="/shop" className="flex items-center gap-3">
+          <Link href="/" className="flex items-center gap-3">
             <span className="w-10 h-10 rounded-full bg-[var(--accent)] text-white flex items-center justify-center font-doto font-bold text-lg">
               R
             </span>

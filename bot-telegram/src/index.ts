@@ -136,7 +136,7 @@ async function applyTelegramRuntimeConfig(): Promise<void> {
               menu_button: {
                 type: "web_app",
                 text: "Open Shop",
-                web_app: { url: `${base}/shop` },
+                web_app: { url: `${base}/` },
               },
             });
           }

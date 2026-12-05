@@ -55,7 +55,7 @@ interface NavItem {
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { href: "/", label: "Overview", short: "Home", group: "CORE", icon: LayoutDashboard },
+  { href: "/dashboard", label: "Overview", short: "Home", group: "CORE", icon: LayoutDashboard },
   { href: "/catalog", label: "Catalog", short: "Catalog", group: "CORE", icon: Package, permission: "catalog.read" },
   { href: "/inventory", label: "Inventory", short: "Stock", group: "CORE", icon: Box, permission: "inventory.read" },
   { href: "/purchasing", label: "Purchasing", short: "Supply", group: "PROCUREMENT", icon: Truck, permission: "suppliers.read" },
@@ -157,7 +157,7 @@ export function AppShell({
           Boolean(u.roles?.some((r) => r.slug !== "customer")) ||
           Boolean(u.permissions?.some((p) => p !== "shop.checkout"));
         if (!isStaff && pathname !== "/account" && !pathname.startsWith("/account/")) {
-          router.replace("/shop");
+          router.replace("/");
           return;
         }
         setUser(u);
@@ -414,7 +414,7 @@ export function AppShell({
           )}
 
           <Link
-            href="/shop"
+            href="/"
             title={collapsed ? "Customer Shop" : undefined}
             className={`flex items-center ${
               collapsed ? "justify-center px-0" : "gap-3 px-3"
@@ -691,7 +691,7 @@ export function AppShell({
                         label: "Setup Wizard",
                         show: user?.role === "super_admin" && user.onboarding_completed === false,
                       },
-                      { href: "/shop", label: "Customer Shop", show: true },
+                      { href: "/", label: "Customer Shop", show: true },
                     ].filter(
                       (l) => l.show && (!q || l.label.toLowerCase().includes(q))
                     );
@@ -853,7 +853,7 @@ export function AppShell({
             </Link>
           )}
           <Link
-            href="/shop"
+            href="/"
             onClick={() => setMoreOpen(false)}
             className="flex items-center justify-between px-4 h-12 rounded-[10px] border border-[var(--border-visible)] text-sm text-[var(--text-display)]"
           >

@@ -68,7 +68,7 @@ export async function POST(req: NextRequest) {
           menu_button: {
             type: "web_app",
             text: "Open Shop",
-            web_app: { url: `${frontendUrl}/shop` },
+            web_app: { url: `${frontendUrl}/` },
           },
         }),
       }).catch(() => {});

@@ -19,7 +19,7 @@ const securityHeaders = [
       "img-src 'self' data: https: blob:",
       "connect-src 'self' https://oauth.telegram.org https://api.stripe.com https://m.stripe.network https://q.stripe.com",
       "frame-src https://oauth.telegram.org https://js.stripe.com https://hooks.stripe.com https://m.stripe.network",
-      "frame-ancestors 'self' https://web.telegram.org https://*.telegram.org",
+      "frame-ancestors 'self' https://web.telegram.org https://*.telegram.org https://t.me https://*.t.me",
     ].join("; "),
   },
 ];

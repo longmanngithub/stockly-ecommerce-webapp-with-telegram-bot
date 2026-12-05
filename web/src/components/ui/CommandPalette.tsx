@@ -113,7 +113,7 @@ export function CommandPalette({
     { label: "Users & RBAC", href: "/users" },
     { label: "Enterprise Audit Log", href: "/audit" },
     { label: "Platform Settings & Jobs", href: "/settings" },
-    { label: "Customer Storefront", href: "/shop" },
+    { label: "Customer Storefront", href: "/" },
   ].filter((item) =>
     query.trim()
       ? item.label.toLowerCase().includes(query.trim().toLowerCase())

@@ -121,7 +121,7 @@ function buildPersistentKeyboard(
   }
 
   if (httpsEnabled) {
-    kb.webApp("🛍 Open Shop", `${base}/shop`).row();
+    kb.webApp("🛍 Open Shop", `${base}/`).row();
   }
   kb.text("📦 Browse Catalog").text("🔍 Search").row();
   kb.text("🧾 My Orders").text("📍 Track Order").row();
@@ -182,7 +182,7 @@ async function syncChatChrome(
 
   if (isHttpsUrl(frontendUrl)) {
     const base = frontendUrl!.trim().replace(/\/$/, "");
-    const targetUrl = identity.is_staff && session.mode === "ops" ? `${base}/` : `${base}/shop`;
+    const targetUrl = identity.is_staff && session.mode === "ops" ? `${base}/dashboard` : `${base}/`;
     const buttonText = identity.is_staff && session.mode === "ops" ? "Open ERP" : "Open Shop";
     try {
       await ctx.api.setChatMenuButton({

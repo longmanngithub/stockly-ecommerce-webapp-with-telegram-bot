@@ -128,13 +128,11 @@ export function TelegramWebAppBootstrap() {
           const params = new URLSearchParams(window.location.search);
           const nextPath = params.get("next");
           const target = !staff
-            ? "/shop"
+            ? "/"
             : nextPath && nextPath.startsWith("/") && !nextPath.startsWith("//")
             ? nextPath
-            : "/";
+            : "/dashboard";
           window.location.assign(target);
-        } else if (pathname === "/" && !staff) {
-          window.location.assign("/shop");
         }
       } catch {
         // Ignore silent failure so user can still manually log in if expired

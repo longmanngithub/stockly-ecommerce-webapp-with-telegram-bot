@@ -116,7 +116,7 @@ func TestConnection(ctx context.Context, provider string, pub map[string]string,
 					"menu_button": map[string]any{
 						"type":    "web_app",
 						"text":    "Open Shop",
-						"web_app": map[string]any{"url": frontendURL + "/shop"},
+						"web_app": map[string]any{"url": frontendURL + "/"},
 					},
 				})
 				menuReq, _ := http.NewRequestWithContext(ctx, http.MethodPost, fmt.Sprintf("https://api.telegram.org/bot%s/setChatMenuButton", tok), bytes.NewReader(menuBody))
@@ -124,7 +124,7 @@ func TestConnection(ctx context.Context, provider string, pub map[string]string,
 				if menuResp, menuErr := client.Do(menuReq); menuErr == nil {
 					_ = menuResp.Body.Close()
 					if menuResp.StatusCode == 200 {
-						webhookInfo += " Menu button updated to " + frontendURL + "/shop."
+						webhookInfo += " Menu button updated to " + frontendURL + "/."
 					}
 				}
 			}

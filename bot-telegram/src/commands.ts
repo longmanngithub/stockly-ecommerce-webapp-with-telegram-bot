@@ -164,7 +164,7 @@ async function buildProductCardReply(
   buttons.push(actionRow);
 
   const footerRow: Array<CommandButton> = [];
-  const shopDeepLink = buildWebAppUrl(ctx, `/shop?search=${encodeURIComponent(p.sku)}`);
+  const shopDeepLink = buildWebAppUrl(ctx, `/?search=${encodeURIComponent(p.sku)}`);
   if (shopDeepLink) {
     footerRow.push({ label: "🛍 Open in Shop", webAppUrl: shopDeepLink });
   }
@@ -279,7 +279,7 @@ export async function handleBotCommand(
         buttons.push([{ label: "🌐 Open CutLuy Checkout", url: res.checkout_url }]);
       }
       buttons.push([{ label: "🔄 Verify Payment Status", callbackData: `pay:check:${orderRef}` }]);
-      const stripeMiniApp = buildWebAppUrl(ctx, `/shop?pay=${encodeURIComponent(orderRef)}&method=stripe`);
+      const stripeMiniApp = buildWebAppUrl(ctx, `/?pay=${encodeURIComponent(orderRef)}&method=stripe`);
       buttons.push([
         stripeMiniApp
           ? { label: "💳 Pay with Stripe", webAppUrl: stripeMiniApp }
@@ -305,7 +305,7 @@ export async function handleBotCommand(
       if (!orderRef) {
         return finalizeReply({ text: "⚠️ Missing order reference." });
       }
-      const stripeMiniApp = buildWebAppUrl(ctx, `/shop?pay=${encodeURIComponent(orderRef)}&method=stripe`);
+      const stripeMiniApp = buildWebAppUrl(ctx, `/?pay=${encodeURIComponent(orderRef)}&method=stripe`);
       let checkoutUrl: string | null | undefined = null;
       let amount = 0;
 
@@ -350,7 +350,7 @@ export async function handleBotCommand(
       }
       const status = await client.getPaymentStatus(orderRef, ctx.chatId, true);
       if (status.paid) {
-        const shopUrl = buildWebAppUrl(ctx, "/shop");
+        const shopUrl = buildWebAppUrl(ctx, "/");
         const buttons: Array<Array<CommandButton>> = [
           [
             { label: `📍 Track ${orderRef}`, callbackData: `/track ${orderRef}` },
@@ -498,7 +498,7 @@ export async function handleBotCommand(
       // eslint-disable-next-line no-fallthrough
       case "/help": {
         const buttons: Array<Array<CommandButton>> = [];
-        const shopUrl = buildWebAppUrl(ctx, "/shop");
+        const shopUrl = buildWebAppUrl(ctx, "/");
         const erpUrl = buildWebAppUrl(ctx, "/");
 
         if (isStaff && currentMode === "ops") {
@@ -580,7 +580,7 @@ export async function handleBotCommand(
       }
 
       case "/account": {
-        const shopUrl = buildWebAppUrl(ctx, "/shop");
+        const shopUrl = buildWebAppUrl(ctx, "/");
         const erpUrl = buildWebAppUrl(ctx, "/");
         const buttons: Array<Array<CommandButton>> = [
           [
@@ -646,7 +646,7 @@ export async function handleBotCommand(
         if (p.free_qty > 0) {
           row.push({ label: `🛒 Order 1 × ${p.sku}`, callbackData: `/order ${p.sku} 1` });
         }
-        const shopUrl = buildWebAppUrl(ctx, `/shop?search=${encodeURIComponent(p.sku)}`);
+        const shopUrl = buildWebAppUrl(ctx, `/?search=${encodeURIComponent(p.sku)}`);
         if (shopUrl) {
           row.push({ label: "🛍 Open in Shop", webAppUrl: shopUrl });
         }
@@ -687,10 +687,10 @@ export async function handleBotCommand(
           customerName: ctx.firstName || ctx.username || `Telegram ${ctx.chatId}`,
         });
         const isPaid = order.payment_state === "paid" || (order.state === "sale" && !order.payment_state);
-        const shopUrl = buildWebAppUrl(ctx, "/shop");
+        const shopUrl = buildWebAppUrl(ctx, "/");
 
         if (!isPaid) {
-          const stripeMiniApp = buildWebAppUrl(ctx, `/shop?pay=${encodeURIComponent(order.name)}&method=stripe`);
+          const stripeMiniApp = buildWebAppUrl(ctx, `/?pay=${encodeURIComponent(order.name)}&method=stripe`);
           const buttons: Array<Array<CommandButton>> = [
             [
               { label: "📱 Pay with CutLuy KHQR", callbackData: `pay:cutluy:${order.name}` },
@@ -726,7 +726,7 @@ export async function handleBotCommand(
       case "/myorders": {
         const orders = await client.listOrders({ chatId: ctx.chatId });
         if (orders.length === 0) {
-          const shopUrl = buildWebAppUrl(ctx, "/shop");
+          const shopUrl = buildWebAppUrl(ctx, "/");
           return finalizeReply({
             text: "🧾 <b>Your Orders</b>\n\nYou haven’t placed any orders yet. Browse the catalog to get started.",
             buttons: [
@@ -752,7 +752,7 @@ export async function handleBotCommand(
         const o = await client.getOrder(ref);
         const trackBtns: Array<Array<CommandButton>> = [];
         if (o.state !== "cancel" && o.payment_state && o.payment_state !== "paid") {
-          const stripeMiniApp = buildWebAppUrl(ctx, `/shop?pay=${encodeURIComponent(o.name)}&method=stripe`);
+          const stripeMiniApp = buildWebAppUrl(ctx, `/?pay=${encodeURIComponent(o.name)}&method=stripe`);
           trackBtns.push([
             { label: "📱 Pay KHQR", callbackData: `pay:cutluy:${o.name}` },
             stripeMiniApp

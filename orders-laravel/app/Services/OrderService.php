@@ -209,7 +209,7 @@ final class OrderService
                 ['text' => '🧾 My Orders', 'callback_data' => '/orders'],
             ];
             $buttons = [$row];
-            if ($openShop = TelegramNotifier::buildWebAppButton('🛍 Open Shop', '/shop')) {
+            if ($openShop = TelegramNotifier::buildWebAppButton('🛍 Open Shop', '/')) {
                 $buttons[] = [$openShop];
             }
             SendTelegramNotificationJob::dispatch(
@@ -276,7 +276,7 @@ final class OrderService
                 ['text' => '🧾 My Orders', 'callback_data' => '/orders'],
             ];
             $custBtns = [$custRow];
-            if ($openShop = TelegramNotifier::buildWebAppButton('🛍 Open Shop', '/shop')) {
+            if ($openShop = TelegramNotifier::buildWebAppButton('🛍 Open Shop', '/')) {
                 $custBtns[] = [$openShop];
             }
             SendTelegramNotificationJob::dispatch(
@@ -383,7 +383,7 @@ final class OrderService
                 ['text' => '📍 Track Order', 'callback_data' => "/track {$order->name}"],
                 ['text' => '🧾 My Orders', 'callback_data' => '/orders'],
             ]];
-            if ($openShop = TelegramNotifier::buildWebAppButton('🛍 Open Shop', '/shop')) {
+            if ($openShop = TelegramNotifier::buildWebAppButton('🛍 Open Shop', '/')) {
                 $custBtns[] = [$openShop];
             }
             SendTelegramNotificationJob::dispatch(

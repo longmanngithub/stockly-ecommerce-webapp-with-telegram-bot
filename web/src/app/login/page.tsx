@@ -20,11 +20,11 @@ import { api, isStaffUser, parseApiError, type AuthUser } from "@/lib/api";
 const ENABLE_DEMO = process.env.NEXT_PUBLIC_ENABLE_DEMO_LOGIN === "true";
 
 function redirectAfterLogin(user: AuthUser, nextPath: string | null): string {
-  if (!isStaffUser(user)) return "/shop";
+  if (!isStaffUser(user)) return "/";
   if (nextPath && nextPath.startsWith("/") && !nextPath.startsWith("//")) {
     return nextPath;
   }
-  return "/";
+  return "/dashboard";
 }
 
 function LoginFormInner() {
@@ -162,7 +162,7 @@ function LoginFormInner() {
     >
       <div className="w-full max-w-md space-y-6">
         <div className="flex items-center justify-between">
-          <Link href="/shop" className="flex items-center gap-3">
+          <Link href="/" className="flex items-center gap-3">
             <BrandLogo className="w-10 h-10 rounded-full object-contain shrink-0" />
             <div>
               <div className="font-doto text-xl text-[var(--text-display)] tracking-[0.04em]">
@@ -174,7 +174,7 @@ function LoginFormInner() {
             </div>
           </Link>
           <Link
-            href="/shop"
+            href="/"
             className="text-xs font-mono uppercase tracking-[0.06em] text-[var(--text-secondary)] hover:text-[var(--text-display)]"
           >
             Browse Shop →

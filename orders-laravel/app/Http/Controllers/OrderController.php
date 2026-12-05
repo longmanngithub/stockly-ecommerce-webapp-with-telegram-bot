@@ -285,7 +285,7 @@ final class OrderController extends Controller
         $customerName = $order->partner?->name ?: 'Customer';
         $validUntil = $order->validity_date?->toDateString() ?? now()->addDays(14)->toDateString();
         $frontendBase = rtrim((string) config('app.frontend_url', 'http://localhost:3000'), '/');
-        $payLink = "{$frontendBase}/shop?pay=" . urlencode($order->name) . '&method=stripe';
+        $payLink = "{$frontendBase}/?pay=" . urlencode($order->name) . '&method=stripe';
 
         $itemLinesText = $order->lines->map(function ($line): string {
             $qty = rtrim(rtrim(number_format((float) $line->product_uom_qty, 2, '.', ''), '0'), '.');
@@ -325,7 +325,7 @@ final class OrderController extends Controller
                 . "<b>Valid Until:</b> {$validUntil}\n\n"
                 . 'Choose a payment option below to confirm your order.';
 
-            $stripeBtn = \App\Services\TelegramNotifier::buildWebAppButton('💳 Pay with Stripe', '/shop?pay=' . urlencode($order->name) . '&method=stripe')
+            $stripeBtn = \App\Services\TelegramNotifier::buildWebAppButton('💳 Pay with Stripe', '/?pay=' . urlencode($order->name) . '&method=stripe')
                 ?? ['text' => '💳 Pay with Stripe', 'callback_data' => "pay:stripe:{$order->name}"];
 
             $tgButtons = [
