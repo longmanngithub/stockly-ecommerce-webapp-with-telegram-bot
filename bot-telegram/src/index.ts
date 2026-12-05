@@ -89,6 +89,8 @@ async function fetchTelegramRuntimeConfig(): Promise<RuntimeTelegramConfig> {
 }
 
 let activeBot: Bot | null = null;
+let webhookBot: Bot | null = null;
+let webhookBotToken = "";
 let activeToken = "";
 let activeConfigKey = "";
 let activeAdminChatIds: string[] = envAdmins;
@@ -188,7 +190,24 @@ if (!isServerless) {
   setInterval(() => scheduleReconcile(), 15_000);
 }
 
-// Local HTTP server for healthchecks & Web UI Bot Command Simulator (`/simulate`)
+async function getWebhookBot(overrideToken?: string): Promise<Bot | null> {
+  const cfg = overrideToken
+    ? { token: overrideToken.trim(), adminChatIds: activeAdminChatIds }
+    : await fetchTelegramRuntimeConfig();
+  const tok = cfg.token.trim();
+  if (!tok) return null;
+  if (webhookBot && webhookBotToken === tok) {
+    return webhookBot;
+  }
+  const bot = createStocklyBot(tok, client, cfg.adminChatIds, frontendUrl);
+  await bot.init();
+  webhookBot = bot;
+  webhookBotToken = tok;
+  activeToken = tok;
+  return bot;
+}
+
+// Local HTTP server for healthchecks, Telegram Webhook (`/webhook`), & Web UI Simulator (`/simulate`)
 const server = http.createServer(async (req, res) => {
   res.setHeader("Content-Type", "application/json");
   if (req.method === "GET" && (req.url === "/health" || req.url === "/healthz" || req.url === "/readyz")) {
@@ -201,6 +220,35 @@ const server = http.createServer(async (req, res) => {
         admin_configured: activeAdminChatIds.length > 0,
       })
     );
+    return;
+  }
+
+  if (req.method === "POST" && req.url === "/webhook") {
+    const providedSecret = String(req.headers["x-internal-secret"] || "");
+    if (internalSecret !== "" && providedSecret !== internalSecret) {
+      res.writeHead(401);
+      res.end(JSON.stringify({ error: "unauthorized" }));
+      return;
+    }
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(chunk as Buffer);
+    try {
+      const update = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
+      const tokenHeader = String(req.headers["x-telegram-bot-token"] || "").trim();
+      const bot = await getWebhookBot(tokenHeader || undefined);
+      if (!bot) {
+        res.writeHead(503);
+        res.end(JSON.stringify({ error: "telegram_token_not_configured" }));
+        return;
+      }
+      await bot.handleUpdate(update);
+      res.writeHead(200);
+      res.end(JSON.stringify({ ok: true }));
+    } catch (err) {
+      console.error("telegram-bot: webhook handleUpdate failed", err);
+      res.writeHead(500);
+      res.end(JSON.stringify({ error: err instanceof Error ? err.message : "webhook_error" }));
+    }
     return;
   }
 

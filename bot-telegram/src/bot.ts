@@ -94,7 +94,7 @@ function buildPersistentKeyboard(
 
   if (mode === "admin_ops" && identity.is_staff) {
     if (httpsEnabled) {
-      kb.webApp("📊 Open ERP", `${base}/`).row();
+      kb.webApp("📊 Open ERP", `${base}/dashboard`).row();
     } else if (has("reports.read")) {
       kb.text("📊 Open ERP").row();
     }
@@ -132,10 +132,10 @@ function buildPersistentKeyboard(
   return kb;
 }
 
-async function resolvePhotoInput(photoUrl?: string): Promise<InputFile | string | null> {
+async function resolvePhotoInput(photoUrl?: string, frontendUrl?: string): Promise<InputFile | string | null> {
   if (!photoUrl || photoUrl.trim() === "") return null;
   const trimmed = photoUrl.trim();
-  const webBase = (process.env.WEB_URL || "http://web:3000").replace(/\/$/, "");
+  const webBase = (process.env.WEB_URL || frontendUrl || process.env.FRONTEND_URL || "http://web:3000").replace(/\/$/, "");
 
   const targetUrl = trimmed.startsWith("http://") || trimmed.startsWith("https://")
     ? trimmed
@@ -264,7 +264,7 @@ export function createStocklyBot(
       }
     }
     if (!photo) {
-      photo = await resolvePhotoInput(reply.photoUrl);
+      photo = await resolvePhotoInput(reply.photoUrl, frontendUrl);
     }
 
     if (photo) {
@@ -378,7 +378,7 @@ export function createStocklyBot(
       : undefined;
 
     if (reply.editInPlace) {
-      const photo = await resolvePhotoInput(reply.photoUrl);
+      const photo = await resolvePhotoInput(reply.photoUrl, frontendUrl);
       try {
         if (photo && ctx.callbackQuery.message && "photo" in ctx.callbackQuery.message) {
           await ctx.editMessageMedia(
