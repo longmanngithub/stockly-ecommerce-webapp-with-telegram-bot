@@ -11,7 +11,29 @@ import { subscribeRedisEvents } from "./pubsub.js";
 
 const port = Number.parseInt(process.env.PORT || process.env.BOT_HTTP_PORT || "8090", 10);
 const isServerless = Boolean(process.env.VERCEL || process.env.TELEGRAM_WEBHOOK_MODE === "true");
-const frontendUrl = (process.env.FRONTEND_URL || "http://localhost:3000").trim();
+const forceLocalPolling = process.env.TELEGRAM_FORCE_POLLING === "true";
+
+function resolveFrontendUrl(): string {
+  const candidates = [
+    process.env.FRONTEND_URL,
+    process.env.NEXT_PUBLIC_SITE_URL,
+    process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : "",
+  ]
+    .map((v) => (v || "").trim().replace(/\/$/, ""))
+    .filter(Boolean);
+
+  // On Vercel/serverless never accidentally emit an old ngrok or localhost link if another valid https domain exists
+  if (isServerless) {
+    const prodHttps = candidates.find(
+      (u) => u.startsWith("https://") && !u.includes("ngrok")
+    );
+    if (prodHttps) return prodHttps;
+  }
+
+  return candidates[0] || "http://localhost:3000";
+}
+
+const frontendUrl = resolveFrontendUrl();
 const envToken = (process.env.TELEGRAM_BOT_TOKEN || "").trim();
 const envAdmins = (process.env.TELEGRAM_ADMIN_CHAT_IDS || "")
   .split(",")
@@ -123,7 +145,28 @@ async function applyTelegramRuntimeConfig(): Promise<void> {
     return;
   }
 
-  const nextBot = createStocklyBot(cfg.token, client, cfg.adminChatIds, frontendUrl);
+  // Never hijack an active HTTPS production webhook by starting local getUpdates polling
+  if (!forceLocalPolling) {
+    try {
+      const whRes = await fetch(`https://api.telegram.org/bot${cfg.token}/getWebhookInfo`, {
+        signal: AbortSignal.timeout(4000),
+      });
+      if (whRes.ok) {
+        const whJson = (await whRes.json()) as { ok?: boolean; result?: { url?: string } };
+        const existingUrl = (whJson.result?.url || "").trim();
+        if (existingUrl.startsWith("https://")) {
+          console.log(
+            `telegram-bot: webhook active at ${existingUrl}; skipping local polling (HTTP simulator & /webhook remain live)`
+          );
+          return;
+        }
+      }
+    } catch {
+      // Proceed if Telegram probe temporarily fails
+    }
+  }
+
+  const nextBot = createStocklyBot(cfg.token, client, cfg.adminChatIds, resolveFrontendUrl());
   activeBot = nextBot;
 
   nextBot
@@ -199,7 +242,7 @@ async function getWebhookBot(overrideToken?: string): Promise<Bot | null> {
   if (webhookBot && webhookBotToken === tok) {
     return webhookBot;
   }
-  const bot = createStocklyBot(tok, client, cfg.adminChatIds, frontendUrl);
+  const bot = createStocklyBot(tok, client, cfg.adminChatIds, resolveFrontendUrl());
   await bot.init();
   webhookBot = bot;
   webhookBotToken = tok;

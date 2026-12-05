@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { loadStripe, type Appearance } from "@stripe/stripe-js";
 import {
@@ -72,11 +72,13 @@ function StripeCheckoutForm({
   const stripe = useStripe();
   const elements = useElements();
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
   const [error, setError] = useState("");
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!stripe || !elements) return;
+    if (!stripe || !elements || submittingRef.current) return;
+    submittingRef.current = true;
     setSubmitting(true);
     setError("");
     try {
@@ -87,14 +89,12 @@ function StripeCheckoutForm({
 
       if (result.error) {
         setError(result.error.message || "Payment authorization declined.");
-        setSubmitting(false);
         return;
       }
 
       const piStatus = result.paymentIntent?.status;
       if (piStatus && piStatus !== "succeeded" && piStatus !== "processing") {
         setError(`Payment authorization incomplete (status: ${piStatus}). No charge was captured.`);
-        setSubmitting(false);
         return;
       }
 
@@ -122,6 +122,7 @@ function StripeCheckoutForm({
     } catch (err) {
       setError(parseApiError(err, "Unable to confirm card payment"));
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   }

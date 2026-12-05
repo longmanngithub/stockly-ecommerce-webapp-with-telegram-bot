@@ -392,7 +392,24 @@ func (h *Handler) upsertIntegration(w http.ResponseWriter, r *http.Request) {
 	}
 	h.bumpRedisVersion(provider)
 
-	writeJSON(w, http.StatusOK, map[string]any{"saved": true, "provider": provider})
+	webhookNote := ""
+	if provider == "telegram" && req.Enabled {
+		_, _, resolvedSec, _ := h.resolveProviderState(spec, &store.StoredProvider{
+			Provider:     provider,
+			Enabled:      req.Enabled,
+			PublicConfig: mergedPub,
+			Secrets:      mergedSec,
+		})
+		if tok := strings.TrimSpace(resolvedSec["bot_token"]); tok != "" {
+			webhookNote = strings.TrimSpace(providers.SyncTelegramWebhook(r.Context(), tok, resolvedSec["webhook_secret"]))
+		}
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"saved":        true,
+		"provider":     provider,
+		"webhook_note": webhookNote,
+	})
 }
 
 func (h *Handler) deleteIntegration(w http.ResponseWriter, r *http.Request) {

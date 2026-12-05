@@ -194,23 +194,26 @@ class ProcessPaymentWebhookJob implements ShouldQueue
     public static function fulfillTransaction(PaymentTransaction $tx, OrderService $orderService): void
     {
         $lockKey = "stockly:lock:order_pay:{$tx->sale_order_id}";
-        $lockToken = RedisStore::acquireLock($lockKey, 15000);
+        $lockToken = RedisStore::acquireBlockingLock($lockKey, 20000, 12000);
         try {
             $alreadyFulfilled = false;
             /** @var SaleOrder|null $order */
             $order = null;
+            /** @var MailMessage|null $receiptMessage */
+            $receiptMessage = null;
 
-            DB::transaction(function () use ($tx, &$alreadyFulfilled, &$order): void {
+            DB::transaction(function () use ($tx, $orderService, &$alreadyFulfilled, &$order, &$receiptMessage): void {
                 $lockedTx = PaymentTransaction::lockForUpdate()->find($tx->id);
                 if (!$lockedTx) {
                     return;
                 }
-                $order = SaleOrder::with('partner')->lockForUpdate()->find($lockedTx->sale_order_id);
+                $order = SaleOrder::with(['partner', 'lines'])->lockForUpdate()->find($lockedTx->sale_order_id);
                 if (!$order) {
                     return;
                 }
 
-                if ($lockedTx->status === 'paid' && $order->payment_state === 'paid' && $order->state->isConfirmed()) {
+                $alreadyConfirmed = $order->state->isConfirmed();
+                if ($lockedTx->status === 'paid' && $order->payment_state === 'paid' && $alreadyConfirmed) {
                     $alreadyFulfilled = true;
                     return;
                 }
@@ -239,25 +242,39 @@ class ProcessPaymentWebhookJob implements ShouldQueue
                         'status' => 'logged',
                     ]
                 );
+
+                // Reserve stock and mark order confirmed atomically inside this DB lock so concurrent requests never double-confirm
+                if ($order->state === OrderStatus::Draft || $order->state === OrderStatus::Sent) {
+                    $order = $orderService->confirm($order, null, skipConfirmationEmail: true);
+                }
+
+                $receiptSubject = "Payment Receipt: {$order->name}";
+                $hasReceipt = MailMessage::where('model', 'sale.order')
+                    ->where('res_id', $order->id)
+                    ->where('channel', 'email')
+                    ->where('subject', $receiptSubject)
+                    ->exists();
+
+                if (!$hasReceipt && !empty($order->partner?->email)) {
+                    $providerLabel = $lockedTx->provider === 'cutluy' ? 'CutLuy KHQR' : 'Stripe Sandbox';
+                    $receiptMessage = MailMessage::create([
+                        'model' => 'sale.order',
+                        'res_id' => $order->id,
+                        'channel' => 'email',
+                        'recipient' => trim((string) $order->partner->email),
+                        'subject' => $receiptSubject,
+                        'body' => "Hello " . ($order->partner?->name ?? 'Customer') . ",\n\nWe have received your payment and confirmed your order {$order->name}.\n\nMethod: {$providerLabel}\nTransaction ID: {$lockedTx->provider_payment_id}\nAmount Paid: \$" . number_format((float) $lockedTx->amount, 2) . " USD\n\nThank you for shopping with Stockly.",
+                        'status' => 'queued',
+                    ]);
+                }
             });
 
             if (!$order || $alreadyFulfilled) {
                 return;
             }
 
-            if ($order->state === OrderStatus::Draft || $order->state === OrderStatus::Sent) {
-                $orderService->confirm($order, null, skipConfirmationEmail: true);
-            }
-
-            if (!empty($order->partner?->email)) {
-                $providerLabel = $tx->provider === 'cutluy' ? 'CutLuy KHQR' : 'Stripe Sandbox';
-                SmtpMailer::send(
-                    (string) $order->partner->email,
-                    "Payment Receipt: {$order->name}",
-                    "Hello " . ($order->partner?->name ?? 'Customer') . ",\n\nWe have received your payment and confirmed your order {$order->name}.\n\nMethod: {$providerLabel}\nTransaction ID: {$tx->provider_payment_id}\nAmount Paid: \$" . number_format((float) $tx->amount, 2) . " USD\n\nThank you for shopping with Stockly.",
-                    'sale.order',
-                    $order->id,
-                );
+            if ($receiptMessage !== null) {
+                SmtpMailer::deliverMailMessage($receiptMessage);
             }
 
             AuditLogger::record('payment.completed', 'sale_order', $order->name, [

@@ -93,41 +93,11 @@ func TestConnection(ctx context.Context, provider string, pub map[string]string,
 		}
 		_ = json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&parsed)
 		if resp.StatusCode == 200 && parsed.OK {
-			webhookInfo := ""
-			frontendURL := strings.TrimRight(strings.TrimSpace(os.Getenv("FRONTEND_URL")), "/")
 			webhookSecret := strings.TrimSpace(sec["webhook_secret"])
 			if webhookSecret == "" {
 				webhookSecret = strings.TrimSpace(os.Getenv("TELEGRAM_WEBHOOK_SECRET"))
 			}
-			if strings.HasPrefix(frontendURL, "https://") && webhookSecret != "" {
-				whBody, _ := json.Marshal(map[string]any{
-					"url":          frontendURL + "/api/telegram/webhook",
-					"secret_token": webhookSecret,
-				})
-				whReq, _ := http.NewRequestWithContext(ctx, http.MethodPost, fmt.Sprintf("https://api.telegram.org/bot%s/setWebhook", tok), bytes.NewReader(whBody))
-				whReq.Header.Set("Content-Type", "application/json")
-				if whResp, whErr := client.Do(whReq); whErr == nil {
-					_ = whResp.Body.Close()
-					if whResp.StatusCode == 200 {
-						webhookInfo = " Webhook synced to " + frontendURL + "/api/telegram/webhook."
-					}
-				}
-				menuBody, _ := json.Marshal(map[string]any{
-					"menu_button": map[string]any{
-						"type":    "web_app",
-						"text":    "Open Shop",
-						"web_app": map[string]any{"url": frontendURL + "/"},
-					},
-				})
-				menuReq, _ := http.NewRequestWithContext(ctx, http.MethodPost, fmt.Sprintf("https://api.telegram.org/bot%s/setChatMenuButton", tok), bytes.NewReader(menuBody))
-				menuReq.Header.Set("Content-Type", "application/json")
-				if menuResp, menuErr := client.Do(menuReq); menuErr == nil {
-					_ = menuResp.Body.Close()
-					if menuResp.StatusCode == 200 {
-						webhookInfo += " Menu button updated to " + frontendURL + "/."
-					}
-				}
-			}
+			webhookInfo := SyncTelegramWebhook(ctx, tok, webhookSecret)
 			return okRes(start, fmt.Sprintf("Connected to @%s (id=%d).%s", parsed.Result.Username, parsed.Result.ID, webhookInfo), map[string]any{
 				"bot_username": parsed.Result.Username,
 				"bot_id":       parsed.Result.ID,
@@ -208,6 +178,81 @@ func TestConnection(ctx context.Context, provider string, pub map[string]string,
 	}
 
 	return failRes(start, "Unknown integration provider.")
+}
+
+func resolvePublicFrontendURL() string {
+	candidates := []string{
+		strings.TrimSpace(os.Getenv("FRONTEND_URL")),
+		strings.TrimSpace(os.Getenv("NEXT_PUBLIC_SITE_URL")),
+	}
+	if prodHost := strings.TrimSpace(os.Getenv("VERCEL_PROJECT_PRODUCTION_URL")); prodHost != "" {
+		candidates = append(candidates, "https://"+strings.TrimPrefix(strings.TrimPrefix(prodHost, "https://"), "http://"))
+	}
+	for _, c := range candidates {
+		u := strings.TrimRight(c, "/")
+		if strings.HasPrefix(u, "https://") && !strings.Contains(u, "ngrok") {
+			return u
+		}
+	}
+	for _, c := range candidates {
+		u := strings.TrimRight(c, "/")
+		if strings.HasPrefix(u, "https://") {
+			return u
+		}
+	}
+	return ""
+}
+
+// SyncTelegramWebhook registers the Telegram Bot webhook & Open Shop Web App menu button against the public HTTPS storefront URL.
+func SyncTelegramWebhook(ctx context.Context, botToken string, webhookSecret string) string {
+	tok := strings.TrimSpace(botToken)
+	if tok == "" {
+		return ""
+	}
+	frontendURL := resolvePublicFrontendURL()
+	if frontendURL == "" {
+		return ""
+	}
+	sec := strings.TrimSpace(webhookSecret)
+	if sec == "" {
+		sec = strings.TrimSpace(os.Getenv("TELEGRAM_WEBHOOK_SECRET"))
+	}
+	if sec == "" {
+		return ""
+	}
+
+	client := &http.Client{Timeout: 6 * time.Second}
+	note := ""
+	whBody, _ := json.Marshal(map[string]any{
+		"url":             frontendURL + "/api/telegram/webhook",
+		"secret_token":    sec,
+		"allowed_updates": []string{"message", "callback_query"},
+	})
+	whReq, _ := http.NewRequestWithContext(ctx, http.MethodPost, fmt.Sprintf("https://api.telegram.org/bot%s/setWebhook", tok), bytes.NewReader(whBody))
+	whReq.Header.Set("Content-Type", "application/json")
+	if whResp, whErr := client.Do(whReq); whErr == nil {
+		_ = whResp.Body.Close()
+		if whResp.StatusCode == 200 {
+			note = " Webhook synced to " + frontendURL + "/api/telegram/webhook."
+		}
+	}
+
+	menuBody, _ := json.Marshal(map[string]any{
+		"menu_button": map[string]any{
+			"type":    "web_app",
+			"text":    "Open Shop",
+			"web_app": map[string]any{"url": frontendURL + "/"},
+		},
+	})
+	menuReq, _ := http.NewRequestWithContext(ctx, http.MethodPost, fmt.Sprintf("https://api.telegram.org/bot%s/setChatMenuButton", tok), bytes.NewReader(menuBody))
+	menuReq.Header.Set("Content-Type", "application/json")
+	if menuResp, menuErr := client.Do(menuReq); menuErr == nil {
+		_ = menuResp.Body.Close()
+		if menuResp.StatusCode == 200 {
+			note += " Menu button updated to " + frontendURL + "/."
+		}
+	}
+	return note
 }
 
 func okRes(start time.Time, msg string, details map[string]any) TestResult {

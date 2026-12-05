@@ -165,6 +165,23 @@ final class RedisStore
         }
     }
 
+    public static function acquireBlockingLock(string $key, int $ttlMs = 15000, int $waitMs = 10000): ?string
+    {
+        $deadline = microtime(true) + (max(0, $waitMs) / 1000);
+        do {
+            $token = self::acquireLock($key, $ttlMs);
+            if ($token !== null) {
+                return $token;
+            }
+            if ($waitMs <= 0 || microtime(true) >= $deadline) {
+                break;
+            }
+            usleep(100_000);
+        } while (true);
+
+        return null;
+    }
+
     public static function publishEvent(string $type, array $payload = []): void
     {
         if (self::useArrayFallback()) {

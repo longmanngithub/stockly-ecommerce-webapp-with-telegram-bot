@@ -153,15 +153,15 @@ final class OrderService
 
     public function confirm(SaleOrder $order, ?string $requestId = null, bool $skipConfirmationEmail = false): SaleOrder
     {
-        if ($order->state->isConfirmed()) {
-            return $order->load(['partner', 'lines', 'messages']);
-        }
-        if ($order->state === OrderStatus::Cancel) {
-            throw ValidationException::withMessages(['state' => ['Cancelled orders cannot be confirmed.']]);
-        }
-
         return DB::transaction(function () use ($order, $requestId, $skipConfirmationEmail): SaleOrder {
-            return $this->confirmOrderInternal($order, $requestId, null, $skipConfirmationEmail);
+            $locked = SaleOrder::with(['partner', 'lines'])->lockForUpdate()->findOrFail($order->id);
+            if ($locked->state->isConfirmed()) {
+                return $locked;
+            }
+            if ($locked->state === OrderStatus::Cancel) {
+                throw ValidationException::withMessages(['state' => ['Cancelled orders cannot be confirmed.']]);
+            }
+            return $this->confirmOrderInternal($locked, $requestId, null, $skipConfirmationEmail);
         })->load(['partner', 'lines', 'messages']);
     }
 

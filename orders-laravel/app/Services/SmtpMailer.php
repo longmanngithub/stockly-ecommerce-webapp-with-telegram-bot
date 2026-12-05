@@ -23,55 +23,57 @@ class SmtpMailer
         int $resId = 0,
     ): MailMessage {
         $to = trim($to);
+        $message = MailMessage::create([
+            'model' => $model,
+            'res_id' => $resId,
+            'channel' => 'email',
+            'recipient' => $to ?: 'unassigned',
+            'subject' => $subject,
+            'body' => $body,
+            'status' => 'queued',
+        ]);
+
+        return self::deliverMailMessage($message);
+    }
+
+    /**
+     * Send an already-persisted MailMessage row via SMTP and update its status in place.
+     */
+    public static function deliverMailMessage(MailMessage $message): MailMessage
+    {
+        $to = trim((string) $message->recipient);
         $resolved = self::resolveMailer();
 
         if ($resolved === null || !filter_var($to, FILTER_VALIDATE_EMAIL)) {
-            return MailMessage::create([
-                'model' => $model,
-                'res_id' => $resId,
-                'channel' => 'email',
-                'recipient' => $to ?: 'unassigned',
-                'subject' => $subject,
-                'body' => $body,
-                'status' => app()->environment('testing') ? 'sent' : 'logged',
-            ]);
+            $message->status = app()->environment('testing') ? 'sent' : 'logged';
+            $message->save();
+            return $message;
         }
 
         try {
             Mail::mailer($resolved['mailer'])
                 ->to($to)
                 ->send(new StocklyPlainMail(
-                    $subject,
-                    $body,
+                    (string) $message->subject,
+                    (string) $message->body,
                     $resolved['from_address'],
                     $resolved['from_name'],
                 ));
 
-            return MailMessage::create([
-                'model' => $model,
-                'res_id' => $resId,
-                'channel' => 'email',
-                'recipient' => $to,
-                'subject' => $subject,
-                'body' => $body,
-                'status' => 'sent',
-            ]);
+            $message->status = 'sent';
+            $message->save();
+            return $message;
         } catch (\Throwable $e) {
             Log::warning('SMTP delivery failed', [
                 'to' => $to,
-                'subject' => $subject,
+                'subject' => $message->subject,
                 'error' => $e->getMessage(),
             ]);
 
-            return MailMessage::create([
-                'model' => $model,
-                'res_id' => $resId,
-                'channel' => 'email',
-                'recipient' => $to,
-                'subject' => $subject,
-                'body' => $body . "\n\n[SMTP Error: " . $e->getMessage() . ']',
-                'status' => 'failed',
-            ]);
+            $message->body = (string) $message->body . "\n\n[SMTP Error: " . $e->getMessage() . ']';
+            $message->status = 'failed';
+            $message->save();
+            return $message;
         }
     }
 

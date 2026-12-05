@@ -579,7 +579,26 @@ class ComprehensiveCoverageTest extends TestCase
                 ->assertJsonPath('paid', true)
                 ->assertJsonPath('order_state', 'sale');
 
+            // Replay webhook + fulfillTransaction directly must still send only ONE receipt email
+            $sendWebhook('evt_succeeded_replay_1', 'payment_intent.succeeded', [
+                'id' => $retryPiId,
+                'object' => 'payment_intent',
+                'status' => 'succeeded',
+                'amount' => 34900,
+                'amount_received' => 34900,
+                'currency' => 'usd',
+                'metadata' => ['order_name' => $orderName],
+            ])->assertOk();
+
             Mail::assertSentTimes(StocklyPlainMail::class, 1);
+            $this->assertSame(
+                1,
+                \App\Models\MailMessage::where('model', 'sale.order')
+                    ->where('res_id', $order->id)
+                    ->where('channel', 'email')
+                    ->where('subject', "Payment Receipt: {$orderName}")
+                    ->count()
+            );
         } finally {
             \Stripe\ApiRequestor::setHttpClient(\Stripe\HttpClient\CurlClient::instance());
         }
