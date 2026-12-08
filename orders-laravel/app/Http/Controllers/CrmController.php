@@ -178,7 +178,7 @@ final class CrmController extends Controller
                 $items = $items->filter(fn (CrmLead $l) => $l->isRotting())->values();
             }
             return response()->json([
-                'data' => $items->map(fn (CrmLead $l) => $crm->serializeLead($l))->values(),
+                'data' => $crm->serializeLeads($items),
                 'meta' => [
                     'page' => 1,
                     'per_page' => $items->count(),
@@ -193,7 +193,7 @@ final class CrmController extends Controller
         $paginator = $query->paginate($perPage);
 
         return response()->json([
-            'data' => collect($paginator->items())->map(fn (CrmLead $l) => $crm->serializeLead($l))->values(),
+            'data' => $crm->serializeLeads(collect($paginator->items())),
             'meta' => [
                 'page' => $paginator->currentPage(),
                 'per_page' => $paginator->perPage(),
@@ -367,7 +367,7 @@ final class CrmController extends Controller
         $dups = $crm->findDuplicates($lead);
 
         return response()->json([
-            'data' => $dups->map(fn (CrmLead $d) => $crm->serializeLead($d))->values(),
+            'data' => $crm->serializeLeads($dups),
         ]);
     }
 

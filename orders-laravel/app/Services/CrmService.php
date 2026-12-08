@@ -970,12 +970,50 @@ final class CrmService
         ];
     }
 
-    public function serializeLead(CrmLead $lead, bool $detailed = false): array
+    public function serializeLeads(Collection $leads): Collection
+    {
+        if ($leads->isEmpty()) {
+            return collect();
+        }
+
+        $eloquentLeads = $leads instanceof \Illuminate\Database\Eloquent\Collection
+            ? $leads
+            : new \Illuminate\Database\Eloquent\Collection($leads->all());
+
+        $eloquentLeads->loadMissing(['stage', 'salesperson', 'team', 'partner', 'lostReason', 'recurringPlan', 'tags', 'orders']);
+
+        $leadIds = $eloquentLeads->pluck('id')->map(fn ($id) => (string) $id)->values()->all();
+        $openActsByLead = Activity::where('res_model', 'crm.lead')
+            ->whereIn('res_id', $leadIds)
+            ->where('state', 'open')
+            ->orderBy('due_date')
+            ->orderByDesc('id')
+            ->get()
+            ->groupBy('res_id');
+
+        return $eloquentLeads->map(
+            fn (CrmLead $lead) => $this->serializeLead($lead, false, $openActsByLead->get((string) $lead->id, collect()))
+        )->values();
+    }
+
+    public function serializeLead(CrmLead $lead, bool $detailed = false, ?Collection $preloadedOpenActs = null): array
     {
         $lead->loadMissing(['stage', 'salesperson', 'team', 'partner', 'lostReason', 'recurringPlan', 'tags']);
 
-        $orders = $lead->orders()->with(['partner', 'lines'])->latest('id')->get();
-        $openActs = $lead->activities()->where('state', 'open')->orderBy('due_date')->get();
+        $orders = $lead->relationLoaded('orders') && !$detailed
+            ? $lead->orders->sortByDesc('id')->values()
+            : $lead->orders()->with(['partner', 'lines'])->latest('id')->get();
+
+        $openActs = $preloadedOpenActs ?? (
+            $lead->relationLoaded('activities')
+                ? $lead->activities->where('state', 'open')->sortBy('due_date')->values()
+                : Activity::where('res_model', 'crm.lead')
+                    ->where('res_id', (string) $lead->id)
+                    ->where('state', 'open')
+                    ->orderBy('due_date')
+                    ->orderByDesc('id')
+                    ->get()
+        );
         $nextAct = $openActs->first();
         $today = now()->toDateString();
 

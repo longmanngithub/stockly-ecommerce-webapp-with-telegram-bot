@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Enums\UserRole;
+use App\Models\CrmLead;
 use App\Models\Partner;
 use App\Models\User;
 use Database\Seeders\DatabaseSeeder;
@@ -448,6 +449,19 @@ class CrmWorkflowTest extends TestCase
             'Authorization' => "Bearer {$crmToken}",
         ])->assertOk();
         $this->assertSame(0, count($wildcardRes->json('data') ?? []));
+
+        // Relation & batch serialization return open activities cleanly with string res_id keys
+        $leadModel = CrmLead::with('activities')->findOrFail($leadId);
+        $this->assertSame(1, $leadModel->activities->count());
+        $this->assertSame(1, $leadModel->activities()->where('state', 'open')->count());
+
+        $listRes = $this->getJson('/api/crm/leads?per_page=all', [
+            'Authorization' => "Bearer {$crmToken}",
+        ])->assertOk();
+        $row = collect($listRes->json('data'))->firstWhere('id', $leadId);
+        $this->assertNotNull($row);
+        $this->assertSame(1, $row['open_activity_count']);
+        $this->assertSame('Legit CRM call', $row['next_activity_summary']);
     }
 }
 

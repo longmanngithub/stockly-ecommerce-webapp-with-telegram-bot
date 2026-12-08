@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Relations\StringForeignKeyHasMany;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -125,9 +126,16 @@ class CrmLead extends Model
             ->latest('id');
     }
 
-    public function activities(): HasMany
+    public function activities(): StringForeignKeyHasMany
     {
-        return $this->hasMany(Activity::class, 'res_id')
+        $instance = $this->newRelatedInstance(Activity::class);
+
+        return (new StringForeignKeyHasMany(
+            $instance->newQuery(),
+            $this,
+            $instance->qualifyColumn('res_id'),
+            $this->getKeyName()
+        ))
             ->where('res_model', 'crm.lead')
             ->latest('id');
     }
