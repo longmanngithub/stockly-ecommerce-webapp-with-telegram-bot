@@ -66,10 +66,10 @@ export function ViewToolbar({
 }) {
   return (
     <div className="space-y-3 py-2 border-b border-[var(--border)]">
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex flex-wrap items-center gap-2 min-w-0">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+        <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1">
           {onSearchChange && (
-            <div className="relative w-56 sm:w-64">
+            <div className="relative w-full sm:w-64">
               <Search className="w-4 h-4 text-[var(--text-secondary)] absolute left-3 top-3" />
               <input
                 value={search ?? ""}
@@ -84,13 +84,13 @@ export function ViewToolbar({
             <PopoverSelect
               value={groupBy ?? groupByOptions[0].value}
               onChange={onGroupByChange}
-              className="w-44"
+              className="w-full sm:w-44"
               options={groupByOptions}
             />
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2">
           {actions}
 
           {onExportCsv && (
@@ -136,7 +136,7 @@ export function ViewToolbar({
       </div>
 
       {filters && filters.length > 0 && onFilterChange && (
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 sm:flex-wrap">
           {filters.map((f) => {
             const active = (activeFilter ?? "") === f.value;
             return (
@@ -144,7 +144,7 @@ export function ViewToolbar({
                 key={f.value || "__all"}
                 type="button"
                 onClick={() => onFilterChange(f.value)}
-                className={`h-8 px-3 rounded-full text-[11px] font-mono uppercase tracking-[0.06em] whitespace-nowrap transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] active:scale-95 ${
+                className={`h-8 px-3 rounded-full text-[11px] font-mono uppercase tracking-[0.06em] whitespace-nowrap shrink-0 transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] active:scale-95 ${
                   active
                     ? "bg-[var(--surface-invert)] text-[var(--text-on-invert)]"
                     : "border border-[var(--border-visible)] text-[var(--text-secondary)] hover:text-[var(--text-display)]"

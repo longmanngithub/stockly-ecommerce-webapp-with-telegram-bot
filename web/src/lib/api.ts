@@ -232,6 +232,8 @@ export interface SaleOrder {
   country_code: string;
   sales_team_id?: number | null;
   sales_team_name?: string | null;
+  opportunity_id?: number | null;
+  opportunity_ref?: string | null;
   state: string;
   locked: boolean;
   delivery_status: string;
@@ -310,6 +312,7 @@ export interface Partner {
   telegram_username: string | null;
   orders_count?: number;
   invoices_count?: number;
+  leads_count?: number;
   active?: boolean;
 }
 
@@ -624,11 +627,228 @@ export interface PurchaseAgreement {
   created_at: string;
 }
 
+export interface SalesTeamMemberDef {
+  id?: number;
+  sales_team_id?: number;
+  user_id: number;
+  assignment_max: number;
+  assignment_optout: boolean;
+  active?: boolean;
+  user?: { id: number; name: string; email: string };
+}
+
 export interface SalesTeam {
   id: number;
   name: string;
+  leader_id?: number | null;
+  leader?: { id: number; name: string } | null;
   invoiced_target: number;
   active: boolean;
+  use_leads?: boolean;
+  use_opportunities?: boolean;
+  assignment_optout?: boolean;
+  alias_email?: string | null;
+  assignment_rules?: Record<string, unknown> | null;
+  members?: SalesTeamMemberDef[];
+}
+
+export interface CrmStage {
+  id: number;
+  name: string;
+  sequence: number;
+  is_won: boolean;
+  fold: boolean;
+  rotting_threshold_days: number;
+  default_probability?: number | null;
+  requirements?: string | null;
+  team_id?: number | null;
+  leads_count?: number;
+}
+
+export interface CrmLostReason {
+  id: number;
+  name: string;
+  active: boolean;
+}
+
+export interface CrmRecurringPlan {
+  id: number;
+  name: string;
+  number_of_months: number;
+  sequence: number;
+  active: boolean;
+}
+
+export interface CrmTag {
+  id: number;
+  name: string;
+  color: string;
+}
+
+export interface CrmActivityPlan {
+  id: number;
+  name: string;
+  active: boolean;
+  steps: Array<{ activity_type: "call" | "email" | "meeting" | "todo"; summary: string; delay_days: number }>;
+}
+
+export interface CrmLead {
+  id: number;
+  reference: string;
+  name: string;
+  type: "lead" | "opportunity";
+  active: boolean;
+  priority: number;
+  won_status: "pending" | "won" | "lost";
+  stage_id: number;
+  stage_name: string;
+  stage_is_won: boolean;
+  user_id?: number | null;
+  salesperson_name?: string | null;
+  team_id?: number | null;
+  team_name?: string | null;
+  partner_id?: number | null;
+  partner_name_resolved?: string | null;
+  lost_reason_id?: number | null;
+  lost_reason_name?: string | null;
+  lost_feedback?: string | null;
+  recurring_plan_id?: number | null;
+  recurring_plan_name?: string | null;
+  expected_revenue: number;
+  prorated_revenue: number;
+  recurring_revenue: number;
+  recurring_revenue_monthly: number;
+  recurring_revenue_monthly_prorated: number;
+  probability: number;
+  automated_probability: number;
+  is_automated_probability: boolean;
+  contact_name?: string | null;
+  partner_name?: string | null;
+  job_position?: string | null;
+  email_from?: string | null;
+  email_state?: "correct" | "incorrect" | "missing";
+  phone?: string | null;
+  phone_state?: "correct" | "incorrect" | "missing";
+  website?: string | null;
+  street?: string | null;
+  city?: string | null;
+  zip?: string | null;
+  country_code?: string | null;
+  referred?: string | null;
+  telegram_chat_id?: string | null;
+  telegram_username?: string | null;
+  description?: string | null;
+  source: string;
+  utm_campaign?: string | null;
+  utm_medium?: string | null;
+  utm_source?: string | null;
+  date_deadline?: string | null;
+  date_open?: string | null;
+  date_closed?: string | null;
+  date_conversion?: string | null;
+  date_last_stage_update?: string | null;
+  day_open: number;
+  day_close: number;
+  days_in_stage: number;
+  is_rotting: boolean;
+  tags: CrmTag[];
+  quotation_count: number;
+  sale_order_count: number;
+  sale_amount_total: number;
+  open_activity_count: number;
+  next_activity_date?: string | null;
+  next_activity_summary?: string | null;
+  next_activity_state: "overdue" | "today" | "planned" | "none";
+  created_at?: string | null;
+  updated_at?: string | null;
+  duplicate_count?: number;
+  duplicates?: Array<{
+    id: number;
+    reference: string;
+    name: string;
+    type: "lead" | "opportunity";
+    stage_name: string;
+    email_from?: string | null;
+    phone?: string | null;
+    expected_revenue: number;
+    won_status: "pending" | "won" | "lost";
+  }>;
+  orders?: Array<{
+    id: number;
+    name: string;
+    state: string;
+    amount_total: number;
+    payment_state?: string;
+    date_order?: string | null;
+  }>;
+  messages?: Array<{
+    id: number;
+    channel: string;
+    recipient: string | null;
+    subject: string;
+    body: string;
+    created_at: string;
+  }>;
+}
+
+export interface CrmSettingsFlags {
+  crm_use_leads: boolean;
+  crm_use_recurring_revenues: boolean;
+  crm_predictive_scoring: boolean;
+  crm_auto_assign: boolean;
+}
+
+export interface CrmMeta {
+  stages: CrmStage[];
+  lost_reasons: CrmLostReason[];
+  recurring_plans: CrmRecurringPlan[];
+  tags: CrmTag[];
+  activity_plans: CrmActivityPlan[];
+  teams: SalesTeam[];
+  salespeople: Array<{ id: number; name: string; email: string; role: string }>;
+  settings: CrmSettingsFlags;
+}
+
+export interface CrmAnalytics {
+  kpis: {
+    total_leads_inbox: number;
+    open_opportunities: number;
+    expected_pipeline: number;
+    prorated_pipeline: number;
+    expected_mrr: number;
+    won_count: number;
+    won_revenue: number;
+    lost_count: number;
+    win_rate: number;
+    avg_days_to_assign: number;
+    avg_days_to_close: number;
+    rotting_count: number;
+  };
+  stage_funnel: Array<{
+    stage_id: number;
+    name: string;
+    is_won: boolean;
+    count: number;
+    expected_revenue: number;
+    prorated_revenue: number;
+  }>;
+  lost_reasons: Array<{ reason: string; count: number; expected_revenue: number }>;
+  by_team: Array<{
+    team: string;
+    open_count: number;
+    won_count: number;
+    pipeline_revenue: number;
+    won_revenue: number;
+    invoiced_target: number;
+  }>;
+  by_source: Array<{ source: string; total: number; won: number; expected_revenue: number }>;
+  forecast_months: Array<{
+    month: string;
+    label: string;
+    count: number;
+    expected_revenue: number;
+    prorated_revenue: number;
+  }>;
 }
 
 export interface TaxDef {
@@ -992,15 +1212,50 @@ function buildQuery(params?: Record<string, string | number | boolean | undefine
   return qs ? `?${qs}` : "";
 }
 
+const inflightReads = new Map<string, Promise<unknown>>();
+const microReadCache = new Map<string, { exp: number; data: unknown }>();
+
+export function clearApiReadCache(): void {
+  microReadCache.clear();
+  inflightReads.clear();
+}
+
 export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, {
-    ...init,
-    headers: {
-      "Content-Type": "application/json",
-      ...(init?.headers ?? {}),
-    },
-    cache: "no-store",
-  });
+  const method = (init?.method || "GET").toUpperCase();
+  if (method !== "GET") {
+    clearApiReadCache();
+  }
+
+  const ctrl = new AbortController();
+  const timer = typeof setTimeout !== "undefined" ? setTimeout(() => ctrl.abort(), 25_000) : null;
+  const externalSignal = init?.signal;
+  const onExternalAbort = () => ctrl.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) ctrl.abort();
+    else externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+  }
+
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      ...init,
+      signal: ctrl.signal,
+      headers: {
+        "Content-Type": "application/json",
+        ...(init?.headers ?? {}),
+      },
+      cache: "no-store",
+    });
+  } catch (err) {
+    if (err instanceof Error && err.name === "AbortError") {
+      throw new Error("Request timed out. Please try again.");
+    }
+    throw new Error("Network error. Check your connection and retry.");
+  } finally {
+    if (timer) clearTimeout(timer);
+    if (externalSignal) externalSignal.removeEventListener("abort", onExternalAbort);
+  }
+
   const text = await res.text();
   let data: Record<string, unknown> = {};
   try {
@@ -1018,6 +1273,28 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
     throw new Error(msg);
   }
   return data as T;
+}
+
+function cachedRead<T>(key: string, ttlMs: number, loader: () => Promise<T>): Promise<T> {
+  const now = Date.now();
+  const hit = microReadCache.get(key);
+  if (hit && hit.exp > now) {
+    return Promise.resolve(hit.data as T);
+  }
+  const active = inflightReads.get(key);
+  if (active) {
+    return active as Promise<T>;
+  }
+  const promise = loader()
+    .then((data) => {
+      microReadCache.set(key, { exp: Date.now() + ttlMs, data });
+      return data;
+    })
+    .finally(() => {
+      inflightReads.delete(key);
+    });
+  inflightReads.set(key, promise);
+  return promise;
 }
 
 export const api = {
@@ -1039,7 +1316,7 @@ export const api = {
       body: JSON.stringify(body),
     }),
   logout: () => apiFetch<{ logged_out?: boolean }>("/api/auth/logout", { method: "POST" }),
-  me: () => apiFetch<{ user: AuthUser }>("/api/auth/me"),
+  me: () => cachedRead("auth:me", 20_000, () => apiFetch<{ user: AuthUser }>("/api/auth/me")),
   telegramWidgetLogin: (payload: Record<string, unknown>) =>
     apiFetch<{ user: AuthUser; expires_at: string }>("/api/auth/telegram", {
       method: "POST",
@@ -1110,7 +1387,8 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
-  systemStatus: () => apiFetch<SystemStatusResponse>("/api/system/status"),
+  systemStatus: () =>
+    cachedRead("sys:status", 30_000, () => apiFetch<SystemStatusResponse>("/api/system/status")),
 
   // Inventory Engine
   listProducts: (params?: {
@@ -1157,13 +1435,19 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify(body),
     }),
-  listCategories: () => apiFetch<{ data: Category[] }>("/api/proxy/inventory/api/v1/categories"),
+  listCategories: () =>
+    cachedRead("inv:categories", 30_000, () =>
+      apiFetch<{ data: Category[] }>("/api/proxy/inventory/api/v1/categories")
+    ),
   createCategory: (body: { name: string; parent_id?: number | null }) =>
     apiFetch<Category>("/api/proxy/inventory/api/v1/categories", {
       method: "POST",
       body: JSON.stringify(body),
     }),
-  listPricelists: () => apiFetch<{ data: Pricelist[] }>("/api/proxy/inventory/api/v1/pricelists"),
+  listPricelists: () =>
+    cachedRead("inv:pricelists", 30_000, () =>
+      apiFetch<{ data: Pricelist[] }>("/api/proxy/inventory/api/v1/pricelists")
+    ),
   evaluatePrice: (sku: string, qty: number, pricelistId: number) =>
     apiFetch<PriceEval>(
       `/api/proxy/inventory/api/v1/products/${encodeURIComponent(sku)}/price?qty=${qty}&pricelist_id=${pricelistId}`
@@ -1609,9 +1893,14 @@ export const api = {
     apiFetch<{ deleted: boolean }>(`/api/proxy/orders/api/quotation-templates/${id}`, {
       method: "DELETE",
     }),
-  listActivities: (resModel?: string, resId?: string) =>
+  listActivities: (resModel?: string, resId?: string, extra?: { state?: "open" | "done"; mine?: boolean }) =>
     apiFetch<{ data: ActivityItem[] }>(
-      `/api/proxy/orders/api/activities${buildQuery({ res_model: resModel, res_id: resId })}`
+      `/api/proxy/orders/api/activities${buildQuery({
+        res_model: resModel,
+        res_id: resId,
+        state: extra?.state,
+        mine: extra?.mine ? 1 : undefined,
+      })}`
     ),
   createActivity: (body: {
     res_model: string;
@@ -1867,5 +2156,160 @@ export const api = {
     apiFetch<{ value: string }>("/api/proxy/integrations/api/v1/integrations/reveal", {
       method: "POST",
       body: JSON.stringify({ provider, key }),
+    }),
+
+  // CRM Pipeline & External Lead Capture
+  submitPublicInquiry: (body: {
+    name: string;
+    contact_name: string;
+    partner_name?: string;
+    email_from: string;
+    phone?: string;
+    country_code?: string;
+    description?: string;
+    expected_revenue?: number;
+    utm_source?: string;
+    utm_medium?: string;
+    utm_campaign?: string;
+    company_website_hp?: string;
+  }) =>
+    apiFetch<{ reference: string; status: string }>("/api/crm/inquiry", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  getCrmMeta: () =>
+    cachedRead("crm:meta", 15_000, () => apiFetch<CrmMeta>("/api/proxy/orders/api/crm/meta")),
+  listCrmLeads: (params?: {
+    type?: "lead" | "opportunity";
+    won_status?: "pending" | "won" | "lost";
+    active?: "1" | "0" | "all";
+    stage_id?: number;
+    team_id?: number;
+    user_id?: number;
+    partner_id?: number;
+    priority?: number;
+    tag_id?: number;
+    mine?: boolean;
+    unassigned?: boolean;
+    rotting?: boolean;
+    search?: string;
+    page?: number;
+    per_page?: number | "all";
+  }) =>
+    apiFetch<{ data: CrmLead[]; meta: PaginationMeta }>(
+      `/api/proxy/orders/api/crm/leads${buildQuery(params as Record<string, string | number | boolean | undefined>)}`
+    ),
+  getCrmLead: (id: number) => apiFetch<CrmLead>(`/api/proxy/orders/api/crm/leads/${id}`),
+  createCrmLead: (body: Partial<CrmLead> & { name: string; tag_ids?: number[] }) =>
+    apiFetch<CrmLead>("/api/proxy/orders/api/crm/leads", { method: "POST", body: JSON.stringify(body) }),
+  updateCrmLead: (id: number, body: Partial<CrmLead> & { tag_ids?: number[] }) =>
+    apiFetch<CrmLead>(`/api/proxy/orders/api/crm/leads/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+  archiveCrmLead: (id: number) =>
+    apiFetch<{ archived: boolean; id: number }>(`/api/proxy/orders/api/crm/leads/${id}`, { method: "DELETE" }),
+  moveCrmLeadStage: (id: number, stageId: number) =>
+    apiFetch<CrmLead>(`/api/proxy/orders/api/crm/leads/${id}/stage`, {
+      method: "POST",
+      body: JSON.stringify({ stage_id: stageId }),
+    }),
+  markCrmLeadWon: (id: number) =>
+    apiFetch<CrmLead>(`/api/proxy/orders/api/crm/leads/${id}/won`, { method: "POST" }),
+  markCrmLeadLost: (id: number, body: { lost_reason_id?: number | null; lost_feedback?: string }) =>
+    apiFetch<CrmLead>(`/api/proxy/orders/api/crm/leads/${id}/lost`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  restoreCrmLead: (id: number) =>
+    apiFetch<CrmLead>(`/api/proxy/orders/api/crm/leads/${id}/restore`, { method: "POST" }),
+  convertCrmLead: (
+    id: number,
+    body: {
+      action: "convert" | "merge";
+      partner_action: "create" | "exist" | "nothing";
+      partner_id?: number;
+      user_id?: number | null;
+      team_id?: number | null;
+      duplicated_lead_ids?: number[];
+      target_lead_id?: number;
+    }
+  ) =>
+    apiFetch<CrmLead>(`/api/proxy/orders/api/crm/leads/${id}/convert`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  listCrmDuplicates: (id: number) =>
+    apiFetch<{ data: CrmLead[] }>(`/api/proxy/orders/api/crm/leads/${id}/duplicates`),
+  mergeCrmLeads: (leadIds: number[], targetId?: number) =>
+    apiFetch<CrmLead>("/api/proxy/orders/api/crm/leads/merge", {
+      method: "POST",
+      body: JSON.stringify({ lead_ids: leadIds, target_id: targetId }),
+    }),
+  createCrmQuotation: (
+    id: number,
+    body: {
+      template_id?: number;
+      sku?: string;
+      quantity?: number;
+      lines?: Array<{ sku: string; quantity: number; discount?: number }>;
+      note?: string;
+      validity_date?: string;
+    }
+  ) =>
+    apiFetch<{ order_id: number; order_name: string; amount_total: number; opportunity: CrmLead }>(
+      `/api/proxy/orders/api/crm/leads/${id}/quotations`,
+      { method: "POST", body: JSON.stringify(body) }
+    ),
+  launchCrmActivityPlan: (id: number, planId: number) =>
+    apiFetch<{ created: number }>(`/api/proxy/orders/api/crm/leads/${id}/activity-plan`, {
+      method: "POST",
+      body: JSON.stringify({ plan_id: planId }),
+    }),
+  addCrmLeadNote: (id: number, body: { body: string; channel?: "note" | "email"; subject?: string }) =>
+    apiFetch<Record<string, unknown>>(`/api/proxy/orders/api/crm/leads/${id}/notes`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  recomputeCrmProbability: (id: number) =>
+    apiFetch<CrmLead>(`/api/proxy/orders/api/crm/leads/${id}/recompute-probability`, { method: "POST" }),
+  getCrmAnalytics: (params?: { team_id?: number; user_id?: number }) =>
+    apiFetch<CrmAnalytics>(`/api/proxy/orders/api/crm/analytics${buildQuery(params)}`),
+  assignTeamLeads: (teamId: number) =>
+    apiFetch<{ assigned_count: number }>(`/api/proxy/orders/api/crm/teams/${teamId}/assign-leads`, {
+      method: "POST",
+    }),
+  createCrmStage: (body: Partial<CrmStage> & { name: string }) =>
+    apiFetch<CrmStage>("/api/proxy/orders/api/crm/stages", { method: "POST", body: JSON.stringify(body) }),
+  updateCrmStage: (id: number, body: Partial<CrmStage>) =>
+    apiFetch<CrmStage>(`/api/proxy/orders/api/crm/stages/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+  deleteCrmStage: (id: number) =>
+    apiFetch<{ deleted: boolean }>(`/api/proxy/orders/api/crm/stages/${id}`, { method: "DELETE" }),
+  createCrmLostReason: (name: string) =>
+    apiFetch<CrmLostReason>("/api/proxy/orders/api/crm/lost-reasons", { method: "POST", body: JSON.stringify({ name }) }),
+  deleteCrmLostReason: (id: number) =>
+    apiFetch<{ archived: boolean }>(`/api/proxy/orders/api/crm/lost-reasons/${id}`, { method: "DELETE" }),
+  createCrmRecurringPlan: (body: { name: string; number_of_months: number; sequence?: number }) =>
+    apiFetch<CrmRecurringPlan>("/api/proxy/orders/api/crm/recurring-plans", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  deleteCrmRecurringPlan: (id: number) =>
+    apiFetch<{ archived: boolean }>(`/api/proxy/orders/api/crm/recurring-plans/${id}`, { method: "DELETE" }),
+  createCrmTag: (body: { name: string; color?: string }) =>
+    apiFetch<CrmTag>("/api/proxy/orders/api/crm/tags", { method: "POST", body: JSON.stringify(body) }),
+  deleteCrmTag: (id: number) =>
+    apiFetch<{ deleted: boolean }>(`/api/proxy/orders/api/crm/tags/${id}`, { method: "DELETE" }),
+  updateCrmTeam: (
+    id: number,
+    body: Partial<SalesTeam> & {
+      members?: Array<{ user_id: number; assignment_max: number; assignment_optout?: boolean }>;
+    }
+  ) =>
+    apiFetch<SalesTeam>(`/api/proxy/orders/api/crm/teams/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+  updateCrmSettings: (body: Partial<CrmSettingsFlags> & { recompute_pls?: boolean }) =>
+    apiFetch<{ settings: CrmSettingsFlags; recomputed_leads: number }>("/api/proxy/orders/api/crm/settings", {
+      method: "PATCH",
+      body: JSON.stringify(body),
     }),
 };

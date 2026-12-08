@@ -3,12 +3,19 @@
 - **SKU (`default_code`)**: Unique internal reference identifying a stockable product variant.
 - **On-Hand Quantity (`qty_available`)**: Physical units currently stored in internal warehouse locations.
 - **Reserved Quantity (`reserved_quantity`)**: Units locked by confirmed sales orders awaiting delivery.
-- **Free / Available Quantity (`free_qty`)**: Unreserved units immediately available for new orders (`max(0, qty_available - reserved_quantity)`).
+- **Free / Available Quantity (`free_qty`)**: Unreserved units available immediately for new orders (`max(0, qty_available - reserved_quantity)`).
 - **Forecasted Quantity (`virtual_available`)**: `qty_available + incoming_qty - outgoing_qty`.
 - **Reorder Rule (`orderpoint`)**: Stock threshold (`product_min_qty`, `product_max_qty`). When `qty_forecast < product_min_qty`, the SKU triggers a low-stock alert.
 - **Pricelist Rule (`pricelist_item`)**: Tiered pricing rule evaluated by precedence (`applied_on ASC, min_quantity DESC, categ_id DESC, id DESC`) using `fixed`, `discount`, or `markup` with optional rounding, surcharge, and min/max margin clamps.
 - **Quotation (`draft` / `sent`)**: Unconfirmed order with no stock reservation.
-- **Sales Order (`sale`)**: Confirmed order that has reserved stock in `inventory-go` and generated an outbound picking.
+- **Sales Order (`sale`)**: Confirmed order that reserves stock in `inventory-go` and generates an outbound picking.
 - **Locked Order (`locked = true`)**: Confirmed sales order protected against cancellation.
 - **Delivery Status (`delivery_status`)**: `pending`, `started`, `partial`, or `full`, computed from outbound picking completion.
 - **Synced Order (`reports.SyncedOrder`)**: Denormalized copy of order data in `reports-django`, keyed by unique `external_id`.
+- **CRM Lead (`crm.lead` with `type = 'lead'`)**: Unqualified inbound inquiry from the storefront quote form, Telegram `/inquiry`, or manual entry prior to pipeline conversion.
+- **CRM Opportunity (`crm.lead` with `type = 'opportunity'`)**: Qualified commercial deal tracked through ordered pipeline stages on `/crm`.
+- **CRM Stage (`crm.stage`)**: Pipeline step (`New`, `Qualified`, `Proposition`, `Won`) with sort order, optional team scoping, default probability, rotting threshold, and a `is_won` flag.
+- **Prorated Revenue (`prorated_revenue`)**: Expected deal revenue weighted by current win probability (`expected_revenue * probability / 100`).
+- **Expected MRR (`recurring_revenue_monthly`)**: Recurring subscription amount divided by the recurring plan length in months (`recurring_revenue / number_of_months`).
+- **Rotting Deal (`is_rotting`)**: Active pending opportunity whose days in the current stage meet or exceed `rotting_threshold_days`.
+- **Predictive Lead Scoring (`automated_probability`)**: Naive Bayes probability estimated from historical won and lost deals across stage, country, source, email validity, and phone validity.

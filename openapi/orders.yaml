@@ -72,3 +72,85 @@ paths:
       responses:
         "200":
           description: Notification log
+  /api/public/crm/leads:
+    post:
+      summary: Capture external storefront or Telegram sales lead (rate-limited, honeypot protected)
+      responses:
+        "201":
+          description: Lead captured and assigned CRM reference
+  /api/crm/meta:
+    get:
+      summary: Fetch CRM stages, lost reasons, recurring plans, tags, activity plans, teams, and salespeople
+      responses:
+        "200":
+          description: CRM metadata payload
+  /api/crm/leads:
+    get:
+      summary: List CRM leads and opportunities with pipeline/forecast/rotting filters
+      responses:
+        "200":
+          description: Paginated or full CRM leads list
+    post:
+      summary: Create a CRM lead or opportunity
+      responses:
+        "201":
+          description: Created lead or opportunity
+  /api/crm/leads/{id}:
+    get:
+      summary: Inspect single CRM lead/opportunity with messages, orders, and duplicate matches
+      responses:
+        "200":
+          description: Detailed CRM record
+    patch:
+      summary: Update lead/opportunity fields, tags, probability, or closing deadline
+      responses:
+        "200":
+          description: Updated CRM record
+  /api/crm/leads/{id}/stage:
+    post:
+      summary: Move opportunity to target pipeline stage
+      responses:
+        "200":
+          description: Stage updated
+  /api/crm/leads/{id}/won:
+    post:
+      summary: Mark opportunity Won (probability 100%, moves to Won stage)
+      responses:
+        "200":
+          description: Marked Won
+  /api/crm/leads/{id}/lost:
+    post:
+      summary: Mark lead/opportunity Lost with reason and closing feedback
+      responses:
+        "200":
+          description: Marked Lost
+  /api/crm/leads/{id}/restore:
+    post:
+      summary: Restore lost or archived CRM record back to active pipeline
+      responses:
+        "200":
+          description: Restored
+  /api/crm/leads/{id}/convert:
+    post:
+      summary: Convert lead to opportunity with optional customer creation and merge
+      responses:
+        "200":
+          description: Converted opportunity
+  /api/crm/leads/merge:
+    post:
+      summary: Merge duplicate leads/opportunities into one survivor
+      responses:
+        "200":
+          description: Merged opportunity
+  /api/crm/leads/{id}/quotations:
+    post:
+      summary: Create linked Sales Quotation from opportunity and sync expected revenue
+      responses:
+        "201":
+          description: Quotation created
+  /api/crm/analytics:
+    get:
+      summary: CRM pipeline KPIs, stage funnel, lost reasons, team targets, and forecast buckets
+      responses:
+        "200":
+          description: CRM analytics summary

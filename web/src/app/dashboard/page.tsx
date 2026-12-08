@@ -20,6 +20,7 @@ import {
   parseApiError,
   type CategoryShare,
   type CountryShare,
+  type CrmAnalytics,
   type MonthlyOrderPoint,
   type Product,
   type SummaryReport,
@@ -69,6 +70,7 @@ export default function DashboardPage() {
   const [categories, setCategories] = useState<CategoryShare[]>([]);
   const [countries, setCountries] = useState<CountryShare[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
+  const [crmStats, setCrmStats] = useState<CrmAnalytics | null>(null);
   const [selectedSku, setSelectedSku] = useState<Product | null>(null);
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
@@ -78,18 +80,20 @@ export default function DashboardPage() {
     setLoading(true);
     setError("");
     try {
-      const [sumRes, monRes, catRes, ctryRes, prodRes] = await Promise.all([
+      const [sumRes, monRes, catRes, ctryRes, prodRes, crmRes] = await Promise.all([
         api.summary(selectedPeriod),
         api.monthlyOrders(),
         api.topCategories(selectedPeriod),
         api.salesByCountry(selectedPeriod),
         api.listProducts({ per_page: 25, sort: "stock" }),
+        api.getCrmAnalytics().catch(() => null),
       ]);
       setSummary(sumRes);
       setMonthly(monRes.data);
       setCategories(catRes.data);
       setCountries(ctryRes.data);
       setProducts(prodRes.data);
+      setCrmStats(crmRes);
     } catch (err) {
       setError(parseApiError(err, "Failed to load dashboard telemetry"));
     } finally {
@@ -103,7 +107,7 @@ export default function DashboardPage() {
 
   const sseRefreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useServerEvents({
-    events: ["order.confirmed", "order.delivered", "order.cancelled"],
+    events: ["order.confirmed", "order.delivered", "order.cancelled", "crm.lead.created", "crm.lead.won", "crm.lead.lost"],
     onEvent: () => {
       if (sseRefreshTimer.current) clearTimeout(sseRefreshTimer.current);
       sseRefreshTimer.current = setTimeout(() => {
@@ -409,8 +413,40 @@ export default function DashboardPage() {
               </section>
 
               <section className="nd-section space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="label-tech">CRM Pipeline Snapshot</div>
+                  <Link href="/crm" className="label-tech hover:text-[var(--text-display)]">
+                    Open CRM →
+                  </Link>
+                </div>
+                {crmStats ? (
+                  <div className="grid grid-cols-2 gap-2.5 text-xs">
+                    <Link href="/crm" className="p-3 rounded-[10px] border border-[var(--border)] bg-[var(--surface-raised)] hover:border-[var(--border-visible)]">
+                      <div className="label-tech">Pipeline</div>
+                      <div className="font-mono font-bold text-base text-[var(--text-display)] tabular-nums mt-0.5">
+                        ${(crmStats.kpis.expected_pipeline ?? 0).toLocaleString()}
+                      </div>
+                    </Link>
+                    <Link href="/crm?tab=leads" className="p-3 rounded-[10px] border border-[var(--border)] bg-[var(--surface-raised)] hover:border-[var(--border-visible)]">
+                      <div className="label-tech">Open / Win Rate</div>
+                      <div className="font-mono font-bold text-base text-[var(--text-display)] tabular-nums mt-0.5">
+                        {crmStats.kpis.open_opportunities ?? 0} · {crmStats.kpis.win_rate ?? 0}%
+                      </div>
+                    </Link>
+                  </div>
+                ) : (
+                  <div className="text-xs font-mono text-[var(--text-secondary)]">
+                    Track incoming storefront &amp; Telegram inquiries in <Link href="/crm" className="underline">CRM</Link>.
+                  </div>
+                )}
+              </section>
+
+              <section className="nd-section space-y-3">
                 <div className="label-tech">Quick Operations</div>
                 <div className="grid grid-cols-1 gap-2">
+                  <Link href="/crm" className="nd-btn-secondary h-11 justify-center">
+                    CRM Pipeline &amp; Leads
+                  </Link>
                   <Link href="/orders?new=1" className="nd-btn-primary h-11 justify-center">
                     Create Sales Order
                   </Link>

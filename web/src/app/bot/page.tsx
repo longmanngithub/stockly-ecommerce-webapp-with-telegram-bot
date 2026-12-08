@@ -13,6 +13,7 @@ const CUSTOMER_COMMANDS = [
   "/start",
   "/products",
   "/search",
+  "/inquiry",
   "/stock SKU-1",
   "/order SKU-1 1",
   "/myorders",

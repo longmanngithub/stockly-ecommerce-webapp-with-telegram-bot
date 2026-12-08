@@ -10,6 +10,7 @@ use App\Models\Payment;
 use App\Models\SaleOrder;
 use App\Models\User;
 use App\Services\AuditLogger;
+use App\Services\CrmService;
 use App\Services\InventoryClient;
 use App\Services\SmtpMailer;
 use Illuminate\Http\JsonResponse;
@@ -36,10 +37,12 @@ final class InvoiceController extends Controller
             $query->where('payment_state', $payState);
         }
         if ($search = trim((string) $request->query('search', ''))) {
-            $query->where(function ($q) use ($search) {
-                $q->where('name', 'like', "%{$search}%")
-                  ->orWhere('purchase_order_ref', 'like', "%{$search}%")
-                  ->orWhereHas('partner', fn ($pq) => $pq->where('name', 'like', "%{$search}%"));
+            $escaped = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], mb_strtolower($search));
+            $query->where(function ($q) use ($escaped) {
+                $q->whereRaw('LOWER(name) LIKE ?', ["%{$escaped}%"])
+                  ->orWhereRaw('LOWER(COALESCE(purchase_order_ref, \'\')) LIKE ?', ["%{$escaped}%"])
+                  ->orWhereHas('saleOrder', fn ($oq) => $oq->whereRaw('LOWER(name) LIKE ?', ["%{$escaped}%"]))
+                  ->orWhereHas('partner', fn ($pq) => $pq->whereRaw('LOWER(name) LIKE ?', ["%{$escaped}%"]));
             });
         }
 
@@ -130,6 +133,11 @@ final class InvoiceController extends Controller
         }
 
         AuditLogger::record('invoice.created', 'invoice', $inv->name, ['order' => $order->name, 'type' => $type], $request->attributes->get('auth_user'), $request);
+        CrmService::syncOrderLifecycle(
+            $order,
+            'Invoice Created',
+            "Invoice {$inv->name} (\$" . number_format((float) $inv->amount_total, 2) . " {$inv->currency}) created for order {$order->name}."
+        );
 
         return response()->json($this->serializeInvoice($inv->load(['saleOrder', 'partner', 'journal'])), 201);
     }
@@ -244,6 +252,14 @@ final class InvoiceController extends Controller
         $orig->payment_state = 'reversed';
         $orig->save();
 
+        if ($orig->saleOrder) {
+            CrmService::syncOrderLifecycle(
+                $orig->saleOrder,
+                'Credit Note Issued',
+                "Credit note {$credit->name} issued against {$orig->name} (\$" . number_format((float) $credit->amount_total, 2) . ")."
+            );
+        }
+
         AuditLogger::record('invoice.credit_note', 'invoice', $credit->name, ['reversed' => $orig->name], $request->attributes->get('auth_user'), $request);
 
         return response()->json($this->serializeInvoice($credit->load(['saleOrder', 'partner', 'journal'])), 201);
@@ -292,6 +308,15 @@ final class InvoiceController extends Controller
         $inv->payment_method = $method;
         $inv->paid_at = now();
         $inv->save();
+
+        if ($inv->saleOrder) {
+            CrmService::syncOrderLifecycle(
+                $inv->saleOrder,
+                'Invoice Paid',
+                "Invoice {$inv->name} paid in full (\$" . number_format((float) $inv->amount_total, 2) . " via {$method}).",
+                true
+            );
+        }
 
         AuditLogger::record('invoice.paid', 'invoice', $inv->name, ['method' => $method], $request->attributes->get('auth_user'), $request);
         if (($inv->move_type ?? 'out_invoice') === 'out_invoice' && !empty($inv->partner?->email)) {
@@ -378,6 +403,16 @@ final class InvoiceController extends Controller
             $inv->save();
             return $p;
         });
+
+        $inv->load('saleOrder');
+        if ($inv->saleOrder) {
+            CrmService::syncOrderLifecycle(
+                $inv->saleOrder,
+                $inv->payment_state === 'paid' ? 'Invoice Paid' : 'Partial Payment Received',
+                "Payment {$payment->name} (\$" . number_format($amt, 2) . ") applied to {$inv->name}.",
+                true
+            );
+        }
 
         AuditLogger::record('payment.registered', 'invoice', $inv->name, ['payment' => $payment->name, 'amount' => $amt], $request->attributes->get('auth_user'), $request);
 

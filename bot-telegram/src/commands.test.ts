@@ -510,4 +510,51 @@ describe("Telegram Bot Customer & Admin Commands", () => {
     const badLink = await handleBotCommand("/link not-an-email", custCtx, client);
     expect(badLink.setPending).toEqual({ action: "link" });
   });
+
+  it("captures CRM sales inquiry via /inquiry directly and interactively", async () => {
+    const client = makeMockClient();
+    const submitCrmInquiry = vi.fn().mockResolvedValue({ reference: "CRM00018", status: "received" });
+    client.submitCrmInquiry = submitCrmInquiry;
+
+    const ctx = {
+      chatId: "3002",
+      username: "buyer_corp",
+      firstName: "Marcus",
+      identity: {
+        linked: true,
+        is_staff: false,
+        role: "customer",
+        roles: ["customer"],
+        permissions: ["catalog.read"],
+        name: "Marcus Lee",
+        email: "marcus@corp.example",
+        orders_count: 1,
+      },
+    };
+
+    // Interactive prompt when called bare
+    const prompt = await handleBotCommand("/inquiry", ctx, client);
+    expect(prompt.setPending).toEqual({ action: "inquiry" });
+    expect(prompt.text).toContain("Request Quote");
+
+    // Follow-up message captures lead in CRM
+    const captured = await handleBotCommand("Need 25x Phone (4a) Pro for Q1 <script>test</script>", {
+      ...ctx,
+      pendingState: { action: "inquiry" as never, expiresAt: Date.now() + 60_000 },
+    }, client);
+
+    expect(submitCrmInquiry).toHaveBeenCalledWith(expect.objectContaining({
+      telegramChatId: "3002",
+      telegramUsername: "buyer_corp",
+      email: "marcus@corp.example",
+      contactName: "Marcus Lee",
+    }));
+    expect(captured.setPending).toBeNull();
+    expect(captured.text).toContain("CRM00018");
+    expect(captured.text).not.toContain("<script>");
+
+    // Direct inline /inquiry submission
+    const direct = await handleBotCommand("/inquiry Quote for 15 Ear (3a)", ctx, client);
+    expect(direct.text).toContain("CRM00018");
+  });
 });

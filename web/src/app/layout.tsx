@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import Script from "next/script";
 import { TelegramWebAppBootstrap } from "@/components/TelegramWebAppBootstrap";
 import "./globals.css";
 
@@ -37,12 +38,12 @@ export default function RootLayout({
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link
           rel="stylesheet"
           href="https://fonts.googleapis.com/css2?family=Doto:wght@500;700&family=Newsreader:opsz,wght@6..72,400;6..72,500&family=Space+Grotesk:wght@400;500;700&family=Space+Mono:wght@400;700&display=swap"
         />
-        {/* eslint-disable-next-line @next/next/no-sync-scripts */}
-        <script src="https://telegram.org/js/telegram-web-app.js" />
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
       </head>
       <body
@@ -57,6 +58,10 @@ export default function RootLayout({
         className="antialiased"
       >
         <TelegramWebAppBootstrap />
+        <Script
+          src="https://telegram.org/js/telegram-web-app.js"
+          strategy="afterInteractive"
+        />
         {children}
       </body>
     </html>

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { BarChart3, Download, RefreshCw } from "lucide-react";
 import { AppShell } from "@/components/shell/AppShell";
 import { CountryBarsChart, MonthlyOrdersChart } from "@/components/charts/Charts";
@@ -11,6 +12,7 @@ import {
   api,
   parseApiError,
   type CountryShare,
+  type CrmAnalytics,
   type DailySaleRow,
   type MonthlyOrderPoint,
   type Product,
@@ -31,6 +33,7 @@ export default function ReportsPage() {
   const [productSales, setProductSales] = useState<ProductSaleRow[]>([]);
   const [dailyRows, setDailyRows] = useState<DailySaleRow[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
+  const [crmStats, setCrmStats] = useState<CrmAnalytics | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState("");
 
@@ -38,7 +41,7 @@ export default function ReportsPage() {
     setLoading(true);
     setError("");
     try {
-      const [sumRes, monRes, ctryRes, psRes, dsRes, prodRes] = await Promise.all([
+      const [sumRes, monRes, ctryRes, psRes, dsRes, prodRes, crmRes] = await Promise.all([
         api.summary(period),
         api.monthlyOrders(),
         api.salesByCountry(period),
@@ -49,6 +52,7 @@ export default function ReportsPage() {
           sku: skuFilter || undefined,
         }),
         api.listProducts({ per_page: 50 }),
+        api.getCrmAnalytics().catch(() => null),
       ]);
       setSummary(sumRes);
       setMonthly(monRes.data);
@@ -56,6 +60,7 @@ export default function ReportsPage() {
       setProductSales(psRes.data);
       setDailyRows(Array.isArray(dsRes) ? dsRes : []);
       setProducts(prodRes.data);
+      setCrmStats(crmRes);
     } catch (err) {
       setError(parseApiError(err, "Unable to fetch analytics data"));
     } finally {
@@ -177,6 +182,48 @@ export default function ReportsPage() {
               </div>
             ))}
           </SkeletonBox>
+
+          {crmStats && (
+            <section className="nd-card p-5 flex flex-wrap items-center justify-between gap-4">
+              <div className="space-y-1">
+                <div className="label-tech">CRM Pipeline &amp; Conversion Telemetry</div>
+                <div className="flex flex-wrap items-baseline gap-4 font-mono text-xs text-[var(--text-secondary)]">
+                  <span>
+                    Expected:{" "}
+                    <strong className="text-[var(--text-display)]">
+                      ${(crmStats.kpis.expected_pipeline ?? 0).toLocaleString()}
+                    </strong>
+                  </span>
+                  <span>
+                    Prorated:{" "}
+                    <strong className="text-[var(--text-display)]">
+                      ${(crmStats.kpis.prorated_pipeline ?? 0).toLocaleString()}
+                    </strong>
+                  </span>
+                  <span>
+                    Win Rate:{" "}
+                    <strong className="text-[var(--text-display)]">
+                      {crmStats.kpis.win_rate ?? 0}%
+                    </strong>
+                  </span>
+                  <span>
+                    Open Deals:{" "}
+                    <strong className="text-[var(--text-display)]">
+                      {crmStats.kpis.open_opportunities ?? 0}
+                    </strong>
+                  </span>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Link href="/crm?tab=forecast" className="nd-btn-secondary h-9 min-h-[36px] px-3 text-xs">
+                  Forecast →
+                </Link>
+                <Link href="/crm?tab=reporting" className="nd-btn-primary h-9 min-h-[36px] px-3 text-xs">
+                  CRM Analytics →
+                </Link>
+              </div>
+            </section>
+          )}
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
             <section className="lg:col-span-8 nd-section space-y-3">

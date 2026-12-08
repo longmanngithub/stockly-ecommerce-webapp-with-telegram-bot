@@ -32,6 +32,7 @@ class StoreOrderRequest extends FormRequest
             'pricelist_id' => ['nullable', 'integer', 'min:1'],
             'template_id' => ['nullable', 'integer', 'exists:quotation_templates,id'],
             'sales_team_id' => ['nullable', 'integer', 'exists:sales_teams,id'],
+            'opportunity_id' => ['nullable', 'integer', 'exists:crm_leads,id'],
             'payment_term_id' => ['nullable', 'integer', 'exists:payment_terms,id'],
             'fiscal_position_id' => ['nullable', 'integer', 'exists:fiscal_positions,id'],
             'invoicing_policy' => ['nullable', 'string', 'in:ordered,delivered'],

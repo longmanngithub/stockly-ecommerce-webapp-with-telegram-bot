@@ -21,16 +21,20 @@ final class RoleManagementController extends Controller
             Permission::updateOrCreate(['key' => $p['key']], $p);
         }
         $parentMap = RbacCatalog::parentMap();
-        $rows = Permission::orderBy('group')->orderBy('key')->get()->map(function (Permission $p) use ($parentMap) {
-            return [
-                'id' => $p->id,
-                'key' => $p->key,
-                'group' => $p->group,
-                'parent' => $parentMap[$p->key] ?? null,
-                'label' => $p->label,
-                'description' => $p->description,
-            ];
-        });
+        $orderMap = array_flip(array_column(RbacCatalog::PERMISSIONS, 'key'));
+        $rows = Permission::all()
+            ->sortBy(fn (Permission $p) => $orderMap[$p->key] ?? PHP_INT_MAX)
+            ->values()
+            ->map(function (Permission $p) use ($parentMap) {
+                return [
+                    'id' => $p->id,
+                    'key' => $p->key,
+                    'group' => $p->group,
+                    'parent' => $parentMap[$p->key] ?? null,
+                    'label' => $p->label,
+                    'description' => $p->description,
+                ];
+            });
         return response()->json(['data' => $rows]);
     }
 

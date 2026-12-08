@@ -32,6 +32,7 @@ class SaleOrder extends Model
         'client_order_ref',
         'salesperson_id',
         'sales_team_id',
+        'opportunity_id',
         'payment_term_id',
         'fiscal_position_id',
         'invoicing_policy',
@@ -64,6 +65,11 @@ class SaleOrder extends Model
     public function salesTeam(): BelongsTo
     {
         return $this->belongsTo(SalesTeam::class);
+    }
+
+    public function opportunity(): BelongsTo
+    {
+        return $this->belongsTo(CrmLead::class, 'opportunity_id');
     }
 
     public function invoices(): HasMany

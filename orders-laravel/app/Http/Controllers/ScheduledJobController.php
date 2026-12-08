@@ -7,6 +7,7 @@ use App\Models\AuthToken;
 use App\Models\SaleOrder;
 use App\Models\ScheduledJob;
 use App\Services\AuditLogger;
+use App\Services\CrmService;
 use App\Services\TelegramNotifier;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -21,6 +22,8 @@ final class ScheduledJobController extends Controller
             ['code' => 'expire_quotations', 'name' => 'Expire Overdue Draft Quotations', 'interval_minutes' => 1440],
             ['code' => 'sync_analytics', 'name' => 'Sync Orders to Reporting Warehouse', 'interval_minutes' => 15],
             ['code' => 'cleanup_tokens', 'name' => 'Purge Expired Auth Tokens & Login Codes', 'interval_minutes' => 720],
+            ['code' => 'crm_recompute_scoring', 'name' => 'Recompute CRM Predictive Lead Scores', 'interval_minutes' => 1440],
+            ['code' => 'crm_auto_assign', 'name' => 'Auto-Assign Unassigned CRM Leads to Teams', 'interval_minutes' => 60],
         ];
         foreach ($defaults as $d) {
             ScheduledJob::firstOrCreate(['code' => $d['code']], $d);
@@ -29,7 +32,7 @@ final class ScheduledJobController extends Controller
         return response()->json(['data' => ScheduledJob::orderBy('id')->get()]);
     }
 
-    public function run(string $code, Request $request): JsonResponse
+    public function run(string $code, Request $request, CrmService $crm): JsonResponse
     {
         $job = ScheduledJob::where('code', $code)->firstOrFail();
         $secret = trim((string) config('services.internal_secret', ''));
@@ -84,6 +87,12 @@ final class ScheduledJobController extends Controller
             } elseif ($code === 'cleanup_tokens') {
                 $deleted = AuthToken::where('expires_at', '<', now())->delete();
                 $output = "Purged {$deleted} expired tokens";
+            } elseif ($code === 'crm_recompute_scoring') {
+                $count = $crm->recomputeAllAutomatedProbabilities();
+                $output = "Recomputed PLS probability for {$count} open CRM leads/opportunities";
+            } elseif ($code === 'crm_auto_assign') {
+                $res = $crm->assignUnassignedLeads();
+                $output = 'Assigned ' . ($res['assigned_count'] ?? 0) . ' unassigned CRM leads across teams';
             }
         } catch (\Throwable $e) {
             $status = 'error';

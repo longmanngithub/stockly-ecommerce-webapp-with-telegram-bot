@@ -38,6 +38,7 @@ import {
 } from "lucide-react";
 import { SlideDrawer } from "@/components/ui/SlideDrawer";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { InquiryModal } from "@/components/shop/InquiryModal";
 import { StripePaymentModal, type StripeModalState } from "@/components/shop/StripePaymentModal";
 import { useInfiniteScroll } from "@/hooks/useInfiniteScroll";
 import { acquireScrollLock, releaseScrollLock } from "@/lib/scrollLock";
@@ -299,6 +300,7 @@ export default function ShopPage() {
   const [megaSearch, setMegaSearch] = useState("");
   const [megaSearchFocused, setMegaSearchFocused] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [inquiryOpen, setInquiryOpen] = useState(false);
   const [mobileSubMenu, setMobileSubMenu] = useState<HoverMenuKey | null>(null);
   const [mobileSearch, setMobileSearch] = useState("");
   const [mobileNavDirection, setMobileNavDirection] = useState<"forward" | "back" | null>(null);
@@ -1444,7 +1446,7 @@ export default function ShopPage() {
                 )}
               </div>
 
-              <div className="pt-4 mt-6 border-t border-black/10 flex items-center justify-between text-[11px] font-mono uppercase text-black/80">
+              <div className="pt-4 mt-6 border-t border-black/10 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono uppercase text-black/80">
                 <button
                   type="button"
                   onClick={() => {
@@ -1455,6 +1457,18 @@ export default function ShopPage() {
                   }}
                 >
                   MY ORDERS ({orders.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    setMobileSubMenu(null);
+                    setMobileSearch("");
+                    setInquiryOpen(true);
+                  }}
+                  className="hover:underline"
+                >
+                  REQUEST QUOTE
                 </button>
                 {isStaff && (
                   <button
@@ -1949,6 +1963,15 @@ export default function ShopPage() {
               <ShoppingBag className="w-4 h-4" />
             </button>
 
+            <button
+              type="button"
+              onClick={() => setInquiryOpen(true)}
+              className="w-full h-12 px-4 rounded-[6px] bg-white/[0.06] hover:bg-white/[0.1] flex items-center justify-between font-mono text-xs uppercase text-white/90"
+            >
+              <span>B2B / REQUEST QUOTE</span>
+              <SlidersHorizontal className="w-4 h-4" />
+            </button>
+
             <Link
               href={user ? "/account" : "/login?next=/"}
               className="w-full h-12 px-4 rounded-[6px] bg-white/[0.06] hover:bg-white/[0.1] flex items-center justify-between font-mono text-xs uppercase text-white/90"
@@ -1974,6 +1997,9 @@ export default function ShopPage() {
             </button>
             <button type="button" onClick={() => setAccountOpen(true)} className="hover:text-white">
               MY ORDERS
+            </button>
+            <button type="button" onClick={() => setInquiryOpen(true)} className="hover:text-white">
+              REQUEST QUOTE
             </button>
           </div>
           <div className="flex items-center gap-5">
@@ -2780,6 +2806,8 @@ export default function ShopPage() {
           await Promise.all([fetchShopPage(1, false), loadAccountAndOrders()]);
         }}
       />
+
+      <InquiryModal open={inquiryOpen} onClose={() => setInquiryOpen(false)} />
 
       {/* Unused lucide check guard */}
       <span className="sr-only" aria-hidden="true">

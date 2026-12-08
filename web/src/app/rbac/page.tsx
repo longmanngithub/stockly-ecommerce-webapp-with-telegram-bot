@@ -45,53 +45,141 @@ const ROLE_COLORS = [
   "#D71921",
 ];
 
-const MODULE_META: Record<string, { title: string; subtitle: string; order: number }> = {
+type DomainSection = "CORE" | "PROCUREMENT" | "REVENUE" | "SYSTEM";
+
+const DOMAIN_TABS: Array<{ key: "ALL" | DomainSection; label: string }> = [
+  { key: "ALL", label: "All Domains" },
+  { key: "CORE", label: "Core" },
+  { key: "PROCUREMENT", label: "Procurement" },
+  { key: "REVENUE", label: "Revenue & CRM" },
+  { key: "SYSTEM", label: "System" },
+];
+
+const MODULE_META: Record<
+  string,
+  { domain: DomainSection; domainLabel: string; title: string; subtitle: string; order: number }
+> = {
   catalog: {
+    domain: "CORE",
+    domainLabel: "CORE WORKSPACES",
     title: "Catalog & Pricing",
     subtitle: "Products, SKUs, categories, variants, and retail pricelists",
     order: 1,
   },
   inventory: {
+    domain: "CORE",
+    domainLabel: "CORE WORKSPACES",
     title: "Inventory & Warehouse",
     subtitle: "Stock quants, transfers, cycle adjustments, scrap, and reorder rules",
     order: 2,
   },
   purchasing: {
+    domain: "PROCUREMENT",
+    domainLabel: "PROCUREMENT",
     title: "Procurement & Suppliers",
     subtitle: "Vendor directory, purchase orders, RFQs, and inbound replenishment",
     order: 3,
   },
-  sales: {
-    title: "Sales & Invoicing",
-    subtitle: "Quotations, sales order fulfillment, deliveries, locks, and billing",
+  crm: {
+    domain: "REVENUE",
+    domainLabel: "REVENUE & CRM",
+    title: "CRM Pipeline & Leads",
+    subtitle: "Leads inbox, opportunities, stages, scoring, and revenue forecast",
     order: 4,
   },
-  accounting: {
-    title: "Accounting & Finance",
-    subtitle: "Gateway payments, tax rules, journals, bills, and refunds",
+  sales: {
+    domain: "REVENUE",
+    domainLabel: "REVENUE & CRM",
+    title: "Sales Orders & Quotes",
+    subtitle: "Quotations, order confirmations, deliveries, locks, and cancellations",
     order: 5,
   },
-  contacts: {
-    title: "Directory & Partners",
-    subtitle: "Customer and supplier profiles and Telegram identities",
+  accounting: {
+    domain: "REVENUE",
+    domainLabel: "REVENUE & CRM",
+    title: "Invoicing & Accounting",
+    subtitle: "Customer invoices, vendor bills, payments, journals, taxes, and refunds",
     order: 6,
   },
-  reports: {
-    title: "Analytics & Exports",
-    subtitle: "Revenue telemetry, daily sales metrics, and CSV exports",
+  contacts: {
+    domain: "REVENUE",
+    domainLabel: "REVENUE & CRM",
+    title: "Contacts Directory",
+    subtitle: "Customer and supplier profiles and linked Telegram identities",
     order: 7,
   },
-  users: {
-    title: "Users & RBAC Governance",
-    subtitle: "Staff invitations, role memberships, and custom policy rules",
+  reports: {
+    domain: "REVENUE",
+    domainLabel: "REVENUE & CRM",
+    title: "Analytics & Reports",
+    subtitle: "Revenue telemetry, daily sales metrics, warehouse sync, and CSV exports",
     order: 8,
   },
-  system: {
-    title: "System & Automation",
-    subtitle: "Telegram bot operations, audit logs, SMTP settings, and onboarding",
+  users: {
+    domain: "SYSTEM",
+    domainLabel: "SYSTEM & GOVERNANCE",
+    title: "Staff, Customers & RBAC",
+    subtitle: "Staff invitations, role memberships, user accounts, and custom policy rules",
     order: 9,
   },
+  system: {
+    domain: "SYSTEM",
+    domainLabel: "SYSTEM & GOVERNANCE",
+    title: "System, Bot & Audit",
+    subtitle: "Telegram bot operations, audit logs, integrations vault, settings, and setup",
+    order: 10,
+  },
 };
+
+interface PermissionNode {
+  perm: PermissionDef;
+  children: PermissionNode[];
+}
+
+function buildPermissionTree(allGroupPerms: PermissionDef[], q: string): PermissionNode[] {
+  const byKey = new Map(allGroupPerms.map((p) => [p.key, p]));
+  const childrenByParent = new Map<string, PermissionDef[]>();
+
+  for (const p of allGroupPerms) {
+    const parentKey = p.parent && byKey.has(p.parent) ? p.parent : "__root__";
+    const list = childrenByParent.get(parentKey) || [];
+    list.push(p);
+    childrenByParent.set(parentKey, list);
+  }
+
+  function makeNode(perm: PermissionDef): PermissionNode {
+    const kids = (childrenByParent.get(perm.key) || []).map(makeNode);
+    return { perm, children: kids };
+  }
+
+  function filterNode(node: PermissionNode, parentMatched: boolean): PermissionNode | null {
+    const p = node.perm;
+    const selfMatch =
+      !q ||
+      p.label.toLowerCase().includes(q) ||
+      p.key.toLowerCase().includes(q) ||
+      (p.description || "").toLowerCase().includes(q);
+    if (parentMatched || selfMatch) {
+      return {
+        perm: p,
+        children: node.children
+          .map((c) => filterNode(c, true))
+          .filter(Boolean) as PermissionNode[],
+      };
+    }
+    const filteredKids = node.children
+      .map((c) => filterNode(c, false))
+      .filter(Boolean) as PermissionNode[];
+    if (filteredKids.length === 0) return null;
+    return { perm: p, children: filteredKids };
+  }
+
+  const roots = (childrenByParent.get("__root__") || []).map(makeNode);
+  if (!q) return roots;
+  return roots
+    .map((n) => filterNode(n, false))
+    .filter(Boolean) as PermissionNode[];
+}
 
 type RoleTab = "permissions" | "display" | "members";
 
@@ -118,6 +206,7 @@ export default function RbacPage() {
   const [draftColor, setDraftColor] = useState("#2563EB");
   const [draftPerms, setDraftPerms] = useState<string[]>([]);
   const [permQuery, setPermQuery] = useState("");
+  const [domainFilter, setDomainFilter] = useState<"ALL" | DomainSection>("ALL");
   const [collapsedModules, setCollapsedModules] = useState<Record<string, boolean>>({});
   const [memberSearch, setMemberSearch] = useState("");
 
@@ -194,7 +283,7 @@ export default function RbacPage() {
     );
   }, [selectedRole, draftName, draftDesc, draftColor, draftPerms]);
 
-  // Build hierarchical coarse modules -> parent rules -> indented fine-grain child rules
+  // Build hierarchical domain -> module -> recursive permission tree
   const moduleGroups = useMemo(() => {
     const q = permQuery.trim().toLowerCase();
     const byGroup: Record<string, PermissionDef[]> = {};
@@ -204,50 +293,25 @@ export default function RbacPage() {
     }
 
     return Object.entries(byGroup)
-      .sort(([a], [b]) => (MODULE_META[a]?.order ?? 99) - (MODULE_META[b]?.order ?? 99))
       .map(([group, allGroupPerms]) => {
-        const keySet = new Set(allGroupPerms.map((p) => p.key));
-        const topLevel = allGroupPerms.filter(
-          (p) => !p.parent || !keySet.has(p.parent)
-        );
-
-        const tree = topLevel
-          .map((parent) => {
-            const children = allGroupPerms.filter((p) => p.parent === parent.key);
-            if (!q) return { parent, children };
-
-            const parentMatches =
-              parent.label.toLowerCase().includes(q) ||
-              parent.key.toLowerCase().includes(q) ||
-              (parent.description || "").toLowerCase().includes(q) ||
-              (MODULE_META[group]?.title || group).toLowerCase().includes(q);
-            const matchedChildren = parentMatches
-              ? children
-              : children.filter(
-                  (c) =>
-                    c.label.toLowerCase().includes(q) ||
-                    c.key.toLowerCase().includes(q) ||
-                    (c.description || "").toLowerCase().includes(q)
-                );
-
-            if (!parentMatches && matchedChildren.length === 0) return null;
-            return { parent, children: matchedChildren };
-          })
-          .filter(Boolean) as Array<{ parent: PermissionDef; children: PermissionDef[] }>;
-
-        return {
-          group,
-          meta: MODULE_META[group] ?? {
-            title: `${group.toUpperCase()} ACCESS`,
-            subtitle: "",
-            order: 99,
-          },
-          allPerms: allGroupPerms,
-          tree,
+        const meta = MODULE_META[group] ?? {
+          domain: "SYSTEM" as DomainSection,
+          domainLabel: "SYSTEM & GOVERNANCE",
+          title: `${group.toUpperCase()} ACCESS`,
+          subtitle: "",
+          order: 99,
         };
+        const titleMatches =
+          !q ||
+          meta.title.toLowerCase().includes(q) ||
+          meta.subtitle.toLowerCase().includes(q) ||
+          meta.domainLabel.toLowerCase().includes(q);
+        const tree = buildPermissionTree(allGroupPerms, titleMatches ? "" : q);
+        return { group, meta, allPerms: allGroupPerms, tree };
       })
-      .filter((m) => m.tree.length > 0);
-  }, [permissions, permQuery]);
+      .filter((m) => (domainFilter === "ALL" || m.meta.domain === domainFilter) && m.tree.length > 0)
+      .sort((a, b) => a.meta.order - b.meta.order);
+  }, [permissions, permQuery, domainFilter]);
 
   const filteredMembers = useMemo(() => {
     const members = selectedRole?.members ?? [];
@@ -272,23 +336,36 @@ export default function RbacPage() {
     if (!selectedRole || selectedRole.is_system) return;
     setDraftPerms((prev) => {
       const next = new Set(prev);
+      const byKey = new Map(allInGroup.map((p) => [p.key, p]));
       if (next.has(perm.key)) {
-        // Turning off a parent permission also turns off its fine-grain children
-        next.delete(perm.key);
-        for (const child of allInGroup) {
-          if (child.parent === perm.key) {
-            next.delete(child.key);
+        // Recursively turn off this permission and all descendant fine-grain rules
+        const queue = [perm.key];
+        while (queue.length > 0) {
+          const cur = queue.shift()!;
+          next.delete(cur);
+          for (const candidate of allInGroup) {
+            if (candidate.parent === cur) {
+              queue.push(candidate.key);
+            }
           }
         }
       } else {
-        // Turning on a fine-grain child also ensures its parent permission is enabled
-        next.add(perm.key);
-        if (perm.parent && allInGroup.some((g) => g.key === perm.parent)) {
-          next.add(perm.parent);
+        // Recursively turn on this permission and any required ancestor rules
+        let cur: PermissionDef | undefined = perm;
+        while (cur) {
+          next.add(cur.key);
+          cur = cur.parent ? byKey.get(cur.parent) : undefined;
         }
       }
       return Array.from(next);
     });
+  }
+
+  function applyReadOnlyPreset() {
+    if (!selectedRole || selectedRole.is_system) return;
+    setDraftPerms(
+      permissions.filter((p) => p.key.endsWith(".read")).map((p) => p.key)
+    );
   }
 
   function toggleWholeModule(allInGroup: PermissionDef[], enable: boolean) {
@@ -624,45 +701,89 @@ export default function RbacPage() {
                         </div>
                       )}
 
-                      {/* Search & Disclosure Toolbar */}
-                      <div className="flex flex-wrap items-center justify-between gap-3">
-                        <div className="relative flex-1 min-w-[220px]">
-                          <Search className="w-4 h-4 text-[var(--text-secondary)] absolute left-3.5 top-3.5" />
-                          <input
-                            value={permQuery}
-                            onChange={(e) => setPermQuery(e.target.value)}
-                            placeholder="Search coarse modules or fine-grain keys..."
-                            aria-label="Search permissions"
-                            className="h-11 w-full pl-10 pr-8 rounded-[8px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-xs font-mono text-[var(--text-display)]"
-                          />
-                          {permQuery && (
+                      {/* Search, Domain Filter Pills & Quick Presets */}
+                      <div className="space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2.5">
+                          <div className="relative flex-1 min-w-[220px]">
+                            <Search className="w-4 h-4 text-[var(--text-secondary)] absolute left-3.5 top-3.5" />
+                            <input
+                              value={permQuery}
+                              onChange={(e) => setPermQuery(e.target.value)}
+                              placeholder="Search modules, actions, or keys..."
+                              aria-label="Search permissions"
+                              className="h-11 w-full pl-10 pr-8 rounded-[8px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-xs font-mono text-[var(--text-display)]"
+                            />
+                            {permQuery && (
+                              <button
+                                type="button"
+                                aria-label="Clear permission filter"
+                                onClick={() => setPermQuery("")}
+                                className="absolute right-3 top-3.5 text-[var(--text-secondary)] hover:text-[var(--text-display)]"
+                              >
+                                <X className="w-4 h-4" />
+                              </button>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            {!selectedRole.is_system && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={applyReadOnlyPreset}
+                                  className="nd-btn-secondary h-11 px-3.5 text-[11px]"
+                                >
+                                  Read-Only Preset
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setDraftPerms([])}
+                                  className="nd-btn-secondary h-11 px-3.5 text-[11px]"
+                                >
+                                  Clear All
+                                </button>
+                              </>
+                            )}
                             <button
                               type="button"
-                              aria-label="Clear permission filter"
-                              onClick={() => setPermQuery("")}
-                              className="absolute right-3 top-3.5 text-[var(--text-secondary)] hover:text-[var(--text-display)]"
+                              onClick={toggleExpandAll}
+                              className="nd-btn-secondary h-11 px-4 text-[11px]"
                             >
-                              <X className="w-4 h-4" />
+                              {allCollapsed ? "Expand All" : "Collapse All"}
                             </button>
-                          )}
+                          </div>
                         </div>
-                        <button
-                          type="button"
-                          onClick={toggleExpandAll}
-                          className="nd-btn-secondary h-11 px-4 text-[11px]"
-                        >
-                          {allCollapsed ? "Expand All" : "Collapse All"}
-                        </button>
+
+                        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                          {DOMAIN_TABS.map((d) => {
+                            const active = domainFilter === d.key;
+                            return (
+                              <button
+                                key={d.key}
+                                type="button"
+                                onClick={() => setDomainFilter(d.key)}
+                                className={`h-8 px-3 rounded-full text-[11px] font-mono uppercase tracking-[0.06em] whitespace-nowrap shrink-0 transition-colors ${
+                                  active
+                                    ? "bg-[var(--surface-invert)] text-[var(--text-on-invert)]"
+                                    : "border border-[var(--border-visible)] text-[var(--text-secondary)] hover:text-[var(--text-display)]"
+                                }`}
+                              >
+                                {d.label}
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
 
-                      {/* Hierarchical Coarse -> Fine-Grain Permission Modules */}
+                      {/* Hierarchical Domain -> Coarse Module -> Recursive Fine-Grain Permission Tree */}
                       {moduleGroups.length === 0 ? (
                         <div className="py-10 text-center font-mono text-xs text-[var(--text-secondary)]">
                           [NO MATCHING PERMISSIONS]
                         </div>
                       ) : (
                         <div className="space-y-4">
-                          {moduleGroups.map(({ group, meta, allPerms, tree }) => {
+                          {moduleGroups.map(({ group, meta, allPerms, tree }, idx) => {
+                            const showDomainHeading =
+                              idx === 0 || moduleGroups[idx - 1].meta.domain !== meta.domain;
                             const grantedCount = allPerms.filter((p) =>
                               draftPerms.includes(p.key)
                             ).length;
@@ -681,155 +802,166 @@ export default function RbacPage() {
                               ? "MIXED"
                               : "OFF";
 
-                            return (
+                            const renderChildNodes = (nodes: PermissionNode[], depth: number): React.ReactNode => (
                               <div
-                                key={group}
-                                className="rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface)] overflow-hidden"
+                                className={`${
+                                  depth === 1 ? "ml-4 sm:ml-6" : "ml-6 sm:ml-8"
+                                } pl-4 border-l border-[var(--border-visible)] space-y-1.5 pt-1`}
                               >
-                                {/* Coarse Module Header */}
-                                <div className="px-4 py-3.5 bg-[var(--surface-raised)] flex items-center justify-between gap-4 border-b border-[var(--border)]">
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      setCollapsedModules((prev) => ({
-                                        ...prev,
-                                        [group]: !prev[group],
-                                      }))
-                                    }
-                                    aria-expanded={!isCollapsed}
-                                    className="flex items-start gap-2.5 text-left min-w-0 flex-1"
-                                  >
-                                    {isCollapsed ? (
-                                      <ChevronRight className="w-4 h-4 mt-0.5 text-[var(--text-secondary)] shrink-0" />
-                                    ) : (
-                                      <ChevronDown className="w-4 h-4 mt-0.5 text-[var(--text-display)] shrink-0" />
-                                    )}
-                                    <div className="min-w-0">
-                                      <div className="flex flex-wrap items-center gap-2">
-                                        <span className="font-mono text-xs uppercase tracking-[0.08em] text-[var(--text-display)] font-semibold">
-                                          {meta.title}
-                                        </span>
-                                        <span className="font-mono text-[11px] text-[var(--text-secondary)] tabular-nums">
-                                          [{grantedCount}/{allPerms.length}]
-                                        </span>
-                                      </div>
-                                      {meta.subtitle && (
-                                        <div className="text-xs text-[var(--text-secondary)] mt-0.5 truncate">
-                                          {meta.subtitle}
-                                        </div>
-                                      )}
-                                    </div>
-                                  </button>
-
-                                  <div className="flex items-center gap-3 shrink-0">
-                                    <span className="hidden sm:inline font-mono text-[10px] uppercase tracking-[0.08em] text-[var(--text-secondary)]">
-                                      {statusWord}
-                                    </span>
-                                    <ToggleSwitch
-                                      size="md"
-                                      checked={allEnabled}
-                                      indeterminate={partiallyEnabled}
-                                      disabled={selectedRole.is_system}
-                                      ariaLabel={`Toggle all ${meta.title} permissions`}
-                                      onChange={(nextVal) => toggleWholeModule(allPerms, nextVal)}
-                                    />
-                                  </div>
-                                </div>
-
-                                {/* Expanded Fine-Grain Permissions Tree */}
-                                {!isCollapsed && (
-                                  <div className="divide-y divide-[var(--border)]">
-                                    {tree.map(({ parent, children }) => {
-                                      const parentChecked = draftPerms.includes(parent.key);
-                                      return (
-                                        <div key={parent.key} className="px-4 py-3 space-y-2">
-                                          {/* Level 1: Coarse / Base Capability Row */}
-                                          <div className="min-h-[44px] flex items-center justify-between gap-4">
-                                            <div className="min-w-0 flex-1">
-                                              <div className="flex flex-wrap items-center gap-2">
-                                                <span className="text-sm font-medium text-[var(--text-display)]">
-                                                  {parent.label}
-                                                </span>
-                                                <code className="text-[11px] font-mono text-[var(--text-secondary)]">
-                                                  {parent.key}
-                                                </code>
-                                              </div>
-                                              {parent.description && (
-                                                <div className="text-xs text-[var(--text-secondary)] mt-0.5">
-                                                  {parent.description}
-                                                </div>
-                                              )}
-                                            </div>
-
-                                            <div className="flex items-center gap-2.5 shrink-0">
-                                              <span className="text-[10px] font-mono uppercase text-[var(--text-disabled)] w-7 text-right">
-                                                {parentChecked ? "ON" : "OFF"}
+                                {nodes.map((node) => {
+                                  const child = node.perm;
+                                  const childChecked = draftPerms.includes(child.key);
+                                  return (
+                                    <div key={child.key} className="space-y-1.5">
+                                      <div className="min-h-[40px] py-1.5 flex items-center justify-between gap-4">
+                                        <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                                          <span
+                                            aria-hidden="true"
+                                            className="mt-2.5 w-3 h-px bg-[var(--border-visible)] shrink-0"
+                                          />
+                                          <div className="min-w-0">
+                                            <div className="flex flex-wrap items-center gap-2">
+                                              <span className="text-[13px] text-[var(--text-primary)]">
+                                                {child.label}
                                               </span>
-                                              <ToggleSwitch
-                                                size="md"
-                                                checked={parentChecked}
-                                                disabled={selectedRole.is_system}
-                                                ariaLabel={parent.label}
-                                                onChange={() => togglePermWithHierarchy(parent, allPerms)}
-                                              />
+                                              <code className="text-[10px] font-mono text-[var(--text-disabled)]">
+                                                {child.key}
+                                              </code>
                                             </div>
+                                            {child.description && (
+                                              <div className="text-[11px] text-[var(--text-secondary)]">
+                                                {child.description}
+                                              </div>
+                                            )}
                                           </div>
-
-                                          {/* Level 2: Indented Fine-Grain Action Rules */}
-                                          {children.length > 0 && (
-                                            <div className="ml-4 sm:ml-6 pl-4 border-l border-[var(--border-visible)] space-y-1.5 pt-1">
-                                              {children.map((child) => {
-                                                const childChecked = draftPerms.includes(child.key);
-                                                return (
-                                                  <div
-                                                    key={child.key}
-                                                    className="min-h-[40px] py-1.5 flex items-center justify-between gap-4"
-                                                  >
-                                                    <div className="flex items-start gap-2.5 min-w-0 flex-1">
-                                                      <span
-                                                        aria-hidden="true"
-                                                        className="mt-2.5 w-3 h-px bg-[var(--border-visible)] shrink-0"
-                                                      />
-                                                      <div className="min-w-0">
-                                                        <div className="flex flex-wrap items-center gap-2">
-                                                          <span className="text-[13px] text-[var(--text-primary)]">
-                                                            {child.label}
-                                                          </span>
-                                                          <code className="text-[10px] font-mono text-[var(--text-disabled)]">
-                                                            {child.key}
-                                                          </code>
-                                                        </div>
-                                                        {child.description && (
-                                                          <div className="text-[11px] text-[var(--text-secondary)]">
-                                                            {child.description}
-                                                          </div>
-                                                        )}
-                                                      </div>
-                                                    </div>
-
-                                                    <div className="flex items-center gap-2.5 shrink-0">
-                                                      <span className="text-[10px] font-mono uppercase text-[var(--text-disabled)] w-7 text-right">
-                                                        {childChecked ? "ON" : "OFF"}
-                                                      </span>
-                                                      <ToggleSwitch
-                                                        size="sm"
-                                                        checked={childChecked}
-                                                        disabled={selectedRole.is_system}
-                                                        ariaLabel={child.label}
-                                                        onChange={() => togglePermWithHierarchy(child, allPerms)}
-                                                      />
-                                                    </div>
-                                                  </div>
-                                                );
-                                              })}
-                                            </div>
-                                          )}
                                         </div>
-                                      );
-                                    })}
+
+                                        <div className="flex items-center gap-2.5 shrink-0">
+                                          <span className="text-[10px] font-mono uppercase text-[var(--text-disabled)] w-7 text-right">
+                                            {childChecked ? "ON" : "OFF"}
+                                          </span>
+                                          <ToggleSwitch
+                                            size="sm"
+                                            checked={childChecked}
+                                            disabled={selectedRole.is_system}
+                                            ariaLabel={child.label}
+                                            onChange={() => togglePermWithHierarchy(child, allPerms)}
+                                          />
+                                        </div>
+                                      </div>
+                                      {node.children.length > 0 && renderChildNodes(node.children, depth + 1)}
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            );
+
+                            return (
+                              <React.Fragment key={group}>
+                                {showDomainHeading && (
+                                  <div className="pt-2 first:pt-0 text-[10px] font-mono uppercase tracking-[0.12em] text-[var(--text-disabled)]">
+                                    {meta.domainLabel}
                                   </div>
                                 )}
-                              </div>
+                                <div className="rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface)] overflow-hidden">
+                                  {/* Coarse Module Header */}
+                                  <div className="px-4 py-3.5 bg-[var(--surface-raised)] flex items-center justify-between gap-4 border-b border-[var(--border)]">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setCollapsedModules((prev) => ({
+                                          ...prev,
+                                          [group]: !prev[group],
+                                        }))
+                                      }
+                                      aria-expanded={!isCollapsed}
+                                      className="flex items-start gap-2.5 text-left min-w-0 flex-1"
+                                    >
+                                      {isCollapsed ? (
+                                        <ChevronRight className="w-4 h-4 mt-0.5 text-[var(--text-secondary)] shrink-0" />
+                                      ) : (
+                                        <ChevronDown className="w-4 h-4 mt-0.5 text-[var(--text-display)] shrink-0" />
+                                      )}
+                                      <div className="min-w-0">
+                                        <div className="flex flex-wrap items-center gap-2">
+                                          <span className="font-mono text-xs uppercase tracking-[0.08em] text-[var(--text-display)] font-semibold">
+                                            {meta.title}
+                                          </span>
+                                          <span className="font-mono text-[11px] text-[var(--text-secondary)] tabular-nums">
+                                            [{grantedCount}/{allPerms.length}]
+                                          </span>
+                                        </div>
+                                        {meta.subtitle && (
+                                          <div className="text-xs text-[var(--text-secondary)] mt-0.5 truncate">
+                                            {meta.subtitle}
+                                          </div>
+                                        )}
+                                      </div>
+                                    </button>
+
+                                    <div className="flex items-center gap-3 shrink-0">
+                                      <span className="hidden sm:inline font-mono text-[10px] uppercase tracking-[0.08em] text-[var(--text-secondary)]">
+                                        {statusWord}
+                                      </span>
+                                      <ToggleSwitch
+                                        size="md"
+                                        checked={allEnabled}
+                                        indeterminate={partiallyEnabled}
+                                        disabled={selectedRole.is_system}
+                                        ariaLabel={`Toggle all ${meta.title} permissions`}
+                                        onChange={(nextVal) => toggleWholeModule(allPerms, nextVal)}
+                                      />
+                                    </div>
+                                  </div>
+
+                                  {/* Expanded Recursive Fine-Grain Permissions Tree */}
+                                  {!isCollapsed && (
+                                    <div className="divide-y divide-[var(--border)]">
+                                      {tree.map(({ perm: parent, children }) => {
+                                        const parentChecked = draftPerms.includes(parent.key);
+                                        return (
+                                          <div key={parent.key} className="px-4 py-3 space-y-2">
+                                            {/* Level 1: Coarse / Base Capability Row */}
+                                            <div className="min-h-[44px] flex items-center justify-between gap-4">
+                                              <div className="min-w-0 flex-1">
+                                                <div className="flex flex-wrap items-center gap-2">
+                                                  <span className="text-sm font-medium text-[var(--text-display)]">
+                                                    {parent.label}
+                                                  </span>
+                                                  <code className="text-[11px] font-mono text-[var(--text-secondary)]">
+                                                    {parent.key}
+                                                  </code>
+                                                </div>
+                                                {parent.description && (
+                                                  <div className="text-xs text-[var(--text-secondary)] mt-0.5">
+                                                    {parent.description}
+                                                  </div>
+                                                )}
+                                              </div>
+
+                                              <div className="flex items-center gap-2.5 shrink-0">
+                                                <span className="text-[10px] font-mono uppercase text-[var(--text-disabled)] w-7 text-right">
+                                                  {parentChecked ? "ON" : "OFF"}
+                                                </span>
+                                                <ToggleSwitch
+                                                  size="md"
+                                                  checked={parentChecked}
+                                                  disabled={selectedRole.is_system}
+                                                  ariaLabel={parent.label}
+                                                  onChange={() => togglePermWithHierarchy(parent, allPerms)}
+                                                />
+                                              </div>
+                                            </div>
+
+                                            {/* Level 2+: Recursive Fine-Grain Action Rules */}
+                                            {children.length > 0 && renderChildNodes(children, 1)}
+                                          </div>
+                                        );
+                                      })}
+                                    </div>
+                                  )}
+                                </div>
+                              </React.Fragment>
                             );
                           })}
                         </div>

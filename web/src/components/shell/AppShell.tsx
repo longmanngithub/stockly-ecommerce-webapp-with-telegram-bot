@@ -2,6 +2,7 @@
 
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { usePathname, useRouter } from "next/navigation";
 import {
   Activity,
@@ -17,8 +18,6 @@ import {
   Monitor,
   Moon,
   Package,
-  PanelLeftClose,
-  PanelLeftOpen,
   Plug,
   Receipt,
   RefreshCw,
@@ -28,18 +27,22 @@ import {
   ShoppingBag,
   Store,
   Sun,
+  Target,
   Truck,
   User,
   UserCheck,
   Users,
-  X,
 } from "lucide-react";
 import { api, type AuthUser, type SystemStatusResponse } from "@/lib/api";
 import { acquireScrollLock, releaseScrollLock } from "@/lib/scrollLock";
 import { BrandLogo } from "@/components/ui/BrandLogo";
-import { CommandPalette } from "@/components/ui/CommandPalette";
 import { SlideDrawer } from "@/components/ui/SlideDrawer";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+
+const CommandPalette = dynamic(
+  () => import("@/components/ui/CommandPalette").then((m) => m.CommandPalette),
+  { ssr: false }
+);
 
 let savedSidebarScrollTop = 0;
 
@@ -59,6 +62,7 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/catalog", label: "Catalog", short: "Catalog", group: "CORE", icon: Package, permission: "catalog.read" },
   { href: "/inventory", label: "Inventory", short: "Stock", group: "CORE", icon: Box, permission: "inventory.read" },
   { href: "/purchasing", label: "Purchasing", short: "Supply", group: "PROCUREMENT", icon: Truck, permission: "suppliers.read" },
+  { href: "/crm", label: "CRM", short: "CRM", group: "REVENUE", icon: Target, permission: "crm.read" },
   { href: "/orders", label: "Sales & Quotes", short: "Orders", group: "REVENUE", icon: ShoppingBag, permission: "orders.read" },
   { href: "/invoicing", label: "Invoicing", short: "Invoices", group: "REVENUE", icon: Receipt, permission: "invoices.read" },
   { href: "/contacts", label: "Contacts", short: "Contacts", group: "REVENUE", icon: Contact, permission: "orders.read" },
@@ -86,14 +90,12 @@ export function AppShell({
 }) {
   const pathname = usePathname();
   const router = useRouter();
-  const [collapsed, setCollapsed] = useState(false);
+  const [sidebarHovered, setSidebarHovered] = useState(false);
   const [themePref, setThemePref] = useState<ThemePref>("system");
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [statusOpen, setStatusOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
-  const [statusQuery, setStatusQuery] = useState("");
-  const [accountQuery, setAccountQuery] = useState("");
   const [user, setUser] = useState<AuthUser | null>(null);
   const [sysStatus, setSysStatus] = useState<SystemStatusResponse | null>(null);
   const [sysLoading, setSysLoading] = useState(false);
@@ -127,8 +129,6 @@ export function AppShell({
 
   useEffect(() => {
     try {
-      const col = localStorage.getItem("stockly-sidebar-collapsed");
-      if (col === "true") setCollapsed(true);
       const saved = localStorage.getItem("stockly-theme") as ThemePref | null;
       if (saved === "light" || saved === "dark" || saved === "system") {
         setThemePref(saved);
@@ -175,14 +175,17 @@ export function AppShell({
           router.replace(`/login?next=${encodeURIComponent(pathname || "/")}`);
         }
       });
-    api
-      .systemStatus()
-      .then((res) => {
-        if (active) setSysStatus(res);
-      })
-      .catch(() => {});
+    const statusTimer = window.setTimeout(() => {
+      api
+        .systemStatus()
+        .then((res) => {
+          if (active) setSysStatus(res);
+        })
+        .catch(() => {});
+    }, 350);
     return () => {
       active = false;
+      window.clearTimeout(statusTimer);
     };
   }, [pathname, router]);
 
@@ -203,19 +206,15 @@ export function AppShell({
     function onDocClick(e: MouseEvent) {
       if (statusRef.current && !statusRef.current.contains(e.target as Node)) {
         setStatusOpen(false);
-        setStatusQuery("");
       }
       if (accountRef.current && !accountRef.current.contains(e.target as Node)) {
         setAccountOpen(false);
-        setAccountQuery("");
       }
     }
     function onEsc(e: KeyboardEvent) {
       if (e.key === "Escape") {
         setStatusOpen(false);
         setAccountOpen(false);
-        setStatusQuery("");
-        setAccountQuery("");
       }
     }
     document.addEventListener("mousedown", onDocClick);
@@ -287,155 +286,177 @@ export function AppShell({
     user.onboarding_completed === false &&
     pathname !== "/onboarding";
 
+  const expanded = sidebarHovered;
+
   return (
     <div className="min-h-screen flex bg-[var(--black)] text-[var(--text-primary)]">
-      {/* Desktop Sticky Sidebar — clean non-overlapping header in both expanded and collapsed modes */}
-      <aside
-        className={`hidden md:flex sticky top-0 h-screen shrink-0 flex-col justify-between border-r border-[var(--border)] bg-[var(--black)] transition-[width] duration-250 ease-[cubic-bezier(0.16,1,0.3,1)] ${
-          collapsed ? "w-[74px]" : "w-[232px]"
-        }`}
+      {/* Desktop Hover-to-Expand Sidebar Rail — fixed 72px placeholder avoids main layout shift */}
+      <div
+        className="hidden md:block w-[72px] shrink-0 relative"
+        onMouseLeave={() => setSidebarHovered(false)}
       >
-        <div
-          ref={sidebarScrollRef}
-          onScroll={(e) => {
-            if (restoringSidebarScrollRef.current) return;
-            const top = e.currentTarget.scrollTop;
-            savedSidebarScrollTop = top;
-            try {
-              sessionStorage.setItem("stockly-sidebar-scroll", String(top));
-            } catch {
-              // ignore storage errors
+        <aside
+          onMouseEnter={() => setSidebarHovered(true)}
+          onFocusCapture={() => setSidebarHovered(true)}
+          onBlurCapture={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+              setSidebarHovered(false);
             }
           }}
-          className="p-3.5 space-y-5 overflow-y-auto"
+          aria-label="Workspace sidebar"
+          className={`fixed left-0 top-0 bottom-0 z-40 flex flex-col justify-between border-r border-[var(--border)] bg-[var(--black)]/95 backdrop-blur-md transition-[width,box-shadow] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] overflow-hidden ${
+            expanded ? "w-[236px] shadow-[12px_0_36px_rgba(0,0,0,0.32)]" : "w-[72px]"
+          }`}
         >
           <div
-            className={
-              collapsed
-                ? "flex flex-col items-center gap-2.5 pb-3 border-b border-[var(--border)]"
-                : "flex flex-row items-center justify-between gap-2 pb-3 border-b border-[var(--border)]"
-            }
-          >
-            <Link href="/" className="flex items-center gap-2.5 min-w-0 shrink-0">
-              <BrandLogo className="w-9 h-9 rounded-full object-contain shrink-0" />
-              {!collapsed && (
-                <div className="min-w-0">
-                  <div className="font-doto text-lg leading-none text-[var(--text-display)] tracking-[0.04em]">
-                    STOCKLY
-                  </div>
-                </div>
-              )}
-            </Link>
-            <button
-              type="button"
-              onClick={() =>
-                setCollapsed((c) => {
-                  const next = !c;
-                  try {
-                    localStorage.setItem("stockly-sidebar-collapsed", String(next));
-                  } catch {
-                    // ignore
-                  }
-                  return next;
-                })
+            ref={sidebarScrollRef}
+            onScroll={(e) => {
+              if (restoringSidebarScrollRef.current) return;
+              const top = e.currentTarget.scrollTop;
+              savedSidebarScrollTop = top;
+              try {
+                sessionStorage.setItem("stockly-sidebar-scroll", String(top));
+              } catch {
+                // ignore storage errors
               }
-              aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-              className="w-8 h-8 rounded-full border border-[var(--border-visible)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-display)] hover:border-[var(--text-display)] shrink-0"
-            >
-              {collapsed ? (
-                <PanelLeftOpen className="w-4 h-4" />
-              ) : (
-                <PanelLeftClose className="w-4 h-4" />
-              )}
-            </button>
-          </div>
+            }}
+            className="flex-1 min-h-0 px-3 py-3.5 space-y-4 overflow-y-auto overscroll-contain"
+          >
+            <div className="pb-3 border-b border-[var(--border)]">
+              <Link
+                href="/"
+                onClick={() => setSidebarHovered(false)}
+                className="h-9 flex items-center px-1.5 gap-2.5 min-w-0"
+              >
+                <BrandLogo className="w-9 h-9 rounded-full object-contain shrink-0" />
+                <span
+                  className={`font-doto text-lg leading-none text-[var(--text-display)] tracking-[0.04em] whitespace-nowrap transition-opacity duration-150 ${
+                    expanded ? "opacity-100" : "opacity-0 pointer-events-none"
+                  }`}
+                >
+                  STOCKLY
+                </span>
+              </Link>
+            </div>
 
-          <nav aria-label="Primary navigation" className="space-y-4">
-            {groups.map((grp) => {
-              const items = visibleNav.filter((i) => i.group === grp);
-              if (items.length === 0) return null;
-              return (
-                <div key={grp} className="space-y-1">
-                  {!collapsed && (
-                    <div className="px-3 pb-1 text-[10px] font-mono uppercase tracking-[0.1em] text-[var(--text-disabled)]">
-                      {grp}
-                    </div>
-                  )}
-                  {items.map((item) => {
-                    const Icon = item.icon;
-                    const active =
-                      item.href === "/"
-                        ? pathname === "/"
-                        : pathname.startsWith(item.href);
-                    return (
-                      <Link
-                        key={item.href}
-                        href={item.href}
-                        title={collapsed ? item.label : undefined}
-                        className={`flex items-center ${
-                          collapsed ? "justify-center px-0" : "gap-3 px-3"
-                        } h-10 rounded-full text-sm transition-all duration-150 ease-[cubic-bezier(0.16,1,0.3,1)] active:scale-[0.98] ${
-                          active
-                            ? "bg-[var(--surface-invert)] text-[var(--text-on-invert)] font-medium"
-                            : "text-[var(--text-secondary)] hover:text-[var(--text-display)] hover:bg-[var(--surface)]"
+            <nav aria-label="Primary navigation" className="space-y-3">
+              {groups.map((grp, grpIdx) => {
+                const items = visibleNav.filter((i) => i.group === grp);
+                if (items.length === 0) return null;
+                return (
+                  <div key={grp} className="space-y-1">
+                    <div className="h-6 px-3 flex items-center overflow-hidden">
+                      <span
+                        className={`text-[10px] font-mono leading-none uppercase tracking-[0.1em] text-[var(--text-disabled)] whitespace-nowrap transition-opacity duration-150 ${
+                          expanded ? "opacity-100" : "opacity-0 w-0 overflow-hidden"
                         }`}
                       >
-                        <Icon className="w-4 h-4 shrink-0" />
-                        {!collapsed && (
-                          <span className="flex-1 truncate">{item.label}</span>
-                        )}
-                        {!collapsed && item.href === "/inventory" && lowStockCount > 0 && (
-                          <span className="px-1.5 py-0.5 rounded-full bg-[var(--accent)] text-white text-[10px] font-mono tabular-nums">
-                            {lowStockCount}
+                        {grp}
+                      </span>
+                      {!expanded && grpIdx > 0 && (
+                        <span className="block w-full h-px bg-[var(--border)]" />
+                      )}
+                    </div>
+                    {items.map((item) => {
+                      const Icon = item.icon;
+                      const active =
+                        item.href === "/"
+                          ? pathname === "/"
+                          : pathname.startsWith(item.href);
+                      return (
+                        <Link
+                          key={item.href}
+                          href={item.href}
+                          onClick={() => setSidebarHovered(false)}
+                          title={!expanded ? item.label : undefined}
+                          className={`relative flex items-center px-4 gap-3 h-10 rounded-full text-sm transition-colors duration-150 ease-[cubic-bezier(0.16,1,0.3,1)] active:scale-[0.98] ${
+                            active
+                              ? "bg-[var(--surface-invert)] text-[var(--text-on-invert)] font-medium"
+                              : "text-[var(--text-secondary)] hover:text-[var(--text-display)] hover:bg-[var(--surface)]"
+                          }`}
+                        >
+                          <Icon className="w-4 h-4 shrink-0" />
+                          <span
+                            className={`flex-1 truncate whitespace-nowrap transition-opacity duration-150 ${
+                              expanded ? "opacity-100" : "opacity-0 pointer-events-none"
+                            }`}
+                          >
+                            {item.label}
                           </span>
-                        )}
-                      </Link>
-                    );
-                  })}
-                </div>
-              );
-            })}
-          </nav>
-        </div>
+                          {!expanded && item.href === "/inventory" && lowStockCount > 0 && (
+                            <span className="absolute right-2.5 top-2.5 w-1.5 h-1.5 rounded-full bg-[var(--accent)]" />
+                          )}
+                          {expanded && item.href === "/inventory" && lowStockCount > 0 && (
+                            <span className="px-1.5 py-0.5 rounded-full bg-[var(--accent)] text-white text-[10px] leading-none font-mono tabular-nums">
+                              {lowStockCount}
+                            </span>
+                          )}
+                        </Link>
+                      );
+                    })}
+                  </div>
+                );
+              })}
+            </nav>
+          </div>
 
-        <div className="p-3.5 border-t border-[var(--border)] space-y-1.5 shrink-0">
-          {user?.role === "super_admin" && user.onboarding_completed === false && !collapsed && (
+          <div className="p-3 border-t border-[var(--border)] space-y-1.5 shrink-0">
+            {user?.role === "super_admin" && user.onboarding_completed === false && (
+              <Link
+                href="/onboarding"
+                onClick={() => setSidebarHovered(false)}
+                title={!expanded ? "Setup Wizard" : undefined}
+                className={`flex items-center px-4 gap-3 h-9 rounded-full border text-[11px] font-mono uppercase tracking-[0.06em] whitespace-nowrap overflow-hidden ${
+                  pathname === "/onboarding"
+                    ? "border-[var(--accent)] text-[var(--accent)] bg-[var(--accent-subtle)]"
+                    : "border-[var(--border-visible)] text-[var(--text-secondary)] hover:text-[var(--text-display)]"
+                }`}
+              >
+                <Compass className="w-4 h-4 shrink-0" />
+                <span
+                  className={`truncate transition-opacity duration-150 ${
+                    expanded ? "opacity-100" : "opacity-0 pointer-events-none"
+                  }`}
+                >
+                  Setup Wizard
+                </span>
+              </Link>
+            )}
+
             <Link
-              href="/onboarding"
-              className={`flex items-center gap-2.5 px-3 h-9 rounded-full border text-[11px] font-mono uppercase tracking-[0.06em] ${
-                pathname === "/onboarding"
-                  ? "border-[var(--accent)] text-[var(--accent)] bg-[var(--accent-subtle)]"
-                  : "border-[var(--border-visible)] text-[var(--text-secondary)] hover:text-[var(--text-display)]"
-              }`}
+              href="/"
+              onClick={() => setSidebarHovered(false)}
+              title={!expanded ? "Customer Shop" : undefined}
+              className="flex items-center px-4 gap-3 h-10 rounded-full border border-[var(--border-visible)] text-xs font-mono uppercase tracking-[0.06em] text-[var(--text-primary)] hover:border-[var(--text-display)] overflow-hidden"
             >
-              <Compass className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">Setup Wizard</span>
+              <Store className="w-4 h-4 shrink-0 text-[var(--accent)]" />
+              <span
+                className={`truncate whitespace-nowrap transition-opacity duration-150 ${
+                  expanded ? "opacity-100" : "opacity-0 pointer-events-none"
+                }`}
+              >
+                Customer Shop
+              </span>
             </Link>
-          )}
 
-          <Link
-            href="/"
-            title={collapsed ? "Customer Shop" : undefined}
-            className={`flex items-center ${
-              collapsed ? "justify-center px-0" : "gap-3 px-3"
-            } h-10 rounded-full border border-[var(--border-visible)] text-xs font-mono uppercase tracking-[0.06em] text-[var(--text-primary)] hover:border-[var(--text-display)]`}
-          >
-            <Store className="w-4 h-4 shrink-0 text-[var(--accent)]" />
-            {!collapsed && <span className="truncate">Customer Shop</span>}
-          </Link>
-
-          {!collapsed && (
             <button
               type="button"
               onClick={handleLogout}
-              className="w-full flex items-center gap-3 px-3 h-9 rounded-full text-xs font-mono uppercase tracking-[0.06em] text-[var(--text-secondary)] hover:text-[var(--accent)] transition-colors"
+              title={!expanded ? "Sign Out" : undefined}
+              className="w-full flex items-center px-4 gap-3 h-9 rounded-full text-xs font-mono uppercase tracking-[0.06em] text-[var(--text-secondary)] hover:text-[var(--accent)] transition-colors whitespace-nowrap overflow-hidden"
             >
-              <LogOut className="w-3.5 h-3.5 shrink-0" />
-              <span>Sign Out</span>
+              <LogOut className="w-4 h-4 shrink-0" />
+              <span
+                className={`transition-opacity duration-150 ${
+                  expanded ? "opacity-100" : "opacity-0 pointer-events-none"
+                }`}
+              >
+                Sign Out
+              </span>
             </button>
-          )}
-        </div>
-      </aside>
+          </div>
+        </aside>
+      </div>
 
       {/* Main Column */}
       <div className="flex-1 min-w-0 flex flex-col">
@@ -490,10 +511,8 @@ export function AppShell({
               <button
                 type="button"
                 onClick={() => {
-                  setStatusOpen((s) => {
-                    if (s) setStatusQuery("");
-                    return !s;
-                  });
+                  setAccountOpen(false);
+                  setStatusOpen((s) => !s);
                 }}
                 aria-expanded={statusOpen}
                 aria-label="System health status"
@@ -527,47 +546,16 @@ export function AppShell({
                       <RefreshCw className={`w-3.5 h-3.5 ${sysLoading ? "animate-spin" : ""}`} />
                     </button>
                   </div>
-                  <div className="px-2.5 py-1.5 rounded-[8px] border border-[var(--border)] bg-[var(--surface-raised)] flex items-center gap-2">
-                    <Search className="w-3.5 h-3.5 text-[var(--text-secondary)] shrink-0" />
-                    <input
-                      type="text"
-                      value={statusQuery}
-                      onChange={(e) => setStatusQuery(e.target.value)}
-                      placeholder="Filter services..."
-                      aria-label="Filter service health"
-                      className="w-full min-w-0 bg-transparent text-xs font-mono text-[var(--text-display)] placeholder:text-[var(--text-disabled)] focus:outline-none"
-                    />
-                    {statusQuery && (
-                      <button
-                        type="button"
-                        aria-label="Clear service filter"
-                        onClick={() => setStatusQuery("")}
-                        className="text-[var(--text-secondary)] hover:text-[var(--text-display)]"
-                      >
-                        <X className="w-3 h-3" />
-                      </button>
-                    )}
-                  </div>
-                  <div className="space-y-1.5 max-h-60 overflow-y-auto">
-                    {(() => {
-                      const q = statusQuery.trim().toLowerCase();
-                      const filteredServices = (sysStatus?.services || []).filter(
-                        (svc) =>
-                          !q ||
-                          svc.label.toLowerCase().includes(q) ||
-                          svc.key.toLowerCase().includes(q)
-                      );
-                      if (filteredServices.length === 0) {
-                        return (
-                          <div className="px-3 py-3 text-[11px] font-mono text-[var(--text-secondary)] text-center">
-                            No matching services
-                          </div>
-                        );
-                      }
-                      return filteredServices.map((svc) => (
+                  <div className="space-y-1.5 max-h-64 overflow-y-auto">
+                    {(sysStatus?.services || []).length === 0 ? (
+                      <div className="px-3 py-3 text-[11px] font-mono text-[var(--text-secondary)] text-center">
+                        Checking services...
+                      </div>
+                    ) : (
+                      (sysStatus?.services || []).map((svc) => (
                         <div
                           key={svc.key}
-                          className="px-3 py-2 rounded-[8px] border border-[var(--border)] flex items-center justify-between gap-2 text-xs transition-colors hover:border-[var(--border-visible)]"
+                          className="px-3 py-2 rounded-[8px] border border-[var(--border)] flex items-center justify-between gap-2 text-xs"
                         >
                           <div className="flex items-center gap-2">
                             <span
@@ -581,8 +569,8 @@ export function AppShell({
                             {svc.healthy ? `${svc.latency_ms}ms` : `ERR ${svc.status}`}
                           </span>
                         </div>
-                      ));
-                    })()}
+                      ))
+                    )}
                   </div>
                 </div>
               )}
@@ -592,10 +580,8 @@ export function AppShell({
               <button
                 type="button"
                 onClick={() => {
-                  setAccountOpen((s) => {
-                    if (s) setAccountQuery("");
-                    return !s;
-                  });
+                  setStatusOpen(false);
+                  setAccountOpen((s) => !s);
                 }}
                 aria-expanded={accountOpen}
                 aria-label="Account menu"
@@ -621,7 +607,7 @@ export function AppShell({
               {accountOpen && (
                 <div
                   data-scroll-lock-allow="true"
-                  className="absolute right-0 mt-2 w-68 rounded-[14px] border border-[var(--border-visible)] bg-[var(--surface)] p-4 space-y-3 z-50 anim-popover-in overscroll-contain max-h-[82vh] overflow-y-auto"
+                  className="absolute right-0 mt-2 w-64 rounded-[14px] border border-[var(--border-visible)] bg-[var(--surface)] p-4 space-y-3 z-50 anim-popover-in overscroll-contain max-h-[82vh] overflow-y-auto"
                 >
                   <div className="pb-3 border-b border-[var(--border)] space-y-1">
                     <div className="text-sm font-medium text-[var(--text-display)] truncate">
@@ -637,135 +623,70 @@ export function AppShell({
                     )}
                   </div>
 
-                  <div className="px-2.5 py-1.5 rounded-[8px] border border-[var(--border)] bg-[var(--surface-raised)] flex items-center gap-2">
-                    <Search className="w-3.5 h-3.5 text-[var(--text-secondary)] shrink-0" />
-                    <input
-                      type="text"
-                      value={accountQuery}
-                      onChange={(e) => setAccountQuery(e.target.value)}
-                      placeholder="Search account & theme..."
-                      aria-label="Search account options"
-                      className="w-full min-w-0 bg-transparent text-xs font-mono text-[var(--text-display)] placeholder:text-[var(--text-disabled)] focus:outline-none"
-                    />
-                    {accountQuery && (
-                      <button
-                        type="button"
-                        aria-label="Clear account search"
-                        onClick={() => setAccountQuery("")}
-                        className="text-[var(--text-secondary)] hover:text-[var(--text-display)]"
-                      >
-                        <X className="w-3 h-3" />
-                      </button>
-                    )}
+                  <div className="space-y-1.5">
+                    <div className="label-tech">Appearance</div>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {(
+                        [
+                          { id: "system", label: "Auto", icon: Monitor },
+                          { id: "light", label: "Light", icon: Sun },
+                          { id: "dark", label: "Dark", icon: Moon },
+                        ] as const
+                      ).map((item) => {
+                        const Icon = item.icon;
+                        const active = themePref === item.id;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => applyTheme(item.id)}
+                            className={`h-9 rounded-[8px] border text-[11px] font-mono flex items-center justify-center gap-1 transition-all duration-150 ${
+                              active
+                                ? "bg-[var(--surface-invert)] text-[var(--text-on-invert)] border-[var(--surface-invert)]"
+                                : "border-[var(--border)] text-[var(--text-secondary)] hover:text-[var(--text-display)]"
+                            }`}
+                          >
+                            <Icon className="w-3 h-3" />
+                            <span>{item.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
 
-                  {(() => {
-                    const q = accountQuery.trim().toLowerCase();
-                    const themeOptions = (
-                      [
-                        { id: "system", label: "Auto", icon: Monitor },
-                        { id: "light", label: "Light", icon: Sun },
-                        { id: "dark", label: "Dark", icon: Moon },
-                      ] as const
-                    ).filter(
-                      (item) =>
-                        !q ||
-                        item.label.toLowerCase().includes(q) ||
-                        "appearance theme".includes(q)
-                    );
-
-                    const navLinks = [
+                  <div className="pt-2 border-t border-[var(--border)] space-y-1">
+                    {[
                       { href: "/account", label: "Account Settings", show: true },
-                      {
-                        href: "/settings",
-                        label: "Store Settings",
-                        show: canSee("settings.manage"),
-                      },
-                      {
-                        href: "/integrations",
-                        label: "Integrations Vault",
-                        show: canSee("integrations.manage"),
-                      },
+                      { href: "/settings", label: "Store Settings", show: canSee("settings.manage") },
+                      { href: "/integrations", label: "Integrations Vault", show: canSee("integrations.manage") },
                       {
                         href: "/onboarding",
                         label: "Setup Wizard",
                         show: user?.role === "super_admin" && user.onboarding_completed === false,
                       },
                       { href: "/", label: "Customer Shop", show: true },
-                    ].filter(
-                      (l) => l.show && (!q || l.label.toLowerCase().includes(q))
-                    );
-
-                    const showSignOut = !q || "sign out logout".includes(q);
-
-                    if (themeOptions.length === 0 && navLinks.length === 0 && !showSignOut) {
-                      return (
-                        <div className="py-3 text-center text-[11px] font-mono text-[var(--text-secondary)]">
-                          No matching account actions
-                        </div>
-                      );
-                    }
-
-                    return (
-                      <>
-                        {themeOptions.length > 0 && (
-                          <div className="space-y-1.5">
-                            <div className="label-tech">Appearance</div>
-                            <div className="grid grid-cols-3 gap-1.5">
-                              {themeOptions.map((item) => {
-                                const Icon = item.icon;
-                                const active = themePref === item.id;
-                                return (
-                                  <button
-                                    key={item.id}
-                                    type="button"
-                                    onClick={() => applyTheme(item.id)}
-                                    className={`h-9 rounded-[8px] border text-[11px] font-mono flex items-center justify-center gap-1 transition-all duration-150 ${
-                                      active
-                                        ? "bg-[var(--surface-invert)] text-[var(--text-on-invert)] border-[var(--surface-invert)]"
-                                        : "border-[var(--border)] text-[var(--text-secondary)] hover:text-[var(--text-display)]"
-                                    }`}
-                                  >
-                                    <Icon className="w-3 h-3" />
-                                    <span>{item.label}</span>
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        )}
-
-                        {(navLinks.length > 0 || showSignOut) && (
-                          <div className="pt-2 border-t border-[var(--border)] space-y-1">
-                            {navLinks.map((lnk) => (
-                              <Link
-                                key={lnk.href}
-                                href={lnk.href}
-                                onClick={() => {
-                                  setAccountOpen(false);
-                                  setAccountQuery("");
-                                }}
-                                className="flex items-center justify-between px-2.5 h-9 rounded-[8px] text-xs font-mono text-[var(--text-primary)] hover:bg-[var(--surface-raised)] transition-colors"
-                              >
-                                <span>{lnk.label}</span>
-                                <ChevronRight className="w-3.5 h-3.5" />
-                              </Link>
-                            ))}
-                            {showSignOut && (
-                              <button
-                                type="button"
-                                onClick={handleLogout}
-                                className="w-full flex items-center justify-between px-2.5 h-9 rounded-[8px] text-xs font-mono text-[var(--accent)] hover:bg-[var(--accent-subtle)] transition-colors"
-                              >
-                                <span>Sign Out</span>
-                                <LogOut className="w-3.5 h-3.5" />
-                              </button>
-                            )}
-                          </div>
-                        )}
-                      </>
-                    );
-                  })()}
+                    ]
+                      .filter((l) => l.show)
+                      .map((lnk) => (
+                        <Link
+                          key={lnk.href}
+                          href={lnk.href}
+                          onClick={() => setAccountOpen(false)}
+                          className="flex items-center justify-between px-2.5 h-9 rounded-[8px] text-xs font-mono text-[var(--text-primary)] hover:bg-[var(--surface-raised)] transition-colors"
+                        >
+                          <span>{lnk.label}</span>
+                          <ChevronRight className="w-3.5 h-3.5" />
+                        </Link>
+                      ))}
+                    <button
+                      type="button"
+                      onClick={handleLogout}
+                      className="w-full flex items-center justify-between px-2.5 h-9 rounded-[8px] text-xs font-mono text-[var(--accent)] hover:bg-[var(--accent-subtle)] transition-colors"
+                    >
+                      <span>Sign Out</span>
+                      <LogOut className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
               )}
             </div>

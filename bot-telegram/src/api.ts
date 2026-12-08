@@ -142,6 +142,14 @@ export interface StocklyClient {
   createCutLuyPayment?(orderRef: string, chatId: string): Promise<CutLuyPaymentDTO>;
   createStripeCheckout?(orderRef: string, chatId: string): Promise<StripeCheckoutDTO>;
   getPaymentStatus?(orderRef: string, chatId: string, refresh?: boolean): Promise<PaymentStatusDTO>;
+  submitCrmInquiry?(params: {
+    contactName: string;
+    message: string;
+    telegramChatId: string;
+    telegramUsername?: string;
+    email?: string;
+    phone?: string;
+  }): Promise<{ reference: string; status: string }>;
 }
 
 async function fetchJson<T>(url: string, init?: RequestInit, internalSecret?: string): Promise<T> {
@@ -315,6 +323,24 @@ export function createHttpStocklyClient(urls?: {
       return call<PaymentStatusDTO>(
         `${ordersUrl}/api/payments/status/${encodeURIComponent(orderRef)}?${qs.toString()}`
       );
+    },
+    submitCrmInquiry({ contactName, message, telegramChatId, telegramUsername, email, phone }) {
+      const cleanSummary = message.replace(/\s+/g, " ").trim().slice(0, 120) || "Telegram Storefront Inquiry";
+      return call<{ reference: string; status: string }>(`${ordersUrl}/api/public/crm/leads`, {
+        method: "POST",
+        body: JSON.stringify({
+          name: `Telegram Inquiry: ${cleanSummary}`,
+          contact_name: contactName.slice(0, 120) || "Telegram Customer",
+          email_from: email,
+          phone,
+          description: message.slice(0, 2000),
+          source: "telegram",
+          utm_source: "telegram_bot",
+          utm_medium: "chat",
+          telegram_chat_id: telegramChatId,
+          telegram_username: telegramUsername,
+        }),
+      });
     },
   };
 }

@@ -31,13 +31,16 @@ class RequirePermission
             ], 403);
         }
 
-        if (!$user->hasPermission($permission)) {
-            return response()->json([
-                'error' => 'forbidden',
-                'message' => "Missing required permission: {$permission}",
-            ], 403);
+        $allowed = array_values(array_filter(array_map('trim', explode('|', $permission))));
+        foreach ($allowed as $perm) {
+            if ($user->hasPermission($perm)) {
+                return $next($request);
+            }
         }
 
-        return $next($request);
+        return response()->json([
+            'error' => 'forbidden',
+            'message' => "Missing required permission: {$permission}",
+        ], 403);
     }
 }

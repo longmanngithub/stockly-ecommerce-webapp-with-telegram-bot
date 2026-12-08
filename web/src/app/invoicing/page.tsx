@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import dynamic from "next/dynamic";
 import { Check, CreditCard, Plus, Receipt, RotateCcw } from "lucide-react";
 import { AppShell } from "@/components/shell/AppShell";
 import { ActionMenu } from "@/components/ui/ActionMenu";
@@ -9,12 +11,18 @@ import { PopoverSelect } from "@/components/ui/PopoverSelect";
 import { SkeletonBox, SkeletonProvider } from "@/components/ui/Skeleton";
 import { SlideDrawer } from "@/components/ui/SlideDrawer";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import { CalendarView } from "@/components/views/CalendarView";
-import { CardGrid } from "@/components/views/CardGrid";
-import { GraphView } from "@/components/views/GraphView";
-import { KanbanBoard } from "@/components/views/KanbanBoard";
-import { PivotTable } from "@/components/views/PivotTable";
 import { ViewToolbar, exportRowsToCsv, type ViewMode } from "@/components/views/ViewToolbar";
+import type { CalendarView as CalendarViewType } from "@/components/views/CalendarView";
+import type { CardGrid as CardGridType } from "@/components/views/CardGrid";
+import type { GraphView as GraphViewType } from "@/components/views/GraphView";
+import type { KanbanBoard as KanbanBoardType } from "@/components/views/KanbanBoard";
+import type { PivotTable as PivotTableType } from "@/components/views/PivotTable";
+
+const CalendarView = dynamic(() => import("@/components/views/CalendarView").then((m) => m.CalendarView), { ssr: false }) as typeof CalendarViewType;
+const CardGrid = dynamic(() => import("@/components/views/CardGrid").then((m) => m.CardGrid), { ssr: false }) as typeof CardGridType;
+const GraphView = dynamic(() => import("@/components/views/GraphView").then((m) => m.GraphView), { ssr: false }) as typeof GraphViewType;
+const KanbanBoard = dynamic(() => import("@/components/views/KanbanBoard").then((m) => m.KanbanBoard), { ssr: false }) as typeof KanbanBoardType;
+const PivotTable = dynamic(() => import("@/components/views/PivotTable").then((m) => m.PivotTable), { ssr: false }) as typeof PivotTableType;
 import {
   api,
   parseApiError,
@@ -34,6 +42,7 @@ export default function InvoicingPage() {
   const [viewMode, setViewMode] = useState<ViewMode>("list");
   const [moveFilter, setMoveFilter] = useState<string>("");
   const [search, setSearch] = useState("");
+  const [urlReady, setUrlReady] = useState(false);
   const [groupBy, setGroupBy] = useState("state");
   const [loading, setLoading] = useState(true);
 
@@ -107,8 +116,20 @@ export default function InvoicingPage() {
   }, [moveFilter, search]);
 
   useEffect(() => {
+    if (typeof window !== "undefined") {
+      const sp = new URLSearchParams(window.location.search);
+      const q = sp.get("search");
+      if (q) setSearch(q);
+      const mt = sp.get("move_type");
+      if (mt) setMoveFilter(mt);
+    }
+    setUrlReady(true);
+  }, []);
+
+  useEffect(() => {
+    if (!urlReady) return;
     void loadAll();
-  }, [loadAll]);
+  }, [urlReady, loadAll]);
 
   const totalReceivable = invoices
     .filter((i) => i.move_type === "out_invoice" && i.state !== "cancel")
@@ -654,10 +675,32 @@ export default function InvoicingPage() {
       <SlideDrawer open={Boolean(selected)} onClose={() => setSelected(null)} title={selected?.name || ""} subtitle={selected?.partner_name}>
         {selected && (
           <div className="space-y-4">
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <StatusBadge value={selected.move_type || "out_invoice"} />
               <StatusBadge value={selected.state} />
               {selected.three_way_match && selected.three_way_match !== "na" && <StatusBadge value={selected.three_way_match} />}
+              {selected.order_name && (
+                <Link
+                  href={`/orders?search=${encodeURIComponent(selected.order_name)}`}
+                  className="inline-flex items-center px-2 py-0.5 rounded-[4px] border border-[var(--border-visible)] text-[10px] font-mono uppercase tracking-[0.06em] text-[var(--text-display)] hover:border-[var(--accent)]"
+                >
+                  Order: {selected.order_name} →
+                </Link>
+              )}
+              {selected.purchase_order_ref && (
+                <Link
+                  href={`/purchasing`}
+                  className="inline-flex items-center px-2 py-0.5 rounded-[4px] border border-[var(--border-visible)] text-[10px] font-mono uppercase tracking-[0.06em] text-[var(--text-display)] hover:border-[var(--accent)]"
+                >
+                  PO: {selected.purchase_order_ref} →
+                </Link>
+              )}
+              <Link
+                href={`/contacts?search=${encodeURIComponent(selected.partner_name)}`}
+                className="inline-flex items-center px-2 py-0.5 rounded-[4px] border border-[var(--border-visible)] text-[10px] font-mono uppercase tracking-[0.06em] text-[var(--text-secondary)] hover:text-[var(--text-display)]"
+              >
+                Contact →
+              </Link>
             </div>
             <div className="grid grid-cols-3 gap-3 py-3 border-y border-[var(--border)] font-mono text-xs">
               <div><div className="label-tech">Total</div><div className="text-base font-bold text-[var(--text-display)]">${selected.amount_total.toFixed(2)}</div></div>

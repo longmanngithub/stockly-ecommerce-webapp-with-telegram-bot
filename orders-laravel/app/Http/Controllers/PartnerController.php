@@ -11,18 +11,19 @@ final class PartnerController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
-        $query = Partner::withCount(['orders', 'invoices'])->orderBy('id');
+        $query = Partner::withCount(['orders', 'invoices', 'leads'])->orderBy('id');
         if ($type = trim((string) $request->query('partner_type', ''))) {
             $query->where(function ($q) use ($type) {
                 $q->where('partner_type', $type)->orWhere('partner_type', 'both');
             });
         }
         if ($search = trim((string) $request->query('search', ''))) {
-            $query->where(function ($q) use ($search) {
-                $q->where('name', 'like', "%{$search}%")
-                  ->orWhere('email', 'like', "%{$search}%")
-                  ->orWhere('city', 'like', "%{$search}%")
-                  ->orWhere('vat', 'like', "%{$search}%");
+            $escaped = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], mb_strtolower($search));
+            $query->where(function ($q) use ($escaped) {
+                $q->whereRaw('LOWER(name) LIKE ?', ["%{$escaped}%"])
+                  ->orWhereRaw('LOWER(COALESCE(email, \'\')) LIKE ?', ["%{$escaped}%"])
+                  ->orWhereRaw('LOWER(COALESCE(city, \'\')) LIKE ?', ["%{$escaped}%"])
+                  ->orWhereRaw('LOWER(COALESCE(vat, \'\')) LIKE ?', ["%{$escaped}%"]);
             });
         }
 

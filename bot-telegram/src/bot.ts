@@ -30,6 +30,7 @@ const CUSTOMER_MENU_COMMANDS = [
   { command: "search", description: "Search products by name or SKU" },
   { command: "orders", description: "View your order history" },
   { command: "track", description: "Track an order (e.g. /track SO00042)" },
+  { command: "inquiry", description: "Request a bulk quote or B2B sales callback" },
   { command: "account", description: "Your auto-authenticated account" },
   { command: "help", description: "Show store help" },
 ];
@@ -125,7 +126,7 @@ function buildPersistentKeyboard(
   }
   kb.text("📦 Browse Catalog").text("🔍 Search").row();
   kb.text("🧾 My Orders").text("📍 Track Order").row();
-  kb.text("👤 Account");
+  kb.text("💼 Request Quote").text("👤 Account");
   if (identity.is_staff && mode === "admin_shop") {
     kb.row().text("⚙️ Operations Mode");
   }

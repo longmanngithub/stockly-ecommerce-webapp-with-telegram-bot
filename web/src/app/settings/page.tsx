@@ -182,6 +182,9 @@ export default function StoreSettingsPage() {
                   Store &amp; Replenishment Defaults
                 </h2>
                 <div className="flex flex-wrap items-center gap-2">
+                  <Link href="/crm?tab=config" className="nd-btn-secondary h-9 min-h-[36px] px-3 text-[11px]">
+                    CRM Rules &amp; Stages →
+                  </Link>
                   {(user?.role === "super_admin" || user?.permissions?.includes("integrations.manage")) && (
                     <Link href="/integrations" className="nd-btn-secondary h-9 min-h-[36px] px-3 text-[11px]">
                       Integrations &amp; Secrets Vault →

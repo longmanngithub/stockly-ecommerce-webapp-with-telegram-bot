@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { Building2, Mail, Phone, Plus, User } from "lucide-react";
 import { AppShell } from "@/components/shell/AppShell";
 import { ActionMenu } from "@/components/ui/ActionMenu";
@@ -19,6 +20,7 @@ export default function ContactsPage() {
   const [viewMode, setViewMode] = useState<ViewMode>("card");
   const [typeFilter, setTypeFilter] = useState("");
   const [search, setSearch] = useState("");
+  const [urlReady, setUrlReady] = useState(false);
   const [loading, setLoading] = useState(true);
 
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -57,8 +59,20 @@ export default function ContactsPage() {
   }, [typeFilter, search]);
 
   useEffect(() => {
+    if (typeof window !== "undefined") {
+      const sp = new URLSearchParams(window.location.search);
+      const q = sp.get("search");
+      if (q) setSearch(q);
+      const t = sp.get("type");
+      if (t === "customer" || t === "vendor" || t === "both") setTypeFilter(t);
+    }
+    setUrlReady(true);
+  }, []);
+
+  useEffect(() => {
+    if (!urlReady) return;
     void loadPartners();
-  }, [loadPartners]);
+  }, [urlReady, loadPartners]);
 
   function openCreate() {
     setEditing(null);
@@ -240,7 +254,18 @@ export default function ContactsPage() {
                     <div className="space-y-1 text-xs font-mono text-[var(--text-secondary)]">
                       {p.email && <div className="flex items-center gap-1.5 truncate"><Mail className="w-3.5 h-3.5 shrink-0" /> {p.email}</div>}
                       {p.phone && <div className="flex items-center gap-1.5"><Phone className="w-3.5 h-3.5 shrink-0" /> {p.phone}</div>}
-                      <div>{p.city ? `${p.city}, ` : ""}{p.country_code} · Orders: {p.orders_count || 0} · Invoices: {p.invoices_count || 0}</div>
+                      <div>{p.city ? `${p.city}, ` : ""}{p.country_code}</div>
+                      <div className="flex flex-wrap items-center gap-3 pt-1">
+                        <Link href={`/orders?search=${encodeURIComponent(p.name)}`} className="text-[11px] underline text-[var(--text-display)]">
+                          Orders ({p.orders_count || 0}) →
+                        </Link>
+                        <Link href={`/invoicing?search=${encodeURIComponent(p.name)}`} className="text-[11px] underline text-[var(--text-display)]">
+                          Invoices ({p.invoices_count || 0}) →
+                        </Link>
+                        <Link href={`/crm?partner_id=${p.id}`} className="text-[11px] underline text-[var(--text-display)]">
+                          CRM ({p.leads_count || 0}) →
+                        </Link>
+                      </div>
                     </div>
                   </div>
                 )}
@@ -257,12 +282,23 @@ export default function ContactsPage() {
                         <StatusBadge value={p.partner_type === "vendor" ? "purchase" : "assigned"} label={(p.partner_type || "customer").toUpperCase()} />
                       </div>
                       <div className="text-xs font-mono text-[var(--text-secondary)]">
-                        {p.email || "—"} · {p.phone || "—"} · {p.city || "—"}, {p.country_code} · {p.orders_count || 0} orders
+                        {p.email || "—"} · {p.phone || "—"} · {p.city || "—"}, {p.country_code} · {p.orders_count || 0} orders · {p.leads_count || 0} CRM
                       </div>
                     </button>
-                    <button type="button" onClick={() => openEdit(p)} className="nd-btn-secondary h-9 min-h-[36px] px-3 text-[11px]">
-                      Edit
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <Link href={`/orders?search=${encodeURIComponent(p.name)}`} className="nd-btn-secondary h-9 min-h-[36px] px-3 text-[11px]">
+                        Orders ({p.orders_count || 0})
+                      </Link>
+                      <Link href={`/invoicing?search=${encodeURIComponent(p.name)}`} className="nd-btn-secondary h-9 min-h-[36px] px-3 text-[11px]">
+                        Invoices ({p.invoices_count || 0})
+                      </Link>
+                      <Link href={`/crm?partner_id=${p.id}`} className="nd-btn-secondary h-9 min-h-[36px] px-3 text-[11px]">
+                        CRM ({p.leads_count || 0})
+                      </Link>
+                      <button type="button" onClick={() => openEdit(p)} className="nd-btn-secondary h-9 min-h-[36px] px-3 text-[11px]">
+                        Edit
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>

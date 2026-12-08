@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import dynamic from "next/dynamic";
 import {
   Check,
   Copy,
@@ -21,13 +23,18 @@ import { PopoverSelect } from "@/components/ui/PopoverSelect";
 import { SkeletonBox, SkeletonProvider } from "@/components/ui/Skeleton";
 import { SlideDrawer } from "@/components/ui/SlideDrawer";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import { CalendarView } from "@/components/views/CalendarView";
-import { CardGrid } from "@/components/views/CardGrid";
-import { ChatterPanel } from "@/components/views/ChatterPanel";
-import { GraphView } from "@/components/views/GraphView";
 import { KanbanBoard } from "@/components/views/KanbanBoard";
-import { PivotTable } from "@/components/views/PivotTable";
 import { ViewToolbar, exportRowsToCsv, type ViewMode } from "@/components/views/ViewToolbar";
+import type { CalendarView as CalendarViewType } from "@/components/views/CalendarView";
+import type { CardGrid as CardGridType } from "@/components/views/CardGrid";
+import type { GraphView as GraphViewType } from "@/components/views/GraphView";
+import type { PivotTable as PivotTableType } from "@/components/views/PivotTable";
+
+const CalendarView = dynamic(() => import("@/components/views/CalendarView").then((m) => m.CalendarView), { ssr: false }) as typeof CalendarViewType;
+const CardGrid = dynamic(() => import("@/components/views/CardGrid").then((m) => m.CardGrid), { ssr: false }) as typeof CardGridType;
+const ChatterPanel = dynamic(() => import("@/components/views/ChatterPanel").then((m) => m.ChatterPanel), { ssr: false });
+const GraphView = dynamic(() => import("@/components/views/GraphView").then((m) => m.GraphView), { ssr: false }) as typeof GraphViewType;
+const PivotTable = dynamic(() => import("@/components/views/PivotTable").then((m) => m.PivotTable), { ssr: false }) as typeof PivotTableType;
 import { useInfiniteScroll } from "@/hooks/useInfiniteScroll";
 import { useServerEvents } from "@/lib/useServerEvents";
 import {
@@ -49,6 +56,7 @@ export default function OrdersPage() {
   const [viewMode, setViewMode] = useState<ViewMode>("list");
   const [statusFilter, setStatusFilter] = useState("");
   const [search, setSearch] = useState("");
+  const [urlReady, setUrlReady] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
 
@@ -149,8 +157,23 @@ export default function OrdersPage() {
   }, []);
 
   useEffect(() => {
+    if (typeof window !== "undefined") {
+      const sp = new URLSearchParams(window.location.search);
+      const q = sp.get("search");
+      if (q) setSearch(q);
+      if (sp.get("new") === "1") setCreateOpen(true);
+      const openRef = sp.get("open");
+      if (openRef) {
+        void api.getOrder(openRef).then(setSelected).catch(() => {});
+      }
+    }
+    setUrlReady(true);
+  }, []);
+
+  useEffect(() => {
+    if (!urlReady) return;
     void fetchOrdersPage(1, false);
-  }, [fetchOrdersPage]);
+  }, [urlReady, fetchOrdersPage]);
 
   useEffect(() => {
     void loadDeps();
@@ -437,6 +460,15 @@ export default function OrdersPage() {
                               label={o.delivery_status === "pending" ? "TO DELIVER" : undefined}
                             />
                             {o.signed_by && <StatusBadge value="sale" label={`SIGNED: ${o.signed_by}`} />}
+                            {o.opportunity_id && o.opportunity_ref && (
+                              <Link
+                                href={`/crm?lead=${o.opportunity_id}`}
+                                onClick={(e) => e.stopPropagation()}
+                                className="inline-flex items-center px-2 py-0.5 rounded-[4px] border border-[var(--border-visible)] text-[10px] font-mono uppercase tracking-[0.06em] text-[var(--text-display)] hover:border-[var(--accent)]"
+                              >
+                                CRM: {o.opportunity_ref}
+                              </Link>
+                            )}
                           </div>
                           <div className="text-xs font-mono text-[var(--text-secondary)]">
                             {o.partner_name} · {o.sales_team_name || "Direct"} · Terms: {o.payment_terms || "immediate"} · Margin: ${(o.margin_total || 0).toFixed(2)}
@@ -647,10 +679,30 @@ export default function OrdersPage() {
       <SlideDrawer open={Boolean(selected)} onClose={() => setSelected(null)} title={selected?.name || ""} subtitle={selected?.partner_name}>
         {selected && (
           <div className="space-y-4">
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <StatusBadge value={selected.state} />
               <StatusBadge value={selected.delivery_status} />
               {selected.invoice_status && <StatusBadge value={selected.invoice_status === "invoiced" ? "paid" : "waiting"} label={`INV:${selected.invoice_status.toUpperCase()}`} />}
+              {selected.opportunity_id && selected.opportunity_ref && (
+                <Link
+                  href={`/crm?lead=${selected.opportunity_id}`}
+                  className="inline-flex items-center px-2 py-0.5 rounded-[4px] border border-[var(--border-visible)] text-[10px] font-mono uppercase tracking-[0.06em] text-[var(--text-display)] hover:border-[var(--accent)]"
+                >
+                  CRM: {selected.opportunity_ref} →
+                </Link>
+              )}
+              <Link
+                href={`/contacts?search=${encodeURIComponent(selected.partner_name)}`}
+                className="inline-flex items-center px-2 py-0.5 rounded-[4px] border border-[var(--border-visible)] text-[10px] font-mono uppercase tracking-[0.06em] text-[var(--text-secondary)] hover:text-[var(--text-display)]"
+              >
+                Contact →
+              </Link>
+              <Link
+                href={`/invoicing?search=${encodeURIComponent(selected.name)}`}
+                className="inline-flex items-center px-2 py-0.5 rounded-[4px] border border-[var(--border-visible)] text-[10px] font-mono uppercase tracking-[0.06em] text-[var(--text-secondary)] hover:text-[var(--text-display)]"
+              >
+                Invoices →
+              </Link>
             </div>
             <div className="divide-y divide-[var(--border)] border-y border-[var(--border)]">
               {selected.lines.map((l) => (

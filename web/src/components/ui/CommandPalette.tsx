@@ -3,9 +3,9 @@
 import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
-import { Search, ArrowRight, Package, ShoppingCart, X } from "lucide-react";
+import { Search, ArrowRight, Package, ShoppingCart, Target, X } from "lucide-react";
 import { acquireScrollLock, releaseScrollLock } from "@/lib/scrollLock";
-import { api, type Product, type SaleOrder } from "@/lib/api";
+import { api, type CrmLead, type Product, type SaleOrder } from "@/lib/api";
 
 export function CommandPalette({
   open,
@@ -18,6 +18,7 @@ export function CommandPalette({
   const [query, setQuery] = useState("");
   const [products, setProducts] = useState<Product[]>([]);
   const [orders, setOrders] = useState<SaleOrder[]>([]);
+  const [leads, setLeads] = useState<CrmLead[]>([]);
   const [loading, setLoading] = useState(false);
   const [rendered, setRendered] = useState(false);
   const [visible, setVisible] = useState(false);
@@ -79,13 +80,15 @@ export function CommandPalette({
     const timer = setTimeout(async () => {
       setLoading(true);
       try {
-        const [prodRes, ordRes] = await Promise.all([
+        const [prodRes, ordRes, leadRes] = await Promise.all([
           api.listProducts({ search: query.trim() || undefined, per_page: 5 }),
           api.listOrders({ search: query.trim() || undefined, per_page: 5 }),
+          api.listCrmLeads({ search: query.trim() || undefined, per_page: 5 }).catch(() => ({ data: [] as CrmLead[] })),
         ]);
         if (!active) return;
         setProducts(prodRes.data);
         setOrders(ordRes.data);
+        setLeads(leadRes.data || []);
       } catch {
         // Silent in quick command search
       } finally {
@@ -101,17 +104,21 @@ export function CommandPalette({
   if (!rendered || typeof document === "undefined") return null;
 
   const navItems = [
-    { label: "Overview Dashboard", href: "/" },
+    { label: "Overview Dashboard", href: "/dashboard" },
     { label: "Product Catalog & Variants", href: "/catalog" },
     { label: "Warehouse Inventory & Transfers", href: "/inventory" },
     { label: "Purchasing, RFQs & Agreements", href: "/purchasing" },
+    { label: "CRM Pipeline, Leads & Forecast", href: "/crm" },
     { label: "Sales, Quotes & Templates", href: "/orders" },
     { label: "Invoicing, Bills & Payments", href: "/invoicing" },
     { label: "Contacts Directory", href: "/contacts" },
     { label: "Analytics & Reports", href: "/reports" },
     { label: "Bot & Alerts Simulator", href: "/bot" },
-    { label: "Users & RBAC", href: "/users" },
+    { label: "Staff Directory", href: "/staff" },
+    { label: "Customer Portal Accounts", href: "/customers" },
+    { label: "Roles & Permissions (RBAC)", href: "/rbac" },
     { label: "Enterprise Audit Log", href: "/audit" },
+    { label: "Integrations & Secrets Vault", href: "/integrations" },
     { label: "Platform Settings & Jobs", href: "/settings" },
     { label: "Customer Storefront", href: "/" },
   ].filter((item) =>
@@ -226,6 +233,39 @@ export function CommandPalette({
                     </div>
                     <span className="text-xs font-mono tabular-nums text-[var(--text-display)] shrink-0">
                       ${o.amount_total.toFixed(2)}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {leads.length > 0 && (
+            <div>
+              <div className="px-2 pb-1.5 text-[10px] font-mono uppercase tracking-[0.08em] text-[var(--text-secondary)]">
+                CRM Pipeline ({leads.length})
+              </div>
+              <div className="space-y-1">
+                {leads.map((l) => (
+                  <button
+                    key={l.id}
+                    type="button"
+                    onClick={() => go(`/crm?lead=${l.id}`)}
+                    className="w-full px-3 py-2.5 rounded-[10px] flex items-center justify-between gap-3 text-left hover:bg-[var(--surface-raised)] transition-colors"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <Target className="w-4 h-4 text-[var(--text-secondary)] shrink-0" />
+                      <div className="min-w-0">
+                        <div className="text-sm font-mono text-[var(--text-display)] truncate">
+                          {l.reference} · {l.name}
+                        </div>
+                        <div className="text-[11px] font-mono uppercase text-[var(--text-secondary)]">
+                          {l.stage_name} · {l.partner_name_resolved || "Prospect"}
+                        </div>
+                      </div>
+                    </div>
+                    <span className="text-xs font-mono tabular-nums text-[var(--text-display)] shrink-0">
+                      ${l.expected_revenue.toLocaleString()}
                     </span>
                   </button>
                 ))}

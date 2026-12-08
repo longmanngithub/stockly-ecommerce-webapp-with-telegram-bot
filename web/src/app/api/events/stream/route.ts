@@ -109,7 +109,7 @@ export async function GET(req: NextRequest) {
       const canReceiveEvent = (evt: StocklyEventPayload): boolean => {
         const eventType = String(evt.type || "");
         if (!eventType) return false;
-        if (eventType === "integration.updated") {
+        if (eventType === "integration.updated" || eventType.startsWith("crm.")) {
           return isStaff;
         }
         if (isStaff) {

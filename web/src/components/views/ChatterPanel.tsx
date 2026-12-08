@@ -51,7 +51,11 @@ export function ChatterPanel({
     setBusy(true);
     setErr("");
     try {
-      await api.addOrderNote(String(resId), { body: noteBody.trim(), channel: noteChannel });
+      if (resModel === "crm.lead") {
+        await api.addCrmLeadNote(Number(resId), { body: noteBody.trim(), channel: noteChannel });
+      } else {
+        await api.addOrderNote(String(resId), { body: noteBody.trim(), channel: noteChannel });
+      }
       setNoteBody("");
       onOrderNoteAdded?.();
     } catch (error) {
@@ -172,8 +176,8 @@ export function ChatterPanel({
         </form>
       </div>
 
-      {/* Chatter Notes & Messages (when attached to sale.order) */}
-      {resModel === "sale.order" && (
+      {/* Chatter Notes & Messages (when attached to sale.order or crm.lead) */}
+      {(resModel === "sale.order" || resModel === "crm.lead") && (
         <div className="space-y-2 pt-2 border-t border-[var(--border)]">
           <div className="label-tech flex items-center gap-1.5">
             <MessageSquarePlus className="w-3.5 h-3.5" />

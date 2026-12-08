@@ -5,6 +5,8 @@ use App\Http\Controllers\ActivityController;
 use App\Http\Controllers\AuditLogController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\CartController;
+use App\Http\Controllers\CrmConfigController;
+use App\Http\Controllers\CrmController;
 use App\Http\Controllers\InvoiceController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\OnboardingController;
@@ -74,6 +76,9 @@ Route::prefix('auth')->group(function (): void {
 // Public signed webhook endpoints (verified cryptographically over raw payload)
 Route::post('/webhooks/cutluy', [PaymentController::class, 'cutLuyWebhook']);
 Route::post('/webhooks/stripe', [PaymentController::class, 'stripeWebhook']);
+
+// Public rate-limited CRM external lead capture (storefront quote requests + internal Telegram bot)
+Route::post('/public/crm/leads', [CrmController::class, 'publicCapture'])->middleware('throttle:10,1,crm_public_capture');
 
 // Redis-backed persistent shopping cart (supports both authenticated Bearer tokens & guest X-Cart-Guest-Id)
 Route::get('/cart', [CartController::class, 'show'])->middleware('throttle:120,1');
@@ -152,9 +157,58 @@ Route::middleware([AuthenticateEnterpriseRequest::class, 'throttle:120,1'])->gro
     Route::post('/quotation-templates', [QuotationTemplateController::class, 'store'])->middleware('permission:orders.write');
     Route::delete('/quotation-templates/{id}', [QuotationTemplateController::class, 'destroy'])->middleware('permission:orders.write');
 
-    Route::get('/activities', [ActivityController::class, 'index'])->middleware('permission:orders.read');
-    Route::post('/activities', [ActivityController::class, 'store'])->middleware('permission:orders.write');
-    Route::patch('/activities/{id}/complete', [ActivityController::class, 'complete'])->middleware('permission:orders.write');
+    Route::get('/activities', [ActivityController::class, 'index'])->middleware('permission:orders.read|crm.read');
+    Route::post('/activities', [ActivityController::class, 'store'])->middleware('permission:orders.write|crm.write');
+    Route::patch('/activities/{id}/complete', [ActivityController::class, 'complete'])->middleware('permission:orders.write|crm.write');
+
+    // CRM Pipeline, Leads, Forecast, Reporting & Configuration
+    Route::prefix('crm')->group(function (): void {
+        Route::get('/meta', [CrmController::class, 'meta'])->middleware('permission:crm.read');
+        Route::get('/leads', [CrmController::class, 'index'])->middleware('permission:crm.read');
+        Route::get('/leads/{id}', [CrmController::class, 'show'])->whereNumber('id')->middleware('permission:crm.read');
+        Route::get('/leads/{id}/duplicates', [CrmController::class, 'duplicates'])->whereNumber('id')->middleware('permission:crm.read');
+        Route::get('/analytics', [CrmController::class, 'analytics'])->middleware('permission:crm.read');
+
+        Route::post('/leads', [CrmController::class, 'store'])->middleware('permission:crm.write');
+        Route::patch('/leads/{id}', [CrmController::class, 'update'])->whereNumber('id')->middleware('permission:crm.write');
+        Route::delete('/leads/{id}', [CrmController::class, 'destroy'])->whereNumber('id')->middleware('permission:crm.write');
+        Route::post('/leads/{id}/stage', [CrmController::class, 'moveStage'])->whereNumber('id')->middleware('permission:crm.write');
+        Route::post('/leads/{id}/won', [CrmController::class, 'markWon'])->whereNumber('id')->middleware('permission:crm.write');
+        Route::post('/leads/{id}/lost', [CrmController::class, 'markLost'])->whereNumber('id')->middleware('permission:crm.write');
+        Route::post('/leads/{id}/restore', [CrmController::class, 'restore'])->whereNumber('id')->middleware('permission:crm.write');
+        Route::post('/leads/{id}/convert', [CrmController::class, 'convert'])->whereNumber('id')->middleware('permission:crm.write');
+        Route::post('/leads/merge', [CrmController::class, 'merge'])->middleware('permission:crm.write');
+        Route::post('/leads/{id}/quotations', [CrmController::class, 'createQuotation'])->whereNumber('id')->middleware('permission:crm.write');
+        Route::post('/leads/{id}/activity-plan', [CrmController::class, 'launchActivityPlan'])->whereNumber('id')->middleware('permission:crm.write');
+        Route::post('/leads/{id}/notes', [CrmController::class, 'addNote'])->whereNumber('id')->middleware('permission:crm.write');
+        Route::post('/leads/{id}/recompute-probability', [CrmController::class, 'recomputeProbability'])->whereNumber('id')->middleware('permission:crm.write');
+
+        Route::get('/stages', [CrmConfigController::class, 'listStages'])->middleware('permission:crm.read');
+        Route::post('/stages', [CrmConfigController::class, 'storeStage'])->middleware('permission:crm.manage');
+        Route::patch('/stages/{id}', [CrmConfigController::class, 'updateStage'])->whereNumber('id')->middleware('permission:crm.manage');
+        Route::delete('/stages/{id}', [CrmConfigController::class, 'deleteStage'])->whereNumber('id')->middleware('permission:crm.manage');
+
+        Route::get('/lost-reasons', [CrmConfigController::class, 'listLostReasons'])->middleware('permission:crm.read');
+        Route::post('/lost-reasons', [CrmConfigController::class, 'storeLostReason'])->middleware('permission:crm.manage');
+        Route::patch('/lost-reasons/{id}', [CrmConfigController::class, 'updateLostReason'])->whereNumber('id')->middleware('permission:crm.manage');
+        Route::delete('/lost-reasons/{id}', [CrmConfigController::class, 'deleteLostReason'])->whereNumber('id')->middleware('permission:crm.manage');
+
+        Route::get('/recurring-plans', [CrmConfigController::class, 'listRecurringPlans'])->middleware('permission:crm.read');
+        Route::post('/recurring-plans', [CrmConfigController::class, 'storeRecurringPlan'])->middleware('permission:crm.manage');
+        Route::patch('/recurring-plans/{id}', [CrmConfigController::class, 'updateRecurringPlan'])->whereNumber('id')->middleware('permission:crm.manage');
+        Route::delete('/recurring-plans/{id}', [CrmConfigController::class, 'deleteRecurringPlan'])->whereNumber('id')->middleware('permission:crm.manage');
+
+        Route::get('/tags', [CrmConfigController::class, 'listTags'])->middleware('permission:crm.read');
+        Route::post('/tags', [CrmConfigController::class, 'storeTag'])->middleware('permission:crm.manage');
+        Route::delete('/tags/{id}', [CrmConfigController::class, 'deleteTag'])->whereNumber('id')->middleware('permission:crm.manage');
+
+        Route::get('/activity-plans', [CrmConfigController::class, 'listActivityPlans'])->middleware('permission:crm.read');
+        Route::post('/activity-plans', [CrmConfigController::class, 'storeActivityPlan'])->middleware('permission:crm.manage');
+
+        Route::patch('/teams/{id}', [CrmConfigController::class, 'updateTeam'])->whereNumber('id')->middleware('permission:crm.manage');
+        Route::post('/teams/{id}/assign-leads', [CrmController::class, 'assignTeamLeads'])->whereNumber('id')->middleware('permission:crm.manage');
+        Route::patch('/settings', [CrmConfigController::class, 'updateSettings'])->middleware('permission:crm.manage');
+    });
 
     Route::middleware('permission:orders.read')->group(function (): void {
         Route::get('/partners', [PartnerController::class, 'index']);

@@ -20,7 +20,7 @@ import {
   stripHtml,
 } from "./format.js";
 
-export type PendingAction = "search" | "track" | "link";
+export type PendingAction = "search" | "track" | "link" | "inquiry";
 
 export interface BotContextInfo {
   chatId: string;
@@ -100,6 +100,7 @@ const KEYBOARD_ALIASES: Record<string, string> = {
   "🔍 search": "/search",
   "🧾 my orders": "/orders",
   "📍 track order": "/track_prompt",
+  "💼 request quote": "/inquiry",
   "👤 account": "/account",
   "📊 open erp": "/admin_stats",
   "📋 recent orders": "/admin_orders",
@@ -445,6 +446,8 @@ export async function handleBotCommand(
           normalizedInput = `/track ${normalizedInput.split(/\s+/)[0]}`;
         } else if (pending.action === "link") {
           normalizedInput = `/link ${normalizedInput.split(/\s+/)[0]}`;
+        } else if (pending.action === "inquiry") {
+          normalizedInput = `/inquiry ${normalizedInput}`;
         }
       } else if (normalizedInput.length > 0) {
         return buildProductCardReply(normalizedInput, 0, false, ctx, client);
@@ -776,6 +779,48 @@ export async function handleBotCommand(
         const o = await client.cancelOrder(ref);
         return finalizeReply({
           text: `<b>Order Cancelled · ${escHtml(o.name)}</b>\n\nStatus: ${escHtml(o.state.toUpperCase())}\nYour items have been released back to stock.`,
+        });
+      }
+
+      case "/inquiry":
+      case "/quote": {
+        const message = args.join(" ").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 1500);
+        if (!message) {
+          return finalizeReply({
+            text: [
+              "💼 <b>Request Quote / Sales Inquiry</b>",
+              "",
+              "Tell us what hardware, quantities, or company timeline you need (plus an email if not linked).",
+              "Example: <code>25x Phone (4a) Pro for Q2 team rollout, alice@acme.io</code>",
+            ].join("\n"),
+            setPending: { action: "inquiry" },
+            buttons: [[{ label: "❌ Cancel", callbackData: "cb:cancel_prompt" }]],
+          });
+        }
+        if (!client.submitCrmInquiry) {
+          return finalizeReply({ text: "⚠️ CRM inquiry capture is temporarily unavailable." });
+        }
+        const emailMatch = message.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i);
+        const contactName =
+          ctx.identity?.name || ctx.firstName || ctx.username || `Telegram ${ctx.chatId}`;
+        const created = await client.submitCrmInquiry({
+          contactName,
+          message,
+          telegramChatId: ctx.chatId,
+          telegramUsername: ctx.username,
+          email: ctx.identity?.email || (emailMatch ? emailMatch[0] : undefined),
+        });
+        return finalizeReply({
+          setPending: null,
+          text: [
+            "✅ <b>Sales Inquiry Logged</b>",
+            "",
+            `<b>Reference:</b> <code>${escHtml(created.reference)}</code>`,
+            `<b>Summary:</b> ${escHtml(message.slice(0, 140))}`,
+            "",
+            "Our sales team has received your request in Stockly CRM and will follow up shortly.",
+          ].join("\n"),
+          buttons: [[{ label: "📦 Browse Catalog", callbackData: "cat:view:0:" }]],
         });
       }
 

@@ -284,11 +284,26 @@ export default function StaffPage() {
     { id: 3, name: "Warehouse Lead", email: "warehouse@stockly.io", role: "inventory_manager", is_active: true, permissions: [], overrides: [], created_at: "" },
   ]);
 
-  const permsByGroup = permissions.reduce<Record<string, PermissionDef[]>>((acc, p) => {
-    if (!acc[p.group]) acc[p.group] = [];
-    acc[p.group].push(p);
-    return acc;
-  }, {});
+  const STAFF_MODULE_META: Record<string, { title: string; order: number }> = {
+    catalog: { title: "Core · Catalog & Pricing", order: 1 },
+    inventory: { title: "Core · Inventory & Warehouse", order: 2 },
+    purchasing: { title: "Procurement · Suppliers & POs", order: 3 },
+    crm: { title: "Revenue · CRM Pipeline & Leads", order: 4 },
+    sales: { title: "Revenue · Sales Orders & Quotes", order: 5 },
+    accounting: { title: "Revenue · Invoicing & Accounting", order: 6 },
+    contacts: { title: "Revenue · Contacts Directory", order: 7 },
+    reports: { title: "Revenue · Analytics & Reports", order: 8 },
+    users: { title: "System · Staff, Customers & RBAC", order: 9 },
+    system: { title: "System · Bot, Vault & Settings", order: 10 },
+  };
+
+  const orderedPermissionGroups = Object.entries(
+    permissions.reduce<Record<string, PermissionDef[]>>((acc, p) => {
+      if (!acc[p.group]) acc[p.group] = [];
+      acc[p.group].push(p);
+      return acc;
+    }, {})
+  ).sort(([a], [b]) => (STAFF_MODULE_META[a]?.order ?? 99) - (STAFF_MODULE_META[b]?.order ?? 99));
 
   return (
     <AppShell title="Staff">
@@ -711,10 +726,10 @@ export default function StaffPage() {
 
           <div className="space-y-4">
             <div className="label-tech">Fine-Grained OPA Permission Overrides</div>
-            {Object.entries(permsByGroup).map(([group, groupPerms]) => (
+            {orderedPermissionGroups.map(([group, groupPerms]) => (
               <div key={group} className="space-y-2">
                 <div className="text-[10px] font-mono uppercase tracking-[0.08em] text-[var(--text-secondary)]">
-                  {group}
+                  {STAFF_MODULE_META[group]?.title || group}
                 </div>
                 <div className="divide-y divide-[var(--border)] border border-[var(--border)] rounded-[10px]">
                   {groupPerms.map((p) => {

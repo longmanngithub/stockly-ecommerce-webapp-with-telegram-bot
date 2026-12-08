@@ -46,4 +46,9 @@ class Partner extends Model
     {
         return $this->hasMany(Invoice::class);
     }
+
+    public function leads(): HasMany
+    {
+        return $this->hasMany(CrmLead::class, 'partner_id');
+    }
 }

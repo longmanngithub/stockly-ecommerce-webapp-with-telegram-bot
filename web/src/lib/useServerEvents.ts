@@ -19,6 +19,10 @@ const DEFAULT_EVENT_NAMES = [
   "order.cancelled",
   "payment.updated",
   "integration.updated",
+  "crm.lead.created",
+  "crm.lead.updated",
+  "crm.lead.won",
+  "crm.lead.lost",
 ];
 
 /**

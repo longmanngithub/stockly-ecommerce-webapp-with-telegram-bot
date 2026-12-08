@@ -6,6 +6,7 @@ use App\Enums\UserRole;
 use App\Http\Requests\StoreOrderRequest;
 use App\Models\SaleOrder;
 use App\Models\User;
+use App\Services\CrmService;
 use App\Services\OrderService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -113,7 +114,7 @@ final class OrderController extends Controller
             $payload['partner_id'] = $authUser->partner_id;
             $payload['auto_confirm'] = false;
             $payload['payment_state'] = 'unpaid';
-            unset($payload['pricelist_id'], $payload['sales_team_id'], $payload['fiscal_position_id'], $payload['invoicing_policy']);
+            unset($payload['pricelist_id'], $payload['sales_team_id'], $payload['opportunity_id'], $payload['fiscal_position_id'], $payload['invoicing_policy']);
             if (!empty($payload['lines']) && is_array($payload['lines'])) {
                 $payload['lines'] = array_map(function (array $line) {
                     $line['discount'] = 0;
@@ -129,6 +130,15 @@ final class OrderController extends Controller
             $request->header('Idempotency-Key'),
             $request->attributes->get('request_id')
         );
+
+        if ($order->opportunity_id) {
+            CrmService::syncOrderLifecycle(
+                $order,
+                'Quotation Linked',
+                "Quotation {$order->name} (\$" . number_format((float) $order->amount_total, 2) . ") created and linked.",
+                true
+            );
+        }
 
         return response()->json($this->serializeOrder($order), 201);
     }
@@ -202,7 +212,7 @@ final class OrderController extends Controller
 
     private function findOrder(string $idOrRef): SaleOrder
     {
-        $query = SaleOrder::with(['partner', 'salesTeam', 'lines', 'messages']);
+        $query = SaleOrder::with(['partner', 'salesTeam', 'opportunity', 'lines', 'messages']);
         if (is_numeric($idOrRef)) {
             return $query->findOrFail((int) $idOrRef);
         }
@@ -212,7 +222,7 @@ final class OrderController extends Controller
 
     private function serializeOrder(SaleOrder $order, bool $includeMessages = false): array
     {
-        $order->loadMissing('salesTeam');
+        $order->loadMissing(['salesTeam', 'opportunity']);
         $firstLine = $order->lines->first();
 
         $payload = [
@@ -225,6 +235,8 @@ final class OrderController extends Controller
             'country_code' => $order->partner?->country_code ?? 'US',
             'sales_team_id' => $order->sales_team_id,
             'sales_team_name' => $order->salesTeam?->name,
+            'opportunity_id' => $order->opportunity_id,
+            'opportunity_ref' => $order->opportunity?->reference,
             'state' => $order->state->value,
             'status' => $order->state->isConfirmed() ? 'confirmed' : $order->state->value,
             'locked' => $order->locked,
@@ -421,6 +433,7 @@ final class OrderController extends Controller
         $orig = $this->findOrder($idOrRef);
         $clone = $svc->place([
             'partner_id' => $orig->partner_id,
+            'opportunity_id' => $orig->opportunity_id,
             'pricelist_id' => $orig->pricelist_id,
             'sales_team_id' => $orig->sales_team_id,
             'payment_term_id' => $orig->payment_term_id,

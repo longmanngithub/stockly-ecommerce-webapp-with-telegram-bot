@@ -94,6 +94,7 @@ final class OrderService
                 'name' => $orderName,
                 'partner_id' => $partner->id,
                 'sales_team_id' => $data['sales_team_id'] ?? null,
+                'opportunity_id' => $data['opportunity_id'] ?? null,
                 'state' => OrderStatus::Draft,
                 'locked' => false,
                 'delivery_status' => DeliveryStatus::Pending,
@@ -196,6 +197,11 @@ final class OrderService
         });
 
         SendDeliveryConfirmationEmail::dispatch($order);
+        CrmService::syncOrderLifecycle(
+            $order,
+            'Order Delivered',
+            "Sales order {$order->name} (\$" . number_format((float) $order->amount_total, 2) . ') was marked delivered.'
+        );
         AuditLogger::record('order.delivered', 'sale_order', $order->name, ['picking_ref' => $order->picking_ref]);
         RedisStore::publishEvent('order.delivered', [
             'order_name' => $order->name,
@@ -264,6 +270,11 @@ final class OrderService
         });
 
         $chatId = (string) ($order->partner?->telegram_chat_id ?? '');
+        CrmService::syncOrderLifecycle(
+            $order,
+            'Order Cancelled',
+            "Linked order {$order->name} (\$" . number_format((float) $order->amount_total, 2) . ') was cancelled and reserved stock was released.'
+        );
         AuditLogger::record('order.cancelled', 'sale_order', $order->name, ['reason' => $reason]);
         if (!empty($order->partner?->email)) {
             $reasonLine = $reason ? "\nReason: {$reason}" : '';
@@ -377,6 +388,12 @@ final class OrderService
         if (!$skipConfirmationEmail) {
             SendOrderConfirmationEmail::dispatch($order);
         }
+        CrmService::syncOrderLifecycle(
+            $order,
+            'Quotation Confirmed',
+            "Order {$order->name} confirmed (\$" . number_format((float) $order->amount_total, 2) . " USD, picking {$pickingRef}).",
+            true
+        );
         AuditLogger::record('order.confirmed', 'sale_order', $order->name, [
             'amount_total' => $order->amount_total,
             'picking_ref' => $pickingRef,
