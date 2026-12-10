@@ -1,0 +1,47 @@
+# Local reference snapshot
+odoo-20.0.post20261208
+*-20.0.post*
+
+# AI agent skills & local tooling
+.agents
+.claude
+.cursor
+.gemini
+
+# Git & Vercel CLI local state
+.git
+.vercel
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Dependencies & build outputs
+node_modules
+**/node_modules
+vendor
+**/vendor
+__pycache__
+**/__pycache__
+*.py[cod]
+.venv
+**/.venv
+venv
+.next
+**/.next
+out
+dist
+**/dist
+build
+coverage
+.phpunit.result.cache
+*.sqlite3
+*.sqlite
+*.db
+*.log
+.DS_Store
+
+# IDE
+.vscode
+.idea
