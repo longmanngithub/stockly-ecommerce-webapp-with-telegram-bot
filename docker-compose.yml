@@ -37,7 +37,7 @@ services:
   inventory:
     build:
       context: ./inventory-go
-      target: dev
+      dockerfile: Dockerfile.dev
     ports:
       - "8080:8080"
     volumes:
@@ -61,7 +61,7 @@ services:
   orders:
     build:
       context: ./orders-laravel
-      target: dev
+      dockerfile: Dockerfile.dev
     ports:
       - "8000:8000"
     volumes:
@@ -124,7 +124,7 @@ services:
   orders-worker:
     build:
       context: ./orders-laravel
-      target: dev
+      dockerfile: Dockerfile.dev
     command: ["sh", "-c", "h=$$(sha256sum composer.lock 2>/dev/null | cut -d' ' -f1); if [ ! -f vendor/autoload.php ] || [ \"$$(cat vendor/.composer_hash 2>/dev/null)\" != \"$$h\" ]; then composer install --no-interaction --prefer-dist && echo \"$$h\" > vendor/.composer_hash; fi; exec php artisan queue:listen --tries=3 --sleep=2"]
     volumes:
       - ./orders-laravel:/var/www/html
@@ -206,7 +206,7 @@ services:
   telegram-bot:
     build:
       context: ./bot-telegram
-      target: dev
+      dockerfile: Dockerfile.dev
     ports:
       - "8090:8090"
     volumes:
@@ -249,7 +249,7 @@ services:
   integrations:
     build:
       context: ./integrations-go
-      target: dev
+      dockerfile: Dockerfile.dev
     ports:
       - "8095:8095"
     volumes:

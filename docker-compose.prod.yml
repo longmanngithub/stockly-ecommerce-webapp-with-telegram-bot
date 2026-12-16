@@ -14,6 +14,7 @@ services:
   inventory:
     build:
       context: ./inventory-go
+      dockerfile: Dockerfile
       target: ""
     restart: unless-stopped
     volumes: !override []
@@ -21,6 +22,7 @@ services:
   integrations:
     build:
       context: ./integrations-go
+      dockerfile: Dockerfile
       target: ""
     restart: unless-stopped
     volumes: !override []
@@ -30,7 +32,8 @@ services:
   orders:
     build:
       context: ./orders-laravel
-      target: prod
+      dockerfile: Dockerfile
+      target: ""
     restart: unless-stopped
     volumes: !override []
     environment:
@@ -40,7 +43,8 @@ services:
   orders-worker:
     build:
       context: ./orders-laravel
-      target: prod
+      dockerfile: Dockerfile
+      target: ""
     command: ["php", "artisan", "queue:work", "--tries=3", "--sleep=2", "--max-jobs=500"]
     restart: unless-stopped
     volumes: !override []
@@ -60,6 +64,7 @@ services:
   telegram-bot:
     build:
       context: ./bot-telegram
+      dockerfile: Dockerfile
       target: ""
     restart: unless-stopped
     volumes: !override []
