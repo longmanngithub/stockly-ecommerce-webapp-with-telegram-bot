@@ -4,8 +4,11 @@ namespace App\Http\Controllers;
 
 use App\Models\Partner;
 use App\Models\User;
+use App\Services\AuditLogger;
+use App\Services\DataMasker;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Validator;
 
 final class PartnerController extends Controller
 {
@@ -27,7 +30,35 @@ final class PartnerController extends Controller
             });
         }
 
-        return response()->json(['data' => $query->get()]);
+        $masked = $query->get()->map(fn (Partner $p) => DataMasker::maskPartner($p, false))->values();
+
+        return response()->json(['data' => $masked]);
+    }
+
+    public function show(int $id, Request $request): JsonResponse
+    {
+        $partner = Partner::withCount(['orders', 'invoices', 'leads'])->findOrFail($id);
+
+        if ($request->boolean('unmask')) {
+            if (!$this->canUnmaskPii($request)) {
+                return response()->json([
+                    'error' => 'forbidden',
+                    'message' => 'Missing orders.write or users.manage permission to unmask customer PII.',
+                ], 403);
+            }
+
+            /** @var User|null $authUser */
+            $authUser = $request->attributes->get('auth_user');
+            if ($authUser) {
+                AuditLogger::record('partner.pii_unmasked', 'partner', (string) $partner->id, [
+                    'path' => $request->path(),
+                ], $authUser, $request);
+            }
+
+            return response()->json(DataMasker::maskPartner($partner, true));
+        }
+
+        return response()->json(DataMasker::maskPartner($partner, false));
     }
 
     public function store(Request $request): JsonResponse
@@ -58,13 +89,20 @@ final class PartnerController extends Controller
             'partner_type' => $data['partner_type'] ?? 'customer',
         ]);
 
-        return response()->json($partner->loadCount(['orders', 'invoices']), 201);
+        return response()->json(DataMasker::maskPartner($partner->loadCount(['orders', 'invoices']), false), 201);
     }
 
     public function update(int $id, Request $request): JsonResponse
     {
         $partner = Partner::findOrFail($id);
-        $data = $request->validate([
+        $input = $request->all();
+        foreach (['email', 'phone', 'street', 'zip', 'vat'] as $piiField) {
+            if (array_key_exists($piiField, $input) && DataMasker::isMaskedValue($input[$piiField])) {
+                unset($input[$piiField]);
+            }
+        }
+
+        $data = Validator::make($input, [
             'name' => ['sometimes', 'string', 'max:120'],
             'email' => ['nullable', 'email', 'max:120'],
             'phone' => ['nullable', 'string', 'max:40'],
@@ -83,13 +121,14 @@ final class PartnerController extends Controller
             'avatar_url' => ['nullable', 'string', 'max:512'],
             'is_company' => ['nullable', 'boolean'],
             'active' => ['nullable', 'boolean'],
-        ]);
+        ])->validate();
+
         if (isset($data['country_code'])) {
             $data['country_code'] = strtoupper($data['country_code']);
         }
         $partner->update($data);
 
-        return response()->json($partner->fresh()->loadCount(['orders', 'invoices']));
+        return response()->json(DataMasker::maskPartner($partner->fresh()->loadCount(['orders', 'invoices']), false));
     }
 
     public function destroy(int $id): JsonResponse
@@ -141,7 +180,23 @@ final class PartnerController extends Controller
 
         return response()->json([
             'linked' => true,
-            'partner' => $partner,
+            'partner' => DataMasker::maskPartner($partner, false),
         ]);
+    }
+
+    private function canUnmaskPii(Request $request): bool
+    {
+        if ($request->attributes->get('is_internal_service') === true) {
+            return true;
+        }
+        /** @var User|null $authUser */
+        $authUser = $request->attributes->get('auth_user');
+        if (!$authUser || !$authUser->isStaff()) {
+            return false;
+        }
+
+        return $authUser->hasPermission('users.manage')
+            || $authUser->hasPermission('orders.write')
+            || $authUser->hasPermission('contacts.write');
     }
 }

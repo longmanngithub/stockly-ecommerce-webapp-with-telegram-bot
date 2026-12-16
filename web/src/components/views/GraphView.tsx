@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from "react";
 import { SegmentedMeter } from "@/components/charts/Charts";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { PopoverSelect } from "@/components/ui/PopoverSelect";
 
 export interface GraphMetric<T> {
@@ -58,9 +59,11 @@ export function GraphView<T>({
       </div>
 
       {series.length === 0 ? (
-        <div className="py-10 text-center text-xs font-mono text-[var(--text-secondary)]">
-          [NO DATA FOR GRAPH]
-        </div>
+        <EmptyState
+          compact
+          title="No data to plot"
+          description="Records matching your active filters will plot here."
+        />
       ) : (
         <div className="space-y-3">
           {series.map((s, idx) => (

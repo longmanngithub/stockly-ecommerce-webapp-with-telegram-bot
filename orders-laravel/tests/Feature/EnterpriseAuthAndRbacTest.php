@@ -173,7 +173,7 @@ class EnterpriseAuthAndRbacTest extends TestCase
 
         $regA = $this->postJson('/api/auth/register', [
             'name' => 'Customer A',
-            'email' => 'cust-a@stockly.io',
+            'email' => 'cust-a@example.com',
             'password' => 'CustSecureVault#2026!',
             'password_confirmation' => 'CustSecureVault#2026!',
         ])->assertCreated();
@@ -181,7 +181,7 @@ class EnterpriseAuthAndRbacTest extends TestCase
 
         $regB = $this->postJson('/api/auth/register', [
             'name' => 'Customer B',
-            'email' => 'cust-b@stockly.io',
+            'email' => 'cust-b@example.com',
             'password' => 'CustBVaultSecure#2026!',
             'password_confirmation' => 'CustBVaultSecure#2026!',
         ])->assertCreated();

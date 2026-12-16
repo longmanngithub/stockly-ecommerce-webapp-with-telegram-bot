@@ -7,6 +7,7 @@ use App\Http\Requests\StoreOrderRequest;
 use App\Models\SaleOrder;
 use App\Models\User;
 use App\Services\CrmService;
+use App\Services\DataMasker;
 use App\Services\OrderService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -62,11 +63,12 @@ final class OrderController extends Controller
             $query->where('updated_at', '>=', $since);
         }
 
+        $isStaff = $this->isStaffRequest($request);
         $perPageRaw = $request->query('per_page');
         if ($perPageRaw === 'all') {
             $orders = $query->limit(500)->get();
             return response()->json([
-                'data' => $orders->map(fn (SaleOrder $o) => $this->serializeOrder($o)),
+                'data' => $orders->map(fn (SaleOrder $o) => $this->serializeOrder($o, false, $isStaff)),
                 'meta' => [
                     'page' => 1,
                     'per_page' => $orders->count(),
@@ -78,7 +80,7 @@ final class OrderController extends Controller
 
         $perPage = min(100, max(5, (int) ($perPageRaw ?? 15)));
         $paginator = $query->paginate($perPage);
-        $data = collect($paginator->items())->map(fn (SaleOrder $o) => $this->serializeOrder($o));
+        $data = collect($paginator->items())->map(fn (SaleOrder $o) => $this->serializeOrder($o, false, $isStaff));
 
         return response()->json([
             'data' => $data,
@@ -140,17 +142,17 @@ final class OrderController extends Controller
             );
         }
 
-        return response()->json($this->serializeOrder($order), 201);
+        return response()->json($this->serializeOrder($order, false, $this->isStaffRequest($request)), 201);
     }
 
     public function show(string $idOrRef, Request $request): JsonResponse
     {
         $order = $this->findOrder($idOrRef);
-        if (!$this->canAccessOrder($request, $order)) {
+        if (!$this->canAccessOrder($request, $order, 'orders.read')) {
             return response()->json(['error' => 'forbidden', 'message' => 'You cannot view another customer’s order.'], 403);
         }
 
-        return response()->json($this->serializeOrder($order, includeMessages: true));
+        return response()->json($this->serializeOrder($order, includeMessages: true, isStaff: $this->isStaffRequest($request)));
     }
 
     public function confirm(string $idOrRef, Request $request, OrderService $svc): JsonResponse
@@ -170,7 +172,7 @@ final class OrderController extends Controller
     public function cancel(string $idOrRef, Request $request, OrderService $svc): JsonResponse
     {
         $order = $this->findOrder($idOrRef);
-        if (!$this->canAccessOrder($request, $order)) {
+        if (!$this->canAccessOrder($request, $order, 'orders.write')) {
             return response()->json(['error' => 'forbidden', 'message' => 'You cannot cancel another customer’s order.'], 403);
         }
 
@@ -180,7 +182,7 @@ final class OrderController extends Controller
             $request->attributes->get('request_id')
         );
 
-        return response()->json($this->serializeOrder($updated, includeMessages: true));
+        return response()->json($this->serializeOrder($updated, includeMessages: true, isStaff: $this->isStaffRequest($request)));
     }
 
     public function lock(string $idOrRef, OrderService $svc): JsonResponse
@@ -193,7 +195,17 @@ final class OrderController extends Controller
         return response()->json($this->serializeOrder($svc->setLock($this->findOrder($idOrRef), false), true));
     }
 
-    private function canAccessOrder(Request $request, SaleOrder $order): bool
+    private function isStaffRequest(Request $request): bool
+    {
+        if ($request->attributes->get('is_internal_service') === true) {
+            return true;
+        }
+        /** @var User|null $authUser */
+        $authUser = $request->attributes->get('auth_user');
+        return $authUser !== null && $authUser->isStaff();
+    }
+
+    private function canAccessOrder(Request $request, SaleOrder $order, string $staffPermission = 'orders.read'): bool
     {
         if ($request->attributes->get('is_internal_service') === true) {
             return true;
@@ -203,8 +215,8 @@ final class OrderController extends Controller
         if (!$authUser) {
             return false;
         }
-        if ($authUser->role !== UserRole::Customer) {
-            return true;
+        if ($authUser->isStaff()) {
+            return $authUser->hasPermission($staffPermission);
         }
 
         return (int) $order->partner_id === (int) $authUser->partner_id;
@@ -220,7 +232,7 @@ final class OrderController extends Controller
         return $query->where('name', strtoupper(trim($idOrRef)))->firstOrFail();
     }
 
-    private function serializeOrder(SaleOrder $order, bool $includeMessages = false): array
+    private function serializeOrder(SaleOrder $order, bool $includeMessages = false, bool $isStaff = true): array
     {
         $order->loadMissing(['salesTeam', 'opportunity']);
         $firstLine = $order->lines->first();
@@ -253,7 +265,6 @@ final class OrderController extends Controller
             'amount_untaxed' => $order->amount_untaxed,
             'amount_tax' => $order->amount_tax,
             'amount_total' => $order->amount_total,
-            'margin_total' => $order->margin_total ?? 0,
             'picking_ref' => $order->picking_ref,
             'picking_id' => $order->picking_id,
             'source' => $order->source,
@@ -269,9 +280,13 @@ final class OrderController extends Controller
             'created_at' => $order->created_at?->toIso8601String(),
             'sku' => $firstLine?->sku ?? '',
             'quantity' => (int) ($order->lines->sum('product_uom_qty')),
-            'partner' => $order->partner,
+            'partner' => DataMasker::maskPartner($order->partner, false),
             'lines' => $order->lines->values(),
         ];
+
+        if ($isStaff) {
+            $payload['margin_total'] = $order->margin_total ?? 0;
+        }
 
         if ($includeMessages) {
             $payload['messages'] = $order->messages->values();

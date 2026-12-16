@@ -3,11 +3,14 @@
 namespace App\Http\Controllers;
 
 use App\Enums\UserRole;
+use App\Models\AuthToken;
 use App\Models\Permission;
 use App\Models\Role;
 use App\Models\User;
 use App\Rules\StrongPassword;
 use App\Services\AuditLogger;
+use App\Services\RbacCatalog;
+use App\Services\RedisStore;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -86,15 +89,28 @@ final class UserManagementController extends Controller
         ]);
 
         $roleIds = $this->resolveRequestedRoleIds($data);
-        $targetsSuperAdmin = ($data['role'] ?? null) === UserRole::SuperAdmin->value
-            || Role::whereIn('id', $roleIds)->where('slug', UserRole::SuperAdmin->value)->exists();
-        $grantsPrivilegedOverride = collect($data['permission_overrides'] ?? [])
-            ->contains(fn ($ov) => ($ov['effect'] ?? '') === 'grant' && in_array($ov['key'] ?? '', ['integrations.manage', 'onboarding.manage'], true));
-
-        if (($targetsSuperAdmin || $grantsPrivilegedOverride) && $actor && $actor->highestPriorityRoleSlug() !== 'super_admin') {
+        $actorRoleSlug = $actor
+            ? ($actor->role === UserRole::SuperAdmin || $actor->highestPriorityRoleSlug() === 'super_admin'
+                ? 'super_admin'
+                : ($actor->role === UserRole::Admin || $actor->highestPriorityRoleSlug() === 'admin'
+                    ? 'admin'
+                    : $actor->highestPriorityRoleSlug()))
+            : null;
+        if ($actor && !in_array($actorRoleSlug, ['super_admin', 'admin'], true)) {
             return response()->json([
                 'error' => 'insufficient_privilege',
-                'message' => 'Only a Super Administrator can assign Super Admin roles or system vault privileges.',
+                'message' => 'Only Super Administrators or Operations Administrators can provision staff accounts.',
+            ], 403);
+        }
+        $actorIsSuper = !$actor || $actorRoleSlug === 'super_admin';
+        $targetsAdminLevel = in_array($data['role'] ?? null, [UserRole::SuperAdmin->value, UserRole::Admin->value], true)
+            || Role::whereIn('id', $roleIds)->whereIn('slug', [UserRole::SuperAdmin->value, UserRole::Admin->value])->exists();
+        $grantsPrivilegedOverride = $this->hasDisallowedGrant($actor, $data['permission_overrides'] ?? []);
+
+        if (!$actorIsSuper && ($targetsAdminLevel || $grantsPrivilegedOverride)) {
+            return response()->json([
+                'error' => 'insufficient_privilege',
+                'message' => 'Only a Super Administrator can assign Administrator roles or system/unheld privileges.',
             ], 403);
         }
 
@@ -157,16 +173,15 @@ final class UserManagementController extends Controller
         ]);
 
         $actorIsSuper = !$actor || $actor->highestPriorityRoleSlug() === 'super_admin';
-        $targetIsSuper = $user->highestPriorityRoleSlug() === 'super_admin';
-        $assignsSuper = ($data['role'] ?? null) === UserRole::SuperAdmin->value
-            || (!empty($data['role_ids']) && Role::whereIn('id', $data['role_ids'])->where('slug', UserRole::SuperAdmin->value)->exists());
-        $grantsPrivilegedOverride = collect($data['permission_overrides'] ?? [])
-            ->contains(fn ($ov) => ($ov['effect'] ?? '') === 'grant' && in_array($ov['key'] ?? '', ['integrations.manage', 'onboarding.manage'], true));
+        $targetIsAdminLevel = in_array($user->highestPriorityRoleSlug(), ['super_admin', 'admin'], true);
+        $assignsAdminLevel = in_array($data['role'] ?? null, [UserRole::SuperAdmin->value, UserRole::Admin->value], true)
+            || (!empty($data['role_ids']) && Role::whereIn('id', $data['role_ids'])->whereIn('slug', [UserRole::SuperAdmin->value, UserRole::Admin->value])->exists());
+        $grantsPrivilegedOverride = $this->hasDisallowedGrant($actor, $data['permission_overrides'] ?? []);
 
-        if (!$actorIsSuper && ($targetIsSuper || $assignsSuper || $grantsPrivilegedOverride)) {
+        if (!$actorIsSuper && ($targetIsAdminLevel || $assignsAdminLevel || $grantsPrivilegedOverride)) {
             return response()->json([
                 'error' => 'insufficient_privilege',
-                'message' => 'Only a Super Administrator can modify Super Admin accounts or grant system vault privileges.',
+                'message' => 'Only a Super Administrator can modify Administrator accounts or grant system/unheld privileges.',
             ], 403);
         }
 
@@ -211,7 +226,11 @@ final class UserManagementController extends Controller
             }
         });
 
-        $user->invalidateRbacCache();
+        if ((array_key_exists('is_active', $data) && !$data['is_active']) || !empty($data['password'])) {
+            $this->revokeAllUserTokens($user);
+        } else {
+            $user->invalidateRbacCache();
+        }
 
         AuditLogger::record('user.updated', 'user', (string) $user->id, [
             'role' => $user->role->value,
@@ -230,13 +249,13 @@ final class UserManagementController extends Controller
         if ($actor && $actor->id === $target->id) {
             return response()->json(['error' => 'invalid_operation', 'message' => 'Cannot deactivate your own account.'], 422);
         }
-        if ($target->highestPriorityRoleSlug() === 'super_admin' && $actor && $actor->highestPriorityRoleSlug() !== 'super_admin') {
-            return response()->json(['error' => 'insufficient_privilege', 'message' => 'Only a Super Administrator can deactivate a Super Admin account.'], 403);
+        if (in_array($target->highestPriorityRoleSlug(), ['super_admin', 'admin'], true) && $actor && $actor->highestPriorityRoleSlug() !== 'super_admin') {
+            return response()->json(['error' => 'insufficient_privilege', 'message' => 'Only a Super Administrator can deactivate Administrator accounts.'], 403);
         }
 
         $target->is_active = false;
         $target->save();
-        $target->invalidateRbacCache();
+        $this->revokeAllUserTokens($target);
 
         AuditLogger::record('user.deactivated', 'user', (string) $target->id, ['email' => $target->email], $actor, $request);
 
@@ -283,6 +302,35 @@ final class UserManagementController extends Controller
         }
         $custom = Role::whereIn('id', $roleIds)->where('is_system', false)->first();
         return $custom?->id;
+    }
+
+    private function hasDisallowedGrant(?User $actor, array $overrides): bool
+    {
+        if (!$actor || $actor->highestPriorityRoleSlug() === 'super_admin') {
+            return false;
+        }
+
+        foreach ($overrides as $ov) {
+            if (($ov['effect'] ?? '') !== 'grant') {
+                continue;
+            }
+            $key = (string) ($ov['key'] ?? '');
+            if (in_array($key, RbacCatalog::SYSTEM_ONLY_PERMISSIONS, true) || !$actor->hasPermission($key)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function revokeAllUserTokens(User $target): void
+    {
+        $tokens = AuthToken::where('user_id', $target->id)->get();
+        foreach ($tokens as $token) {
+            RedisStore::unlink("stockly:sess:{$token->token_hash}");
+        }
+        AuthToken::where('user_id', $target->id)->delete();
+        $target->invalidateRbacCache();
     }
 
     private function syncOverrides(User $user, array $overrides): void

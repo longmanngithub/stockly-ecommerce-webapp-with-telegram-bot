@@ -695,7 +695,7 @@ export function MergeLeadsModal({
           />
         </div>
 
-        <div className="p-3 rounded-[10px] border border-[var(--border)] bg-[var(--surface-raised)] text-xs space-y-1">
+        <div className="pt-3 border-t border-[var(--border)] text-xs space-y-1">
           <div className="label-tech">Merge Outcome Preview</div>
           <div className="font-mono text-[var(--text-primary)]">
             Preserved expected revenue: ${combinedRevenue.toLocaleString()} · Re-parents quotations, activities, and chatter history. Absorbed records are archived.

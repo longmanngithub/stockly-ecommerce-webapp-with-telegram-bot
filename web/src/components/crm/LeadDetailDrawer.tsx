@@ -14,6 +14,7 @@ import {
   Star,
   XCircle,
 } from "lucide-react";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { PopoverSelect } from "@/components/ui/PopoverSelect";
 import { SlideDrawer } from "@/components/ui/SlideDrawer";
 import { StatusBadge } from "@/components/ui/StatusBadge";
@@ -334,18 +335,18 @@ export function LeadDetailDrawer({
             <form id={formId} onSubmit={handleSaveSubmit} className="space-y-4">
               {activeTab === "overview" && (
                 <div className="space-y-4 anim-fade-in">
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="grid grid-cols-3 divide-x divide-[var(--border)] border-y border-[var(--border)]">
                     <button
                       type="button"
                       onClick={() => setActiveTab("quotes")}
-                      className="text-left p-2.5 rounded-[10px] border border-[var(--border)] bg-[var(--surface-raised)] hover:border-[var(--border-visible)] transition-colors"
+                      className="text-left py-2.5 pr-3 hover:text-[var(--accent)] transition-colors"
                     >
                       <div className="label-tech">Quotations</div>
                       <div className="font-mono text-base font-bold text-[var(--text-display)] tabular-nums mt-0.5">
                         {lead.quotation_count}
                       </div>
                     </button>
-                    <div className="p-2.5 rounded-[10px] border border-[var(--border)] bg-[var(--surface-raised)]">
+                    <div className="py-2.5 px-3">
                       <div className="label-tech">Won Sales</div>
                       <div className="font-mono text-base font-bold text-[var(--text-display)] tabular-nums mt-0.5">
                         ${(lead.sale_amount_total || 0).toLocaleString()}
@@ -354,7 +355,7 @@ export function LeadDetailDrawer({
                     <button
                       type="button"
                       onClick={() => setActiveTab("activity")}
-                      className="text-left p-2.5 rounded-[10px] border border-[var(--border)] bg-[var(--surface-raised)] hover:border-[var(--border-visible)] transition-colors"
+                      className="text-left py-2.5 pl-3 hover:text-[var(--accent)] transition-colors"
                     >
                       <div className="label-tech">Activities</div>
                       <div className="font-mono text-base font-bold text-[var(--text-display)] tabular-nums mt-0.5">
@@ -708,7 +709,7 @@ export function LeadDetailDrawer({
                     </div>
 
                     {lead.orders && lead.orders.length > 0 ? (
-                      <div className="divide-y divide-[var(--border)] border border-[var(--border)] rounded-[10px] px-3">
+                      <div className="divide-y divide-[var(--border)] border-y border-[var(--border)]">
                         {lead.orders.map((o) => (
                           <div key={o.id} className="py-2.5 flex items-center justify-between gap-2 text-xs">
                             <div className="flex items-center gap-2 min-w-0">
@@ -727,9 +728,12 @@ export function LeadDetailDrawer({
                         ))}
                       </div>
                     ) : (
-                      <div className="p-4 rounded-[10px] border border-dashed border-[var(--border)] text-xs font-mono text-[var(--text-secondary)]">
-                        No quotations linked yet. Create a quotation to pull catalog pricing and reserve inventory.
-                      </div>
+                      <EmptyState
+                        compact
+                        icon={FileText}
+                        title="No quotations linked yet"
+                        description="Create a quotation to pull catalog pricing and reserve inventory."
+                      />
                     )}
                   </div>
 
@@ -745,7 +749,7 @@ export function LeadDetailDrawer({
                     />
                   </label>
 
-                  <div className="p-3 rounded-[10px] border border-[var(--border)] text-[11px] font-mono text-[var(--text-secondary)] grid grid-cols-2 gap-2">
+                  <div className="py-3 border-t border-[var(--border)] text-[11px] font-mono text-[var(--text-secondary)] grid grid-cols-2 gap-2">
                     <div>Days to Assign: {lead.day_open}d</div>
                     <div>Days to Close: {lead.day_close}d</div>
                     <div>UTM Source: {lead.utm_source || "—"}</div>
@@ -760,7 +764,7 @@ export function LeadDetailDrawer({
           {activeTab === "activity" && (
             <div className="space-y-4 anim-fade-in">
               {canWrite && (meta?.activity_plans || []).length > 0 && (
-                <div className="flex flex-col sm:flex-row sm:items-end gap-2 p-3 rounded-[10px] border border-[var(--border)] bg-[var(--surface-raised)]">
+                <div className="flex flex-col sm:flex-row sm:items-end gap-2 pb-4 border-b border-[var(--border)]">
                   <div className="flex-1 min-w-0 space-y-1">
                     <span className="label-tech block">Launch Activity Plan</span>
                     <PopoverSelect

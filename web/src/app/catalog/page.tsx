@@ -1,6 +1,7 @@
 "use client";
 
 import React, { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowLeft,
@@ -15,16 +16,21 @@ import {
 } from "lucide-react";
 import { AppShell } from "@/components/shell/AppShell";
 import { ActionMenu } from "@/components/ui/ActionMenu";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { PhotoUploader } from "@/components/ui/PhotoUploader";
 import { PopoverSelect } from "@/components/ui/PopoverSelect";
 import { ProductThumb } from "@/components/ui/ProductThumb";
 import { SkeletonBox, SkeletonProvider } from "@/components/ui/Skeleton";
 import { SlideDrawer } from "@/components/ui/SlideDrawer";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import { CardGrid } from "@/components/views/CardGrid";
-import { KanbanBoard } from "@/components/views/KanbanBoard";
-import { PivotTable } from "@/components/views/PivotTable";
+import type { CardGrid as CardGridType } from "@/components/views/CardGrid";
+import type { KanbanBoard as KanbanBoardType } from "@/components/views/KanbanBoard";
+import type { PivotTable as PivotTableType } from "@/components/views/PivotTable";
 import { exportRowsToCsv, ViewToolbar, type ViewMode } from "@/components/views/ViewToolbar";
+
+const CardGrid = dynamic(() => import("@/components/views/CardGrid").then((m) => m.CardGrid), { ssr: false }) as typeof CardGridType;
+const KanbanBoard = dynamic(() => import("@/components/views/KanbanBoard").then((m) => m.KanbanBoard), { ssr: false }) as typeof KanbanBoardType;
+const PivotTable = dynamic(() => import("@/components/views/PivotTable").then((m) => m.PivotTable), { ssr: false }) as typeof PivotTableType;
 import { useInfiniteScroll } from "@/hooks/useInfiniteScroll";
 import {
   api,
@@ -799,8 +805,24 @@ function CatalogPageInner() {
 
               <SkeletonBox>
                 {viewMode === "list" && (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left border-collapse">
+                  !loading && displayProducts.length === 0 ? (
+                    <EmptyState
+                      icon={Tag}
+                      title="No matching catalog products"
+                      description="Clear your category filter or search query, or add a new SKU to the hardware catalog."
+                      action={
+                        <button
+                          type="button"
+                          onClick={() => setCreateOpen(true)}
+                          className="nd-btn-primary h-9 px-4 text-xs"
+                        >
+                          <Plus className="w-3.5 h-3.5" /> New Product
+                        </button>
+                      }
+                    />
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left border-collapse">
                       <thead>
                         <tr className="border-b border-[var(--border)] label-tech">
                           <th className="py-3 pr-4">Product</th>
@@ -923,13 +945,25 @@ function CatalogPageInner() {
                         })}
                       </tbody>
                     </table>
-                  </div>
+                    </div>
+                  )
                 )}
 
                 {viewMode === "card" && (
                   <CardGrid
                     items={displayProducts}
                     keyExtractor={(p) => p.sku}
+                    emptyText="No matching catalog products"
+                    emptyDescription="Try clearing the search query or create a new SKU."
+                    emptyAction={
+                      <button
+                        type="button"
+                        onClick={() => setCreateOpen(true)}
+                        className="nd-btn-primary h-9 px-4 text-xs"
+                      >
+                        <Plus className="w-3.5 h-3.5" /> New Product
+                      </button>
+                    }
                     columns={3}
                     renderCard={(p) => {
                       const childVars = variantsByParent.get(p.sku) || [];
@@ -1141,7 +1175,12 @@ function CatalogPageInner() {
                   )}
 
                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
-                    {categoryStats.map((cat) => (
+                    {categoryStats.length === 0 ? (
+                      <div className="col-span-full">
+                        <EmptyState compact icon={FolderPlus} title="No categories configured" />
+                      </div>
+                    ) : (
+                      categoryStats.map((cat) => (
                       <div key={cat.id} className="nd-card p-4 space-y-3">
                         <div className="flex items-start justify-between gap-2">
                           <div>
@@ -1179,7 +1218,8 @@ function CatalogPageInner() {
                           Filter Products →
                         </button>
                       </div>
-                    ))}
+                    ))
+                    )}
                   </div>
                 </section>
               )}
@@ -1204,7 +1244,12 @@ function CatalogPageInner() {
                   </div>
 
                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3.5">
-                    {attributes.map((attr) => (
+                    {attributes.length === 0 ? (
+                      <div className="col-span-full">
+                        <EmptyState compact icon={Tag} title="No variant attributes defined" />
+                      </div>
+                    ) : (
+                      attributes.map((attr) => (
                       <div key={attr.id} className="nd-card p-4 space-y-2.5">
                         <div className="flex items-center justify-between">
                           <span className="font-medium text-sm text-[var(--text-display)]">{attr.name}</span>
@@ -1229,7 +1274,8 @@ function CatalogPageInner() {
                           ))}
                         </div>
                       </div>
-                    ))}
+                    ))
+                    )}
                   </div>
                 </section>
               )}
@@ -1263,7 +1309,12 @@ function CatalogPageInner() {
                   </div>
 
                   <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                    {pricelists.map((pl) => (
+                    {pricelists.length === 0 ? (
+                      <div className="col-span-full">
+                        <EmptyState compact title="No pricelists configured" />
+                      </div>
+                    ) : (
+                      pricelists.map((pl) => (
                       <div key={pl.id} className="nd-card p-5 space-y-3">
                         <div className="flex items-center justify-between">
                           <div>
@@ -1299,7 +1350,8 @@ function CatalogPageInner() {
                           )}
                         </div>
                       </div>
-                    ))}
+                    ))
+                    )}
                   </div>
                 </section>
               )}
@@ -1324,7 +1376,12 @@ function CatalogPageInner() {
                   </div>
 
                   <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
-                    {uoms.map((u) => (
+                    {uoms.length === 0 ? (
+                      <div className="col-span-full">
+                        <EmptyState compact icon={Ruler} title="No units of measure" />
+                      </div>
+                    ) : (
+                      uoms.map((u) => (
                       <div key={u.id} className="nd-card p-3.5 space-y-1">
                         <div className="text-sm font-medium text-[var(--text-display)]">{u.name}</div>
                         <div className="text-[11px] font-mono text-[var(--text-secondary)]">{u.category}</div>
@@ -1332,7 +1389,8 @@ function CatalogPageInner() {
                           {u.uom_type} · {u.ratio}x
                         </div>
                       </div>
-                    ))}
+                    ))
+                    )}
                   </div>
                 </section>
               )}
@@ -1540,7 +1598,7 @@ function CatalogPageInner() {
                 {addVarOpen && (
                   <form
                     onSubmit={handleCreateStudioVariant}
-                    className="nd-card p-4 space-y-3 bg-[var(--surface-raised)] anim-popover-in"
+                    className="pb-4 border-b border-[var(--border)] space-y-3 anim-popover-in"
                   >
                     <div className="grid grid-cols-2 gap-3">
                       <label className="block space-y-1">
@@ -1643,52 +1701,57 @@ function CatalogPageInner() {
 
                 <div className="space-y-2">
                   {studioVariants.length === 0 ? (
-                    <div className="py-8 text-center text-xs font-mono text-[var(--text-secondary)] border border-[var(--border)] rounded-[10px]">
-                      No child variants yet. Click &ldquo;Add Variant&rdquo; to create one.
-                    </div>
+                    <EmptyState
+                      compact
+                      icon={Layers}
+                      title="No child variants yet"
+                      description='Click "Add Variant" above to create finish, capacity, or plug variants.'
+                    />
                   ) : (
-                    studioVariants.map((v) => (
-                      <div
-                        key={v.sku}
-                        className="p-3 rounded-[10px] border border-[var(--border)] flex items-center justify-between gap-3 hover:border-[var(--border-visible)] transition-colors"
-                      >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <ProductThumb sku={v.sku} categoryName={v.category_name} imageUrl={v.image_url} />
-                          <div className="min-w-0">
-                            <div className="text-sm font-medium text-[var(--text-display)] truncate">{v.name}</div>
-                            <div className="text-[11px] font-mono text-[var(--text-secondary)] flex flex-wrap items-center gap-2 mt-0.5">
-                              <span>{v.sku}</span>
-                              {v.attributes?.Color && (
-                                <span className="inline-flex items-center gap-1">
-                                  {v.attributes?.ColorHex && (
-                                    <span
-                                      className="w-2 h-2 rounded-full border border-black/20"
-                                      style={{ backgroundColor: v.attributes.ColorHex }}
-                                    />
-                                  )}
-                                  {v.attributes.Color}
-                                </span>
-                              )}
-                              {v.attributes?.Capacity && <span>· {v.attributes.Capacity}</span>}
-                              {v.attributes?.Plug && <span>· {v.attributes.Plug}</span>}
+                    <div className="divide-y divide-[var(--border)] border-y border-[var(--border)]">
+                      {studioVariants.map((v) => (
+                        <div
+                          key={v.sku}
+                          className="py-3 flex items-center justify-between gap-3 hover:bg-[var(--surface)] transition-colors"
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <ProductThumb sku={v.sku} categoryName={v.category_name} imageUrl={v.image_url} />
+                            <div className="min-w-0">
+                              <div className="text-sm font-medium text-[var(--text-display)] truncate">{v.name}</div>
+                              <div className="text-[11px] font-mono text-[var(--text-secondary)] flex flex-wrap items-center gap-2 mt-0.5">
+                                <span>{v.sku}</span>
+                                {v.attributes?.Color && (
+                                  <span className="inline-flex items-center gap-1">
+                                    {v.attributes?.ColorHex && (
+                                      <span
+                                        className="w-2 h-2 rounded-full border border-black/20"
+                                        style={{ backgroundColor: v.attributes.ColorHex }}
+                                      />
+                                    )}
+                                    {v.attributes.Color}
+                                  </span>
+                                )}
+                                {v.attributes?.Capacity && <span>· {v.attributes.Capacity}</span>}
+                                {v.attributes?.Plug && <span>· {v.attributes.Plug}</span>}
+                              </div>
                             </div>
                           </div>
-                        </div>
 
-                        <div className="text-right shrink-0 space-y-1">
-                          <div className="text-xs font-mono font-bold text-[var(--text-display)] tabular-nums">
-                            ${v.price.toFixed(2)} · {Math.round(v.free_qty)} free
+                          <div className="text-right shrink-0 space-y-1">
+                            <div className="text-xs font-mono font-bold text-[var(--text-display)] tabular-nums">
+                              ${v.price.toFixed(2)} · {Math.round(v.free_qty)} free
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => openProductStudio(v, "details")}
+                              className="text-[10px] font-mono uppercase tracking-[0.06em] text-[var(--accent)] hover:underline"
+                            >
+                              Edit Photo / Price
+                            </button>
                           </div>
-                          <button
-                            type="button"
-                            onClick={() => openProductStudio(v, "details")}
-                            className="text-[10px] font-mono uppercase tracking-[0.06em] text-[var(--accent)] hover:underline"
-                          >
-                            Edit Photo / Price
-                          </button>
                         </div>
-                      </div>
-                    ))
+                      ))}
+                    </div>
                   )}
                 </div>
               </div>
@@ -1697,7 +1760,7 @@ function CatalogPageInner() {
             {/* Section 3: Integrated Per-Product Pricing & Tier Rules */}
             {studioSection === "pricing" && (
               <div className="space-y-5 anim-fade-in">
-                <form onSubmit={runStudioPriceEval} className="nd-card p-4 space-y-3">
+                <form onSubmit={runStudioPriceEval} className="pb-4 border-b border-[var(--border)] space-y-3">
                   <div className="flex items-center gap-2">
                     <Calculator className="w-4 h-4 text-[var(--accent)]" />
                     <span className="label-tech">Live Price &amp; Volume Simulator ({studioProduct.sku})</span>
@@ -1726,7 +1789,7 @@ function CatalogPageInner() {
                     Simulate Unit Price
                   </button>
                   {evalResult && (
-                    <div className="p-3 rounded-[8px] border border-[var(--border-visible)] bg-[var(--surface-raised)] flex items-center justify-between text-xs font-mono">
+                    <div className="pt-2 flex items-center justify-between text-xs font-mono">
                       <span>Rule: {evalResult.rule_applied || "Base"}</span>
                       <span className="text-base font-bold text-[var(--text-display)]">
                         ${evalResult.unit_price.toFixed(2)} ({evalResult.discount_pct}% off)
@@ -1737,14 +1800,14 @@ function CatalogPageInner() {
 
                 <div className="space-y-2">
                   <div className="label-tech">Active Rules Affecting This Product ({studioApplicableRules.length})</div>
-                  <div className="divide-y divide-[var(--border)] border border-[var(--border)] rounded-[10px]">
+                  <div className="divide-y divide-[var(--border)] border-y border-[var(--border)]">
                     {studioApplicableRules.length === 0 ? (
-                      <div className="p-4 text-xs font-mono text-[var(--text-secondary)]">
+                      <div className="py-4 text-xs font-mono text-[var(--text-secondary)]">
                         No special rules — standard list price (${studioProduct.list_price.toFixed(2)}) applies.
                       </div>
                     ) : (
                       studioApplicableRules.map(({ pricelistName, item }) => (
-                        <div key={`${pricelistName}-${item.id}`} className="p-3 flex items-center justify-between text-xs font-mono">
+                        <div key={`${pricelistName}-${item.id}`} className="py-3 flex items-center justify-between text-xs font-mono">
                           <div>
                             <div className="text-[var(--text-display)]">{pricelistName}</div>
                             <div className="text-[10px] text-[var(--text-secondary)]">
@@ -1833,24 +1896,29 @@ function CatalogPageInner() {
                 <div className="space-y-2">
                   <div className="label-tech">Assigned Vendors ({vendorInfos.length})</div>
                   {vendorInfos.length === 0 ? (
-                    <div className="text-xs font-mono text-[var(--text-secondary)]">
-                      No vendor pricelists configured for this SKU.
-                    </div>
+                    <EmptyState
+                      compact
+                      icon={Truck}
+                      title="No assigned vendors"
+                      description="Add a vendor price rule below to link suppliers to this SKU."
+                    />
                   ) : (
-                    vendorInfos.map((v) => (
-                      <div
-                        key={v.id}
-                        className="p-3 rounded-[10px] border border-[var(--border)] flex items-center justify-between text-xs font-mono"
-                      >
-                        <div>
-                          <div className="font-bold text-[var(--text-display)]">{v.supplier_name}</div>
-                          <div className="text-[var(--text-secondary)]">
-                            {v.vendor_code} · Lead {v.delay_days}d · Min {v.min_qty}
+                    <div className="divide-y divide-[var(--border)] border-y border-[var(--border)]">
+                      {vendorInfos.map((v) => (
+                        <div
+                          key={v.id}
+                          className="py-3 flex items-center justify-between text-xs font-mono"
+                        >
+                          <div>
+                            <div className="font-bold text-[var(--text-display)]">{v.supplier_name}</div>
+                            <div className="text-[var(--text-secondary)]">
+                              {v.vendor_code} · Lead {v.delay_days}d · Min {v.min_qty}
+                            </div>
                           </div>
+                          <div className="font-bold text-[var(--text-display)]">${v.price.toFixed(2)}</div>
                         </div>
-                        <div className="font-bold text-[var(--text-display)]">${v.price.toFixed(2)}</div>
-                      </div>
-                    ))
+                      ))}
+                    </div>
                   )}
                 </div>
 

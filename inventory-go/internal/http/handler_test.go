@@ -95,7 +95,16 @@ func TestProbesMetricsPaginationAndInternalSecret(t *testing.T) {
 		t.Fatalf("/readyz = %d, want 200", readyRec.Code)
 	}
 
+	// /metrics requires X-Internal-Secret when configured
+	unauthMetReq := httptest.NewRequest(http.MethodGet, "/metrics", nil)
+	unauthMetRec := httptest.NewRecorder()
+	handler.ServeHTTP(unauthMetRec, unauthMetReq)
+	if unauthMetRec.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated /metrics = %d, want 401", unauthMetRec.Code)
+	}
+
 	metReq := httptest.NewRequest(http.MethodGet, "/metrics", nil)
+	metReq.Header.Set("X-Internal-Secret", "top-secret-key")
 	metRec := httptest.NewRecorder()
 	handler.ServeHTTP(metRec, metReq)
 	if metRec.Code != http.StatusOK || !strings.Contains(metRec.Body.String(), "stockly_http_requests_total") {
@@ -120,12 +129,30 @@ func TestProbesMetricsPaginationAndInternalSecret(t *testing.T) {
 		t.Fatalf("unexpected pagination result: len=%d meta=%v", len(pageBody.Data), pageBody.Meta)
 	}
 
-	// Suppliers listing
+	// Suppliers listing requires X-Internal-Secret
+	unauthSupReq := httptest.NewRequest(http.MethodGet, "/api/v1/suppliers", nil)
+	unauthSupRec := httptest.NewRecorder()
+	handler.ServeHTTP(unauthSupRec, unauthSupReq)
+	if unauthSupRec.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated suppliers = %d, want 401", unauthSupRec.Code)
+	}
+
 	supReq := httptest.NewRequest(http.MethodGet, "/api/v1/suppliers", nil)
+	supReq.Header.Set("X-Internal-Secret", "top-secret-key")
 	supRec := httptest.NewRecorder()
 	handler.ServeHTTP(supRec, supReq)
 	if supRec.Code != http.StatusOK || !strings.Contains(supRec.Body.String(), "Shenzhen Precision Acoustics") {
 		t.Fatalf("unexpected suppliers response: %d %s", supRec.Code, supRec.Body.String())
+	}
+
+	// Swagger / OpenAPI routes must NOT exist on inventory-go
+	for _, docPath := range []string{"/docs", "/api/docs", "/swagger", "/openapi.yaml"} {
+		docReq := httptest.NewRequest(http.MethodGet, docPath, nil)
+		docRec := httptest.NewRecorder()
+		handler.ServeHTTP(docRec, docReq)
+		if docRec.Code != http.StatusNotFound {
+			t.Fatalf("%s = %d, want 404", docPath, docRec.Code)
+		}
 	}
 
 	// Mutating endpoint without secret -> 401

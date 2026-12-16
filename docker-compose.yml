@@ -28,16 +28,22 @@ services:
 
   opa:
     image: openpolicyagent/opa:1.4.2-static
-    command: ["run", "--server", "--addr", ":8181", "/policies"]
+    command: ["run", "--server", "--watch", "--addr", ":8181", "/policies"]
     ports:
       - "8181:8181"
     volumes:
       - ./infra/opa:/policies:ro
 
   inventory:
-    build: ./inventory-go
+    build:
+      context: ./inventory-go
+      target: dev
     ports:
       - "8080:8080"
+    volumes:
+      - ./inventory-go:/app
+      - go_mod_cache:/go/pkg/mod
+      - go_build_cache:/root/.cache/go-build
     environment:
       PORT: "8080"
       DATABASE_URL: ${DATABASE_URL:-postgres://stockly:stockly_secret@db:5432/stockly?sslmode=disable}
@@ -53,9 +59,14 @@ services:
       retries: 10
 
   orders:
-    build: ./orders-laravel
+    build:
+      context: ./orders-laravel
+      target: dev
     ports:
       - "8000:8000"
+    volumes:
+      - ./orders-laravel:/var/www/html
+      - orders_vendor:/var/www/html/vendor
     environment:
       APP_NAME: Stockly
       APP_ENV: ${APP_ENV:-local}
@@ -111,12 +122,18 @@ services:
       retries: 15
 
   orders-worker:
-    build: ./orders-laravel
-    command: ["php", "artisan", "queue:work", "--tries=3", "--sleep=2"]
+    build:
+      context: ./orders-laravel
+      target: dev
+    command: ["sh", "-c", "h=$$(sha256sum composer.lock 2>/dev/null | cut -d' ' -f1); if [ ! -f vendor/autoload.php ] || [ \"$$(cat vendor/.composer_hash 2>/dev/null)\" != \"$$h\" ]; then composer install --no-interaction --prefer-dist && echo \"$$h\" > vendor/.composer_hash; fi; exec php artisan queue:listen --tries=3 --sleep=2"]
+    volumes:
+      - ./orders-laravel:/var/www/html
+      - orders_vendor:/var/www/html/vendor
     environment:
       APP_NAME: Stockly
       APP_ENV: ${APP_ENV:-local}
       APP_KEY: ${APP_KEY:-base64:7xN4r5qN2wG8uK9vL3mP0sT6yB1zC4dF7hJ9kL2nQ5s=}
+      APP_DEBUG: ${APP_DEBUG:-false}
       DB_CONNECTION: pgsql
       DB_HOST: db
       DB_PORT: "5432"
@@ -158,9 +175,13 @@ services:
         condition: service_healthy
 
   reports:
-    build: ./reports-django
+    build:
+      context: ./reports-django
+      target: dev
     ports:
       - "8001:8001"
+    volumes:
+      - ./reports-django:/app
     environment:
       DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-stockly_django_dev_secret}
       DJANGO_DEBUG: ${DJANGO_DEBUG:-false}
@@ -183,9 +204,14 @@ services:
       retries: 10
 
   telegram-bot:
-    build: ./bot-telegram
+    build:
+      context: ./bot-telegram
+      target: dev
     ports:
       - "8090:8090"
+    volumes:
+      - ./bot-telegram:/app
+      - bot_node_modules:/app/node_modules
     environment:
       BOT_HTTP_PORT: "8090"
       WEB_URL: http://web:3000
@@ -221,9 +247,15 @@ services:
       retries: 10
 
   integrations:
-    build: ./integrations-go
+    build:
+      context: ./integrations-go
+      target: dev
     ports:
       - "8095:8095"
+    volumes:
+      - ./integrations-go:/app
+      - go_mod_cache:/go/pkg/mod
+      - go_build_cache:/root/.cache/go-build
     environment:
       PORT: "8095"
       APP_ENV: ${APP_ENV:-local}
@@ -266,14 +298,19 @@ services:
   web:
     build:
       context: ./web
+      target: dev
       args:
         NEXT_PUBLIC_ENABLE_DEMO_LOGIN: ${NEXT_PUBLIC_ENABLE_DEMO_LOGIN:-true}
         NEXT_PUBLIC_TELEGRAM_BOT_USERNAME: ${NEXT_PUBLIC_TELEGRAM_BOT_USERNAME:-}
     ports:
       - "3000:3000"
     volumes:
-      - ./web/public/brand:/app/public/brand:ro
+      - ./web:/app
+      - web_node_modules:/app/node_modules
+      - web_next_cache:/app/.next
     environment:
+      WATCHPACK_POLLING: "true"
+      CHOKIDAR_USEPOLLING: "true"
       INVENTORY_URL: http://inventory:8080
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
       ORDERS_URL: http://orders:8000
@@ -301,6 +338,25 @@ services:
       reports:
         condition: service_healthy
 
+  tls:
+    image: nginx:1.27-alpine
+    profiles: ["tls"]
+    ports:
+      - "3443:3443"
+      - "8443:8443"
+    volumes:
+      - ./infra/tls/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./certs:/etc/nginx/certs:ro
+    depends_on:
+      - web
+      - orders
+
 volumes:
   pgdata:
   s3data:
+  go_mod_cache:
+  go_build_cache:
+  orders_vendor:
+  bot_node_modules:
+  web_node_modules:
+  web_next_cache:

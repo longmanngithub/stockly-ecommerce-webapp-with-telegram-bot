@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Building2, Mail, Phone, Plus, User } from "lucide-react";
 import { AppShell } from "@/components/shell/AppShell";
 import { ActionMenu } from "@/components/ui/ActionMenu";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { PhotoUploader } from "@/components/ui/PhotoUploader";
 import { PopoverSelect } from "@/components/ui/PopoverSelect";
 import { SkeletonBox, SkeletonProvider } from "@/components/ui/Skeleton";
@@ -91,20 +92,28 @@ export default function ContactsPage() {
     setDrawerOpen(true);
   }
 
-  function openEdit(p: Partner) {
-    setEditing(p);
-    setName(p.name);
-    setEmail(p.email || "");
-    setPhone(p.phone || "");
-    setPartnerType(p.partner_type || "customer");
-    setIsCompany(Boolean(p.is_company));
-    setVat(p.vat || "");
-    setStreet(p.street || "");
-    setCity(p.city || "");
-    setCountryCode(p.country_code || "US");
-    setCreditLimit(String(p.credit_limit ?? 0));
-    setAvatarUrl(p.avatar_url || "");
-    setNotes(p.notes || "");
+  async function openEdit(p: Partner) {
+    let target = p;
+    if (p.pii_masked) {
+      try {
+        target = await api.getPartner(p.id, true);
+      } catch {
+        target = p;
+      }
+    }
+    setEditing(target);
+    setName(target.name);
+    setEmail(target.email || "");
+    setPhone(target.phone || "");
+    setPartnerType(target.partner_type || "customer");
+    setIsCompany(Boolean(target.is_company));
+    setVat(target.vat || "");
+    setStreet(target.street || "");
+    setCity(target.city || "");
+    setCountryCode(target.country_code || "US");
+    setCreditLimit(String(target.credit_limit ?? 0));
+    setAvatarUrl(target.avatar_url || "");
+    setNotes(target.notes || "");
     setDrawerOpen(true);
   }
 
@@ -224,11 +233,28 @@ export default function ContactsPage() {
               <CardGrid
                 items={partners}
                 keyExtractor={(p) => p.id}
+                emptyText="No contacts found"
+                emptyDescription="Try clearing the search query or create a new customer or vendor contact."
+                emptyAction={
+                  search || typeFilter ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSearch("");
+                        setTypeFilter("");
+                      }}
+                      className="nd-btn-secondary h-9 px-4 text-xs"
+                    >
+                      Clear Filters
+                    </button>
+                  ) : undefined
+                }
                 renderCard={(p) => (
                   <div className="nd-card p-4 space-y-3">
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex items-center gap-3 min-w-0">
                         {p.avatar_url ? (
+                          // eslint-disable-next-line @next/next/no-img-element
                           <img src={p.avatar_url} alt={p.name} loading="lazy" className="w-11 h-11 rounded-full object-cover border border-[var(--border-visible)] shrink-0" />
                         ) : (
                           <span className="w-11 h-11 rounded-full border border-[var(--border-visible)] flex items-center justify-center font-mono text-xs font-bold text-[var(--text-display)] shrink-0">
@@ -273,35 +299,57 @@ export default function ContactsPage() {
             )}
 
             {viewMode === "list" && (
-              <div className="divide-y divide-[var(--border)]">
-                {partners.map((p) => (
-                  <div key={p.id} className="py-3.5 flex flex-wrap items-center justify-between gap-3">
-                    <button type="button" onClick={() => openEdit(p)} className="text-left min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="font-medium text-sm text-[var(--text-display)]">{p.name}</span>
-                        <StatusBadge value={p.partner_type === "vendor" ? "purchase" : "assigned"} label={(p.partner_type || "customer").toUpperCase()} />
-                      </div>
-                      <div className="text-xs font-mono text-[var(--text-secondary)]">
-                        {p.email || "—"} · {p.phone || "—"} · {p.city || "—"}, {p.country_code} · {p.orders_count || 0} orders · {p.leads_count || 0} CRM
-                      </div>
-                    </button>
-                    <div className="flex items-center gap-2">
-                      <Link href={`/orders?search=${encodeURIComponent(p.name)}`} className="nd-btn-secondary h-9 min-h-[36px] px-3 text-[11px]">
-                        Orders ({p.orders_count || 0})
-                      </Link>
-                      <Link href={`/invoicing?search=${encodeURIComponent(p.name)}`} className="nd-btn-secondary h-9 min-h-[36px] px-3 text-[11px]">
-                        Invoices ({p.invoices_count || 0})
-                      </Link>
-                      <Link href={`/crm?partner_id=${p.id}`} className="nd-btn-secondary h-9 min-h-[36px] px-3 text-[11px]">
-                        CRM ({p.leads_count || 0})
-                      </Link>
-                      <button type="button" onClick={() => openEdit(p)} className="nd-btn-secondary h-9 min-h-[36px] px-3 text-[11px]">
-                        Edit
+              !loading && partners.length === 0 ? (
+                <EmptyState
+                  icon={User}
+                  title="No contacts found"
+                  description="Try clearing the filter or add a new customer or vendor contact."
+                  action={
+                    search || typeFilter ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSearch("");
+                          setTypeFilter("");
+                        }}
+                        className="nd-btn-secondary h-9 px-4 text-xs"
+                      >
+                        Clear Filters
                       </button>
+                    ) : undefined
+                  }
+                />
+              ) : (
+                <div className="divide-y divide-[var(--border)]">
+                  {partners.map((p) => (
+                    <div key={p.id} className="py-3.5 flex flex-wrap items-center justify-between gap-3">
+                      <button type="button" onClick={() => openEdit(p)} className="text-left min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="font-medium text-sm text-[var(--text-display)]">{p.name}</span>
+                          <StatusBadge value={p.partner_type === "vendor" ? "purchase" : "assigned"} label={(p.partner_type || "customer").toUpperCase()} />
+                        </div>
+                        <div className="text-xs font-mono text-[var(--text-secondary)]">
+                          {p.email || "—"} · {p.phone || "—"} · {p.city || "—"}, {p.country_code} · {p.orders_count || 0} orders · {p.leads_count || 0} CRM
+                        </div>
+                      </button>
+                      <div className="flex items-center gap-2">
+                        <Link href={`/orders?search=${encodeURIComponent(p.name)}`} className="nd-btn-secondary h-9 min-h-[36px] px-3 text-[11px]">
+                          Orders ({p.orders_count || 0})
+                        </Link>
+                        <Link href={`/invoicing?search=${encodeURIComponent(p.name)}`} className="nd-btn-secondary h-9 min-h-[36px] px-3 text-[11px]">
+                          Invoices ({p.invoices_count || 0})
+                        </Link>
+                        <Link href={`/crm?partner_id=${p.id}`} className="nd-btn-secondary h-9 min-h-[36px] px-3 text-[11px]">
+                          CRM ({p.leads_count || 0})
+                        </Link>
+                        <button type="button" onClick={() => openEdit(p)} className="nd-btn-secondary h-9 min-h-[36px] px-3 text-[11px]">
+                          Edit
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              )
             )}
           </SkeletonBox>
         </div>

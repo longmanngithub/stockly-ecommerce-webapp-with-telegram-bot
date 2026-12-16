@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { EmptyState } from "@/components/ui/EmptyState";
 
 export function CardGrid<T>({
   items,
@@ -8,18 +9,24 @@ export function CardGrid<T>({
   renderCard,
   columns = 3,
   emptyText = "No matching records",
+  emptyDescription,
+  emptyAction,
 }: {
   items: T[];
   keyExtractor: (item: T, index: number) => string | number;
   renderCard: (item: T) => React.ReactNode;
   columns?: 2 | 3 | 4;
   emptyText?: string;
+  emptyDescription?: string;
+  emptyAction?: React.ReactNode;
 }) {
   if (items.length === 0) {
     return (
-      <div className="py-14 text-center text-xs font-mono uppercase tracking-[0.08em] text-[var(--text-secondary)]">
-        [{emptyText}]
-      </div>
+      <EmptyState
+        title={emptyText}
+        description={emptyDescription}
+        action={emptyAction}
+      />
     );
   }
 

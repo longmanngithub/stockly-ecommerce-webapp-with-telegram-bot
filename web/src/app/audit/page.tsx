@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { AppShell } from "@/components/shell/AppShell";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { PopoverSelect } from "@/components/ui/PopoverSelect";
 import { SkeletonBox, SkeletonProvider } from "@/components/ui/Skeleton";
 import { StatusBadge } from "@/components/ui/StatusBadge";
@@ -113,6 +114,13 @@ export default function AuditPage() {
           </div>
 
           <SkeletonBox>
+            {!loading && logs.length === 0 ? (
+              <EmptyState
+                title="No audit events found"
+                description="No security or authentication events match the selected filter."
+              />
+            ) : (
+            <>
             <div className="md:hidden divide-y divide-[var(--border)]">
               {logs.map((entry) => (
                 <div key={entry.id} className="py-3.5 space-y-1.5">
@@ -170,6 +178,8 @@ export default function AuditPage() {
                 </tbody>
               </table>
             </div>
+            </>
+            )}
           </SkeletonBox>
 
           <div ref={sentinelRef} className="py-4 text-center text-xs font-mono text-[var(--text-secondary)]">

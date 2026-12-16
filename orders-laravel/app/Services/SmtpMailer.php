@@ -64,13 +64,14 @@ class SmtpMailer
             $message->save();
             return $message;
         } catch (\Throwable $e) {
+            $safeErr = DataMasker::maskSecretInText($e->getMessage());
             Log::warning('SMTP delivery failed', [
-                'to' => $to,
+                'to' => DataMasker::maskEmail($to),
                 'subject' => $message->subject,
-                'error' => $e->getMessage(),
+                'error' => $safeErr,
             ]);
 
-            $message->body = (string) $message->body . "\n\n[SMTP Error: " . $e->getMessage() . ']';
+            $message->body = (string) $message->body . "\n\n[SMTP Error: " . $safeErr . ']';
             $message->status = 'failed';
             $message->save();
             return $message;
@@ -202,7 +203,7 @@ class SmtpMailer
                 ];
             }
         } catch (\Throwable $e) {
-            Log::warning('Unable to load runtime SMTP settings', ['error' => $e->getMessage()]);
+            Log::warning('Unable to load runtime SMTP settings', ['error' => DataMasker::maskSecretInText($e->getMessage())]);
         }
 
         if (config('mail.default') === 'smtp' && !empty(config('mail.mailers.smtp.username')) && !empty(config('mail.mailers.smtp.password'))) {

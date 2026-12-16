@@ -1,0 +1,106 @@
+openapi: 3.0.3
+info:
+  title: Stockly Integrations & Secrets Vault API
+  version: 1.0.0
+  description: >
+    Isolated Go microservice storing AES-256-GCM encrypted credentials for Stripe Sandbox,
+    CutLuy KHQR, Telegram Bot, Gmail SMTP, and S3 / Cloudflare R2 object storage.
+    All non-health routes require constant-time X-Internal-Secret authentication.
+servers:
+  - url: http://localhost:8095
+    description: Local Integrations Vault Service
+components:
+  securitySchemes:
+    InternalSecret:
+      type: apiKey
+      in: header
+      name: X-Internal-Secret
+paths:
+  /healthz:
+    get:
+      summary: Liveness probe
+      responses:
+        "200":
+          description: Service alive
+  /readyz:
+    get:
+      summary: Readiness probe (verifies PostgreSQL integrations schema connection)
+      responses:
+        "200":
+          description: Ready
+        "503":
+          description: Database unavailable
+  /api/v1/integrations:
+    get:
+      summary: List all integration providers with masked secret previews (never raw values)
+      responses:
+        "200":
+          description: Masked provider list
+  /api/v1/integrations/credentials:
+    get:
+      summary: Flat masked Active Credentials registry across all configured providers
+      responses:
+        "200":
+          description: Credential list
+  /api/v1/integrations/{provider}:
+    put:
+      summary: Encrypt and store provider configuration & secrets
+      parameters:
+        - in: path
+          name: provider
+          required: true
+          schema:
+            type: string
+            enum: [stripe, cutluy, telegram, gmail_smtp, s3_storage]
+      responses:
+        "200":
+          description: Encrypted configuration saved
+        "422":
+          description: Provider guardrail validation error (e.g. non-sandbox Stripe key)
+    delete:
+      summary: Remove stored Vault override for provider and revert to environment defaults
+      parameters:
+        - in: path
+          name: provider
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Vault override removed
+  /api/v1/integrations/{provider}/test:
+    post:
+      summary: Run live outbound connection test against external provider API
+      parameters:
+        - in: path
+          name: provider
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Connectivity test result
+  /api/v1/integrations/reveal:
+    post:
+      summary: Reveal a single credential key for Super Admin verification (recorded in audit log)
+      responses:
+        "200":
+          description: Credential value returned and audit logged
+  /api/v1/integrations/audit:
+    get:
+      summary: List latest 50 integration audit events
+      responses:
+        "200":
+          description: Audit event log
+  /internal/v1/runtime/{provider}:
+    get:
+      summary: Service-to-service decrypted runtime credentials (blocked from browser BFF proxy)
+      parameters:
+        - in: path
+          name: provider
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Merged runtime public_config and secrets

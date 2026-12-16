@@ -46,8 +46,16 @@ class ReadyView(APIView):
             return Response({"status": "unready", "service": "reports-django"}, status=503)
 
 
+def _safe_csv_cell(value):
+    text = str(value) if value is not None else ""
+    if text and text[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return f"'{text}"
+    return text
+
+
 class DailySalesView(APIView):
     permission_classes = [InternalSecretPermission]
+    throttle_scope = "read"
 
     def get(self, request):
         qs = daily_sales()
@@ -76,6 +84,7 @@ class DailySalesView(APIView):
 
 class SummaryView(APIView):
     permission_classes = [InternalSecretPermission]
+    throttle_scope = "read"
 
     def get(self, request):
         period = request.query_params.get("period", "monthly")
@@ -94,6 +103,7 @@ class SummaryView(APIView):
 
 class MonthlyOrdersView(APIView):
     permission_classes = [InternalSecretPermission]
+    throttle_scope = "read"
 
     def get(self, request):
         return Response({"data": monthly_orders()})
@@ -101,6 +111,7 @@ class MonthlyOrdersView(APIView):
 
 class TopCategoriesView(APIView):
     permission_classes = [InternalSecretPermission]
+    throttle_scope = "read"
 
     def get(self, request):
         period = request.query_params.get("period", "monthly")
@@ -109,6 +120,7 @@ class TopCategoriesView(APIView):
 
 class CountrySalesView(APIView):
     permission_classes = [InternalSecretPermission]
+    throttle_scope = "read"
 
     def get(self, request):
         period = request.query_params.get("period", "all")
@@ -117,6 +129,7 @@ class CountrySalesView(APIView):
 
 class ProductSalesView(APIView):
     permission_classes = [InternalSecretPermission]
+    throttle_scope = "read"
 
     def get(self, request):
         return Response({"data": product_sales()})
@@ -133,9 +146,9 @@ class ExportCSVView(APIView):
         writer.writerow(["Day", "SKU", "Product", "Units Sold", "Revenue (USD)"])
         for r in daily_sales():
             writer.writerow([
-                r["day"].isoformat() if r["day"] else "",
-                r["sku"],
-                r["product_name"],
+                _safe_csv_cell(r["day"].isoformat() if r["day"] else ""),
+                _safe_csv_cell(r["sku"]),
+                _safe_csv_cell(r["product_name"]),
                 r["units"],
                 f"{float(r['revenue'] or 0):.2f}",
             ])

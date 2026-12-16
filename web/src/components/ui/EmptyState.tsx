@@ -8,30 +8,46 @@ export function EmptyState({
   title,
   description,
   action,
+  compact = false,
   className = "",
 }: {
   icon?: React.ComponentType<{ className?: string }>;
   title: string;
   description?: string;
   action?: React.ReactNode;
+  compact?: boolean;
   className?: string;
 }) {
   return (
     <div
-      className={`flex flex-col items-center justify-center text-center rounded-2xl border border-dashed border-[var(--border-visible)] bg-[var(--surface)]/40 px-6 py-12 ${className}`}
+      className={`flex flex-col items-center justify-center text-center ${
+        compact ? "px-6 py-14 my-2" : "px-8 py-24 my-4"
+      } ${className}`}
     >
-      <div className="w-10 h-10 rounded-full border border-[var(--border-visible)] bg-[var(--surface-raised)] flex items-center justify-center mb-3">
-        <Icon className="w-4 h-4 text-[var(--text-secondary)]" />
+      <div
+        style={{ marginBottom: compact ? 22 : 30 }}
+        className={`${
+          compact ? "w-12 h-12" : "w-14 h-14"
+        } rounded-full border border-[var(--border-visible)] bg-[var(--surface)] flex items-center justify-center shrink-0`}
+      >
+        <Icon className={`${compact ? "w-4 h-4" : "w-5 h-5"} text-[var(--text-secondary)]`} />
       </div>
-      <div className="font-mono text-xs uppercase tracking-[0.08em] text-[var(--text-display)]">
+      <div className="font-mono text-xs sm:text-[13px] font-semibold uppercase tracking-[0.10em] text-[var(--text-display)]">
         {title}
       </div>
       {description && (
-        <p className="mt-1.5 max-w-sm text-xs text-[var(--text-secondary)] leading-relaxed">
+        <p
+          style={{ marginTop: 14 }}
+          className="max-w-md text-[13px] sm:text-sm text-[var(--text-secondary)] leading-relaxed"
+        >
           {description}
         </p>
       )}
-      {action && <div className="mt-4">{action}</div>}
+      {action && (
+        <div style={{ marginTop: compact ? 20 : 28 }}>
+          {action}
+        </div>
+      )}
     </div>
   );
 }

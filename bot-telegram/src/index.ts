@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import http from "node:http";
 import type { Bot } from "grammy";
 import { createHttpStocklyClient } from "./api.js";
@@ -250,9 +251,59 @@ async function getWebhookBot(overrideToken?: string): Promise<Bot | null> {
   return bot;
 }
 
+const MAX_BODY_BYTES = 262_144;
+const botRateBuckets = new Map<string, { count: number; windowStart: number }>();
+
+function timingSafeSecretMatch(provided: string, expected: string): boolean {
+  const a = Buffer.from(provided);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+function allowBotRequest(req: http.IncomingMessage, bucket: string, limitPerMin: number): { allowed: boolean; retryAfterSec: number } {
+  const now = Date.now();
+  if (botRateBuckets.size > 2000) {
+    botRateBuckets.clear();
+  }
+  const fwd = String(req.headers["x-forwarded-for"] || "").split(",")[0]?.trim();
+  const ip = fwd || req.socket.remoteAddress || "unknown";
+  const key = `${bucket}:${ip}`;
+  let entry = botRateBuckets.get(key);
+  if (!entry || now - entry.windowStart >= 60_000) {
+    entry = { count: 1, windowStart: now };
+    botRateBuckets.set(key, entry);
+    return { allowed: true, retryAfterSec: 0 };
+  }
+  entry.count += 1;
+  if (entry.count > limitPerMin) {
+    const retryAfterSec = Math.max(1, Math.ceil((entry.windowStart + 60_000 - now) / 1000));
+    return { allowed: false, retryAfterSec };
+  }
+  return { allowed: true, retryAfterSec: 0 };
+}
+
+async function readBoundedJson(req: http.IncomingMessage, maxBytes = MAX_BODY_BYTES): Promise<Record<string, unknown>> {
+  const chunks: Buffer[] = [];
+  let total = 0;
+  for await (const chunk of req) {
+    const buf = chunk as Buffer;
+    total += buf.length;
+    if (total > maxBytes) {
+      const err = new Error("Payload exceeds limit") as Error & { status?: number };
+      err.status = 413;
+      throw err;
+    }
+    chunks.push(buf);
+  }
+  const raw = Buffer.concat(chunks).toString("utf8") || "{}";
+  return JSON.parse(raw) as Record<string, unknown>;
+}
+
 // Local HTTP server for healthchecks, Telegram Webhook (`/webhook`), & Web UI Simulator (`/simulate`)
 const server = http.createServer(async (req, res) => {
   res.setHeader("Content-Type", "application/json");
+  res.setHeader("X-Content-Type-Options", "nosniff");
   if (req.method === "GET" && (req.url === "/health" || req.url === "/healthz" || req.url === "/readyz")) {
     res.writeHead(200);
     res.end(
@@ -267,16 +318,21 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (req.method === "POST" && req.url === "/webhook") {
-    const providedSecret = String(req.headers["x-internal-secret"] || "");
-    if (internalSecret !== "" && providedSecret !== internalSecret) {
+    const providedSecret = String(req.headers["x-internal-secret"] || "").trim();
+    if (internalSecret !== "" && !timingSafeSecretMatch(providedSecret, internalSecret)) {
       res.writeHead(401);
       res.end(JSON.stringify({ error: "unauthorized" }));
       return;
     }
-    const chunks: Buffer[] = [];
-    for await (const chunk of req) chunks.push(chunk as Buffer);
+    const rate = allowBotRequest(req, "webhook", 240);
+    if (!rate.allowed) {
+      res.setHeader("Retry-After", String(rate.retryAfterSec));
+      res.writeHead(429);
+      res.end(JSON.stringify({ error: "rate_limited" }));
+      return;
+    }
     try {
-      const update = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
+      const update = await readBoundedJson(req);
       const tokenHeader = String(req.headers["x-telegram-bot-token"] || "").trim();
       const bot = await getWebhookBot(tokenHeader || undefined);
       if (!bot) {
@@ -284,22 +340,36 @@ const server = http.createServer(async (req, res) => {
         res.end(JSON.stringify({ error: "telegram_token_not_configured" }));
         return;
       }
-      await bot.handleUpdate(update);
+      await bot.handleUpdate(update as unknown as Parameters<Bot["handleUpdate"]>[0]);
       res.writeHead(200);
       res.end(JSON.stringify({ ok: true }));
     } catch (err) {
-      console.error("telegram-bot: webhook handleUpdate failed", err);
-      res.writeHead(500);
-      res.end(JSON.stringify({ error: err instanceof Error ? err.message : "webhook_error" }));
+      const status = (err as { status?: number })?.status === 413 ? 413 : 500;
+      if (status === 500) {
+        console.error("telegram-bot: webhook handleUpdate failed", err);
+      }
+      res.writeHead(status);
+      res.end(JSON.stringify({ error: status === 413 ? "payload_too_large" : (err instanceof Error ? err.message : "webhook_error") }));
     }
     return;
   }
 
   if (req.method === "POST" && req.url === "/simulate") {
-    const chunks: Buffer[] = [];
-    for await (const chunk of req) chunks.push(chunk as Buffer);
+    const providedSecret = String(req.headers["x-internal-secret"] || "").trim();
+    if (internalSecret !== "" && !timingSafeSecretMatch(providedSecret, internalSecret)) {
+      res.writeHead(401);
+      res.end(JSON.stringify({ error: "unauthorized" }));
+      return;
+    }
+    const rate = allowBotRequest(req, "simulate", 60);
+    if (!rate.allowed) {
+      res.setHeader("Retry-After", String(rate.retryAfterSec));
+      res.writeHead(429);
+      res.end(JSON.stringify({ error: "rate_limited" }));
+      return;
+    }
     try {
-      const body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}") as {
+      const body = (await readBoundedJson(req)) as {
         command?: string;
         chat_id?: string;
         role?: "customer" | "admin";
@@ -307,10 +377,9 @@ const server = http.createServer(async (req, res) => {
         first_name?: string;
       };
       const chatId = body.chat_id || (body.role === "admin" ? activeAdminChatIds[0] || "admin-demo" : "cust-demo");
-      const providedSecret = String(req.headers["x-internal-secret"] || "");
       const isSimAdmin =
         body.role === "admin" &&
-        (internalSecret === "" || providedSecret === internalSecret);
+        (internalSecret === "" || timingSafeSecretMatch(providedSecret, internalSecret));
 
       const reply = await handleBotCommand(
         body.command || "/help",
@@ -332,8 +401,9 @@ const server = http.createServer(async (req, res) => {
         })
       );
     } catch (err) {
-      res.writeHead(400);
-      res.end(JSON.stringify({ error: err instanceof Error ? err.message : "invalid request" }));
+      const status = (err as { status?: number })?.status === 413 ? 413 : 400;
+      res.writeHead(status);
+      res.end(JSON.stringify({ error: status === 413 ? "payload_too_large" : (err instanceof Error ? err.message : "invalid request") }));
     }
     return;
   }

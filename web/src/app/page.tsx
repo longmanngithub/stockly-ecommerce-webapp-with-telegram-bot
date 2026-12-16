@@ -2,9 +2,9 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import QRCode from "qrcode";
 import {
   Check,
   ChevronLeft,
@@ -38,9 +38,17 @@ import {
 } from "lucide-react";
 import { SlideDrawer } from "@/components/ui/SlideDrawer";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import { InquiryModal } from "@/components/shop/InquiryModal";
-import { StripePaymentModal, type StripeModalState } from "@/components/shop/StripePaymentModal";
+import type { StripeModalState } from "@/components/shop/StripePaymentModal";
 import { useInfiniteScroll } from "@/hooks/useInfiniteScroll";
+
+const InquiryModal = dynamic(
+  () => import("@/components/shop/InquiryModal").then((m) => m.InquiryModal),
+  { ssr: false }
+);
+const StripePaymentModal = dynamic(
+  () => import("@/components/shop/StripePaymentModal").then((m) => m.StripePaymentModal),
+  { ssr: false }
+);
 import { acquireScrollLock, releaseScrollLock } from "@/lib/scrollLock";
 import { useServerEvents } from "@/lib/useServerEvents";
 import {
@@ -810,7 +818,8 @@ export default function ShopPage() {
       const clRes = await api.createCutLuyPayment(orderName, idemKey ? `${idemKey}-cutluy` : undefined);
       let qrDataUrl: string | undefined;
       if (clRes.qr_string) {
-        qrDataUrl = await QRCode.toDataURL(clRes.qr_string, { width: 260, margin: 2 });
+        const { toDataURL } = await import("qrcode");
+        qrDataUrl = await toDataURL(clRes.qr_string, { width: 260, margin: 2 });
       }
       if (clRes.status === "paid") {
         checkoutIdemRef.current = null;
@@ -1875,11 +1884,15 @@ export default function ShopPage() {
                               onClick={() =>
                                 setActiveSwatchBySku((prev) => ({ ...prev, [p.sku]: idx }))
                               }
-                              style={{ backgroundColor: opt.hex }}
-                              className={`w-3.5 h-3.5 rounded-full ring-1 ring-black/15 transition-all ${
-                                isSelected ? "outline outline-1 outline-offset-2 outline-black" : ""
-                              }`}
-                            />
+                              className="p-2 -m-1.5 rounded-full flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--text-display)]"
+                            >
+                              <span
+                                style={{ backgroundColor: opt.hex }}
+                                className={`w-3.5 h-3.5 rounded-full ring-1 ring-black/15 transition-all block ${
+                                  isSelected ? "outline outline-1 outline-offset-2 outline-[var(--text-display)]" : ""
+                                }`}
+                              />
+                            </button>
                           );
                         })}
                       </div>
@@ -2383,27 +2396,30 @@ export default function ShopPage() {
 
               <div className="space-y-2">
                 <div className="label-tech">Specifications</div>
-                <div className="grid grid-cols-2 gap-2">
+                <dl className="divide-y divide-[var(--border)] border-y border-[var(--border)]">
                   {Object.entries(quickViewProduct.attributes || {})
                     .filter(([k]) => k !== "Swatches" && k !== "ColorHex" && k !== "ParentSKU")
                     .map(([k, v]) => (
-                      <div
-                        key={k}
-                        className="p-3 rounded-[6px] border border-[var(--border)] bg-[var(--surface-raised)]"
-                      >
-                        <div className="text-[10px] font-mono uppercase text-[var(--text-secondary)]">{k}</div>
-                        <div className="text-xs font-mono font-bold text-[var(--text-display)] mt-0.5">{v}</div>
+                      <div key={k} className="py-2.5 flex items-center justify-between gap-4">
+                        <dt className="text-[11px] font-mono uppercase text-[var(--text-secondary)]">
+                          {k}
+                        </dt>
+                        <dd className="text-xs font-mono font-bold text-[var(--text-display)] text-right">
+                          {v}
+                        </dd>
                       </div>
                     ))}
                   {Boolean(quickViewProduct.weight) && (
-                    <div className="p-3 rounded-[6px] border border-[var(--border)] bg-[var(--surface-raised)]">
-                      <div className="text-[10px] font-mono uppercase text-[var(--text-secondary)]">Weight</div>
-                      <div className="text-xs font-mono font-bold text-[var(--text-display)] mt-0.5">
+                    <div className="py-2.5 flex items-center justify-between gap-4">
+                      <dt className="text-[11px] font-mono uppercase text-[var(--text-secondary)]">
+                        Weight
+                      </dt>
+                      <dd className="text-xs font-mono font-bold text-[var(--text-display)] text-right">
                         {Math.round(quickViewProduct.weight! * 1000)}g
-                      </div>
+                      </dd>
                     </div>
                   )}
-                </div>
+                </dl>
               </div>
             </div>
           );
@@ -2549,7 +2565,7 @@ export default function ShopPage() {
             [CHECKING SESSION...]
           </div>
         ) : !user ? (
-          <div className="space-y-4 py-4">
+          <div className="space-y-3 py-4">
             <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
               Sign in with Email or Telegram to track hardware orders, view real-time warehouse dispatch, and cancel pending shipments.
             </p>
@@ -2559,6 +2575,12 @@ export default function ShopPage() {
             >
               <span>SIGN IN / TELEGRAM</span>
               <ChevronRight className="w-4 h-4" />
+            </Link>
+            <Link
+              href="/register"
+              className="w-full h-11 rounded-[4px] border border-[var(--border-visible)] text-[var(--text-display)] font-mono text-xs uppercase tracking-[0.06em] flex items-center justify-center hover:border-[var(--text-display)] transition-colors"
+            >
+              Create Customer Account →
             </Link>
           </div>
         ) : (
@@ -2795,19 +2817,21 @@ export default function ShopPage() {
       )}
 
       {/* In-App Stripe Sandbox Payment Element Modal (works inside Telegram Mini App) */}
-      <StripePaymentModal
-        modal={stripeModal}
-        onClose={() => setStripeModal(null)}
-        onPaid={async (orderName) => {
-          checkoutIdemRef.current = null;
-          setBag([]);
-          api.clearCart().catch(() => {});
-          setNotice(`[PAID & CONFIRMED] Stripe Sandbox payment verified for ${orderName} and stock reserved.`);
-          await Promise.all([fetchShopPage(1, false), loadAccountAndOrders()]);
-        }}
-      />
+      {stripeModal && (
+        <StripePaymentModal
+          modal={stripeModal}
+          onClose={() => setStripeModal(null)}
+          onPaid={async (orderName) => {
+            checkoutIdemRef.current = null;
+            setBag([]);
+            api.clearCart().catch(() => {});
+            setNotice(`[PAID & CONFIRMED] Stripe Sandbox payment verified for ${orderName} and stock reserved.`);
+            await Promise.all([fetchShopPage(1, false), loadAccountAndOrders()]);
+          }}
+        />
+      )}
 
-      <InquiryModal open={inquiryOpen} onClose={() => setInquiryOpen(false)} />
+      {inquiryOpen && <InquiryModal open={inquiryOpen} onClose={() => setInquiryOpen(false)} />}
 
       {/* Unused lucide check guard */}
       <span className="sr-only" aria-hidden="true">

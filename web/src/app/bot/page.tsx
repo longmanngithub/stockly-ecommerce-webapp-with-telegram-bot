@@ -170,9 +170,12 @@ export default function BotPage() {
 
           <div className="divide-y divide-[var(--border)] border-t border-[var(--border)]">
             {transcript.length === 0 ? (
-              <div className="py-10 text-center text-xs font-mono text-[var(--text-secondary)]">
-                [RUN ANY COMMAND ABOVE — TRY /login OR /replenish]
-              </div>
+              <EmptyState
+                compact
+                icon={Terminal}
+                title="No command transcript yet"
+                description="Run any Telegram bot command above (try /products, /stock SKU-1, /login, or /replenish)."
+              />
             ) : (
               transcript.map((item) => (
                 <div key={item.id} className="py-4 space-y-2">

@@ -2,6 +2,7 @@
 
 import React from "react";
 import { SegmentedMeter } from "@/components/charts/Charts";
+import { EmptyState } from "@/components/ui/EmptyState";
 import type { CrmAnalytics } from "@/lib/api";
 
 export function CrmReportingView({ analytics }: { analytics: CrmAnalytics | null }) {
@@ -64,28 +65,32 @@ export function CrmReportingView({ analytics }: { analytics: CrmAnalytics | null
         {/* Stage Funnel */}
         <section className="nd-card p-5 space-y-4">
           <div className="label-tech">Pipeline Stage Funnel</div>
-          <div className="space-y-3">
-            {stage_funnel.map((s) => (
-              <div key={s.stage_id} className="space-y-1">
-                <div className="flex items-center justify-between text-xs font-mono">
-                  <span className="text-[var(--text-display)]">
-                    {s.name} ({s.count})
-                  </span>
-                  <span className="text-[var(--text-secondary)] tabular-nums">
-                    ${s.expected_revenue.toLocaleString()} (${s.prorated_revenue.toLocaleString()} prorated)
-                  </span>
+          {stage_funnel.length === 0 ? (
+            <EmptyState compact title="No pipeline stages configured" />
+          ) : (
+            <div className="space-y-3">
+              {stage_funnel.map((s) => (
+                <div key={s.stage_id} className="space-y-1">
+                  <div className="flex items-center justify-between text-xs font-mono">
+                    <span className="text-[var(--text-display)]">
+                      {s.name} ({s.count})
+                    </span>
+                    <span className="text-[var(--text-secondary)] tabular-nums">
+                      ${s.expected_revenue.toLocaleString()} (${s.prorated_revenue.toLocaleString()} prorated)
+                    </span>
+                  </div>
+                  <SegmentedMeter
+                    value={s.expected_revenue}
+                    max={maxStage}
+                    segments={20}
+                    tone={s.is_won ? "danger" : "neutral"}
+                    heightClass="h-2.5"
+                    label={s.name}
+                  />
                 </div>
-                <SegmentedMeter
-                  value={s.expected_revenue}
-                  max={maxStage}
-                  segments={20}
-                  tone={s.is_won ? "danger" : "neutral"}
-                  heightClass="h-2.5"
-                  label={s.name}
-                />
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </section>
 
         {/* Forecast Timeline */}
@@ -119,7 +124,11 @@ export function CrmReportingView({ analytics }: { analytics: CrmAnalytics | null
         <section className="nd-card p-5 space-y-4">
           <div className="label-tech">Lost Reason Analysis ({kpis.lost_count} lost)</div>
           {lost_reasons.length === 0 ? (
-            <div className="py-6 text-xs font-mono text-[var(--text-secondary)]">No lost deals recorded.</div>
+            <EmptyState
+              compact
+              title="No lost deals recorded"
+              description="Lost deal reasons appear here once opportunities are marked lost."
+            />
           ) : (
             <div className="space-y-3">
               {lost_reasons.map((r, idx) => (
@@ -148,39 +157,47 @@ export function CrmReportingView({ analytics }: { analytics: CrmAnalytics | null
         <section className="nd-card p-5 space-y-5">
           <div className="space-y-2">
             <div className="label-tech">Sales Team Pipeline vs Target</div>
-            <div className="divide-y divide-[var(--border)]">
-              {by_team.map((t) => (
-                <div key={t.team} className="py-2 flex items-center justify-between text-xs font-mono">
-                  <div>
-                    <div className="text-[var(--text-display)]">{t.team}</div>
-                    <div className="text-[10px] text-[var(--text-secondary)]">
-                      {t.open_count} open · {t.won_count} won
+            {by_team.length === 0 ? (
+              <EmptyState compact title="No sales team metrics yet" />
+            ) : (
+              <div className="divide-y divide-[var(--border)]">
+                {by_team.map((t) => (
+                  <div key={t.team} className="py-2 flex items-center justify-between text-xs font-mono">
+                    <div>
+                      <div className="text-[var(--text-display)]">{t.team}</div>
+                      <div className="text-[10px] text-[var(--text-secondary)]">
+                        {t.open_count} open · {t.won_count} won
+                      </div>
+                    </div>
+                    <div className="text-right tabular-nums">
+                      <div className="text-[var(--text-display)]">${t.won_revenue.toLocaleString()} won</div>
+                      <div className="text-[10px] text-[var(--text-secondary)]">
+                        Pipeline ${t.pipeline_revenue.toLocaleString()}
+                        {t.invoiced_target > 0 ? ` / Target $${t.invoiced_target.toLocaleString()}` : ""}
+                      </div>
                     </div>
                   </div>
-                  <div className="text-right tabular-nums">
-                    <div className="text-[var(--text-display)]">${t.won_revenue.toLocaleString()} won</div>
-                    <div className="text-[10px] text-[var(--text-secondary)]">
-                      Pipeline ${t.pipeline_revenue.toLocaleString()}
-                      {t.invoiced_target > 0 ? ` / Target $${t.invoiced_target.toLocaleString()}` : ""}
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
           </div>
 
           <div className="space-y-2 pt-2 border-t border-[var(--border)]">
             <div className="label-tech">Lead Capture Sources (UTM / Channel)</div>
-            <div className="divide-y divide-[var(--border)]">
-              {by_source.map((s) => (
-                <div key={s.source} className="py-1.5 flex items-center justify-between text-xs font-mono">
-                  <span className="uppercase text-[var(--text-display)]">{s.source}</span>
-                  <span className="text-[var(--text-secondary)] tabular-nums">
-                    {s.total} leads · {s.won} won · ${s.expected_revenue.toLocaleString()}
-                  </span>
-                </div>
-              ))}
-            </div>
+            {by_source.length === 0 ? (
+              <EmptyState compact title="No attributed lead sources yet" />
+            ) : (
+              <div className="divide-y divide-[var(--border)]">
+                {by_source.map((s) => (
+                  <div key={s.source} className="py-1.5 flex items-center justify-between text-xs font-mono">
+                    <span className="uppercase text-[var(--text-display)]">{s.source}</span>
+                    <span className="text-[var(--text-secondary)] tabular-nums">
+                      {s.total} leads · {s.won} won · ${s.expected_revenue.toLocaleString()}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </section>
       </div>

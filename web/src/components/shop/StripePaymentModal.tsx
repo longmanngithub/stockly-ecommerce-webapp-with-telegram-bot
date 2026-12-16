@@ -129,7 +129,7 @@ function StripeCheckoutForm({
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
-      <div className="p-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)]">
+      <div className="py-1">
         <PaymentElement
           options={{
             layout: "tabs",
@@ -326,7 +326,7 @@ export function StripePaymentModal({
         </div>
 
         {paidNow ? (
-          <div className="p-4 rounded-[10px] border border-[var(--success)]/40 bg-[var(--success)]/10 text-xs font-mono text-[var(--success)] space-y-2 text-center">
+          <div className="py-4 border-y border-[var(--success)]/40 text-xs font-mono text-[var(--success)] space-y-2 text-center">
             <CheckCircle2 className="w-6 h-6 mx-auto" />
             <div className="font-bold uppercase">Payment Received &amp; Order Confirmed</div>
             <div>Warehouse inventory is reserved for {modal.orderName}.</div>
@@ -339,7 +339,7 @@ export function StripePaymentModal({
             </button>
           </div>
         ) : !modal.publishableKey || !stripePromise ? (
-          <div className="p-4 rounded-[10px] border border-[var(--accent)]/40 bg-[var(--accent-subtle)] text-xs font-mono text-[var(--accent)] space-y-2">
+          <div className="py-4 border-y border-[var(--accent)]/40 text-xs font-mono text-[var(--accent)] space-y-2">
             <div className="font-bold uppercase">Publishable Key Not Configured</div>
             <p className="leading-relaxed">
               Add your Stripe Sandbox Publishable Key (<code>pk_test_...</code>) in Super Admin → Integrations to render the in-app Payment Element.

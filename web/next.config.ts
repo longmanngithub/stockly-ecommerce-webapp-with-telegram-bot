@@ -1,12 +1,19 @@
 import type { NextConfig } from "next";
 
 const isProd = process.env.NODE_ENV === "production";
+const enableHsts =
+  isProd ||
+  process.env.ENABLE_DEV_HTTPS === "true" ||
+  (process.env.FRONTEND_URL || "").startsWith("https://");
 
 const securityHeaders = [
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+  { key: "X-DNS-Prefetch-Control", value: "off" },
+  { key: "X-Permitted-Cross-Domain-Policies", value: "none" },
+  { key: "Cross-Origin-Opener-Policy", value: "same-origin-allow-popups" },
   { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=(self \"https://js.stripe.com\")" },
-  ...(isProd
+  ...(enableHsts
     ? [{ key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" }]
     : []),
   {
@@ -25,10 +32,15 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+  reactStrictMode: true,
   poweredByHeader: false,
   compress: true,
+  output: process.env.DOCKER_BUILD === "1" ? "standalone" : undefined,
+  outputFileTracingIncludes: {
+    "/api/openapi/[service]": ["./openapi/*.yaml"],
+  },
   experimental: {
-    optimizePackageImports: ["lucide-react"],
+    optimizePackageImports: ["lucide-react", "@stripe/react-stripe-js"],
   },
   async headers() {
     return [

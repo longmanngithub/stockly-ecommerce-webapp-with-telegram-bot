@@ -31,12 +31,26 @@ export interface SessionPayload {
   expires_at?: string;
 }
 
+declare global {
+  var __stocklyDevCookieSecret: string | undefined;
+}
+
 function getCookieSecret(): string {
-  return (
+  const configured = (
     process.env.AUTH_COOKIE_SECRET ||
     process.env.INTERNAL_SERVICE_SECRET ||
-    "stockly_dev_session_secret"
-  );
+    ""
+  ).trim();
+  if (configured) {
+    return configured;
+  }
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("AUTH_COOKIE_SECRET or INTERNAL_SERVICE_SECRET must be configured in production.");
+  }
+  if (!globalThis.__stocklyDevCookieSecret) {
+    globalThis.__stocklyDevCookieSecret = `${crypto.randomUUID()}-${crypto.randomUUID()}`;
+  }
+  return globalThis.__stocklyDevCookieSecret;
 }
 
 async function signValue(payloadB64: string): Promise<string> {
@@ -111,7 +125,7 @@ export async function getServerSession(): Promise<SessionPayload | null> {
   return decodeSession(store.get(SESSION_COOKIE_NAME)?.value);
 }
 
-function resolveSecureCookieFlag(): boolean {
+export function resolveSecureCookieFlag(): boolean {
   if (process.env.SESSION_COOKIE_SECURE === "true") return true;
   if (process.env.SESSION_COOKIE_SECURE === "false") return false;
   return (process.env.FRONTEND_URL || "").startsWith("https://");
@@ -149,4 +163,10 @@ export function isStaffSessionUser(user?: SessionPayload["user"] | null): boolea
   if (user.is_staff === true) return true;
   if (isStaffRole(user.role)) return true;
   return Boolean(user.roles?.some((r) => r.slug && r.slug !== "customer"));
+}
+
+export function isSuperAdminSessionUser(user?: SessionPayload["user"] | null): boolean {
+  if (!user) return false;
+  if (user.role === "super_admin") return true;
+  return Boolean(user.roles?.some((r) => r.slug === "super_admin"));
 }

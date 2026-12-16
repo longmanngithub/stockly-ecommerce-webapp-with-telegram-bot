@@ -109,7 +109,18 @@ async function handleProxy(
   }
 
   const joinedPath = rawSegments.join("/");
-  if (joinedPath.startsWith("internal/")) {
+  const lowerPath = joinedPath.toLowerCase();
+  if (
+    lowerPath.startsWith("internal/") ||
+    lowerPath === "docs" ||
+    lowerPath === "swagger" ||
+    lowerPath === "openapi.yaml" ||
+    lowerPath.endsWith("/docs") ||
+    lowerPath.endsWith("/swagger") ||
+    lowerPath.endsWith("/openapi.yaml") ||
+    lowerPath.includes("/docs/") ||
+    lowerPath.includes("/swagger/")
+  ) {
     return NextResponse.json({ error: "forbidden_path" }, { status: 403 });
   }
 
@@ -134,7 +145,20 @@ async function handleProxy(
     }
   }
 
-  if (service === "orders" && !session) {
+  const explicitAuth = req.headers.get("authorization");
+  const isPublicOrdersPath =
+    service === "orders" &&
+    [
+      "api/health",
+      "api/healthz",
+      "api/readyz",
+      "api/auth/login",
+      "api/auth/register",
+      "api/auth/forgot-password",
+      "api/public/",
+    ].some((p) => joinedPath === p || joinedPath.startsWith(p));
+
+  if (service === "orders" && !session && !explicitAuth && !isPublicOrdersPath) {
     return NextResponse.json({ error: "unauthenticated", message: "Please sign in to access orders." }, { status: 401 });
   }
 
@@ -150,7 +174,9 @@ async function handleProxy(
   const fwdFor = req.headers.get("x-forwarded-for");
   if (fwdFor) headers.set("x-forwarded-for", fwdFor);
 
-  if (session?.token) {
+  if (explicitAuth && service === "orders") {
+    headers.set("authorization", explicitAuth);
+  } else if (session?.token) {
     headers.set("authorization", `Bearer ${session.token}`);
   }
   if (session?.user) {

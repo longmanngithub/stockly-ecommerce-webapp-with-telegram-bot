@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"stockly/integrations-go/internal/crypto"
@@ -16,19 +17,71 @@ import (
 	"stockly/integrations-go/internal/store"
 )
 
+type rateBucket struct {
+	tokens     float64
+	lastRefill time.Time
+}
+
+type vaultRateLimiter struct {
+	mu       sync.Mutex
+	buckets  map[string]*rateBucket
+	ratePerS float64
+	burst    float64
+}
+
+func newVaultRateLimiter(perMinute int, burst int) *vaultRateLimiter {
+	return &vaultRateLimiter{
+		buckets:  make(map[string]*rateBucket),
+		ratePerS: float64(perMinute) / 60.0,
+		burst:    float64(burst),
+	}
+}
+
+func (rl *vaultRateLimiter) allow(key string) bool {
+	now := time.Now()
+	rl.mu.Lock()
+	defer rl.mu.Unlock()
+
+	if len(rl.buckets) > 2000 {
+		for k, b := range rl.buckets {
+			if now.Sub(b.lastRefill) > 10*time.Minute {
+				delete(rl.buckets, k)
+			}
+		}
+	}
+
+	b, ok := rl.buckets[key]
+	if !ok {
+		rl.buckets[key] = &rateBucket{tokens: rl.burst - 1, lastRefill: now}
+		return true
+	}
+	elapsed := now.Sub(b.lastRefill).Seconds()
+	b.tokens = min(rl.burst, b.tokens+elapsed*rl.ratePerS)
+	b.lastRefill = now
+	if b.tokens < 1 {
+		return false
+	}
+	b.tokens -= 1
+	return true
+}
+
 type Handler struct {
 	store          store.Store
 	internalSecret string
 	isProduction   bool
 	redisAddr      string
+	generalLimiter *vaultRateLimiter
+	sensitiveLimiter *vaultRateLimiter
 }
 
 func NewHandler(s store.Store, internalSecret string, isProduction bool, redisAddr string) *Handler {
 	return &Handler{
-		store:          s,
-		internalSecret: strings.TrimSpace(internalSecret),
-		isProduction:   isProduction,
-		redisAddr:      strings.TrimSpace(redisAddr),
+		store:            s,
+		internalSecret:   strings.TrimSpace(internalSecret),
+		isProduction:     isProduction,
+		redisAddr:        strings.TrimSpace(redisAddr),
+		generalLimiter:   newVaultRateLimiter(120, 60),
+		sensitiveLimiter: newVaultRateLimiter(20, 10),
 	}
 }
 
@@ -44,21 +97,24 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 		writeJSON(w, http.StatusOK, map[string]any{"status": "ready", "service": "integrations-go"})
 	})
 
-	// Admin & BFF API endpoints (strictly protected by X-Internal-Secret)
-	mux.HandleFunc("GET /api/v1/integrations", h.requireSecret(h.listIntegrations))
-	mux.HandleFunc("GET /api/v1/integrations/credentials", h.requireSecret(h.listCredentials))
-	mux.HandleFunc("GET /api/v1/integrations/audit", h.requireSecret(h.listAudit))
-	mux.HandleFunc("POST /api/v1/integrations/reveal", h.requireSecret(h.revealCredential))
-	mux.HandleFunc("PUT /api/v1/integrations/{provider}", h.requireSecret(h.upsertIntegration))
-	mux.HandleFunc("DELETE /api/v1/integrations/{provider}", h.requireSecret(h.deleteIntegration))
-	mux.HandleFunc("POST /api/v1/integrations/{provider}/test", h.requireSecret(h.testIntegration))
+	// Admin & BFF API endpoints (strictly protected by X-Internal-Secret & rate limits)
+	mux.HandleFunc("GET /api/v1/integrations", h.requireSecret(false, h.listIntegrations))
+	mux.HandleFunc("GET /api/v1/integrations/credentials", h.requireSecret(false, h.listCredentials))
+	mux.HandleFunc("GET /api/v1/integrations/audit", h.requireSecret(false, h.listAudit))
+	mux.HandleFunc("POST /api/v1/integrations/reveal", h.requireSecret(true, h.revealCredential))
+	mux.HandleFunc("PUT /api/v1/integrations/{provider}", h.requireSecret(false, h.upsertIntegration))
+	mux.HandleFunc("DELETE /api/v1/integrations/{provider}", h.requireSecret(false, h.deleteIntegration))
+	mux.HandleFunc("POST /api/v1/integrations/{provider}/test", h.requireSecret(true, h.testIntegration))
 
 	// Service-to-service runtime secrets endpoint (explicitly blocked in web BFF proxy)
-	mux.HandleFunc("GET /internal/v1/runtime/{provider}", h.requireSecret(h.getRuntimeConfig))
+	mux.HandleFunc("GET /internal/v1/runtime/{provider}", h.requireSecret(false, h.getRuntimeConfig))
 }
 
-func (h *Handler) requireSecret(next http.HandlerFunc) http.HandlerFunc {
+func (h *Handler) requireSecret(sensitive bool, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Body != nil {
+			r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+		}
 		if h.internalSecret == "" {
 			if h.isProduction {
 				writeJSON(w, http.StatusServiceUnavailable, map[string]string{
@@ -76,6 +132,25 @@ func (h *Handler) requireSecret(next http.HandlerFunc) http.HandlerFunc {
 				})
 				return
 			}
+		}
+		clientKey := strings.TrimSpace(r.Header.Get("X-Forwarded-For"))
+		if clientKey == "" {
+			clientKey, _, _ = net.SplitHostPort(r.RemoteAddr)
+		}
+		if clientKey == "" {
+			clientKey = "internal"
+		}
+		limiter := h.generalLimiter
+		if sensitive {
+			limiter = h.sensitiveLimiter
+		}
+		if limiter != nil && !limiter.allow(clientKey) {
+			w.Header().Set("Retry-After", "5")
+			writeJSON(w, http.StatusTooManyRequests, map[string]string{
+				"error":   "rate_limited",
+				"message": "Too many vault requests; retry shortly.",
+			})
+			return
 		}
 		next(w, r)
 	}
@@ -614,6 +689,7 @@ func actorFromReq(r *http.Request) string {
 func writeJSON(w http.ResponseWriter, status int, payload any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(payload)
 }

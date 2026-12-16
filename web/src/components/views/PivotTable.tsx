@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from "react";
 import { Download } from "lucide-react";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { PopoverSelect } from "@/components/ui/PopoverSelect";
 import { exportRowsToCsv } from "@/components/views/ViewToolbar";
 
@@ -116,6 +117,13 @@ export function PivotTable<T>({
         </button>
       </div>
 
+      {matrix.rows.length === 0 ? (
+        <EmptyState
+          compact
+          title="No pivot rows"
+          description="No records match the current filters for this pivot matrix."
+        />
+      ) : (
       <div className="overflow-x-auto border border-[var(--border)] rounded-[12px]">
         <table className="w-full text-left border-collapse">
           <thead>
@@ -170,6 +178,7 @@ export function PivotTable<T>({
           </tbody>
         </table>
       </div>
+      )}
     </div>
   );
 }

@@ -314,6 +314,7 @@ export interface Partner {
   invoices_count?: number;
   leads_count?: number;
   active?: boolean;
+  pii_masked?: boolean;
 }
 
 export interface SummaryReport {
@@ -1275,6 +1276,19 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
   return data as T;
 }
 
+function peekCachedRead<T>(key: string): T | null {
+  const hit = microReadCache.get(key);
+  if (hit && hit.exp > Date.now()) {
+    return hit.data as T;
+  }
+  return null;
+}
+
+function primeAuthMe<T extends { user: AuthUser }>(res: T): T {
+  microReadCache.set("auth:me", { exp: Date.now() + 20_000, data: { user: res.user } });
+  return res;
+}
+
 function cachedRead<T>(key: string, ttlMs: number, loader: () => Promise<T>): Promise<T> {
   const now = Date.now();
   const hit = microReadCache.get(key);
@@ -1299,11 +1313,13 @@ function cachedRead<T>(key: string, ttlMs: number, loader: () => Promise<T>): Pr
 
 export const api = {
   // Auth BFF & System Health
+  peekMe: () => peekCachedRead<{ user: AuthUser }>("auth:me"),
+  peekSystemStatus: () => peekCachedRead<SystemStatusResponse>("sys:status"),
   login: (body: { email: string; password: string }) =>
     apiFetch<{ user: AuthUser; expires_at: string }>("/api/auth/login", {
       method: "POST",
       body: JSON.stringify(body),
-    }),
+    }).then(primeAuthMe),
   register: (body: {
     name: string;
     email: string;
@@ -1314,24 +1330,27 @@ export const api = {
     apiFetch<{ user: AuthUser; expires_at: string }>("/api/auth/register", {
       method: "POST",
       body: JSON.stringify(body),
-    }),
-  logout: () => apiFetch<{ logged_out?: boolean }>("/api/auth/logout", { method: "POST" }),
+    }).then(primeAuthMe),
+  logout: () =>
+    apiFetch<{ logged_out?: boolean }>("/api/auth/logout", { method: "POST" }).finally(
+      clearApiReadCache
+    ),
   me: () => cachedRead("auth:me", 20_000, () => apiFetch<{ user: AuthUser }>("/api/auth/me")),
   telegramWidgetLogin: (payload: Record<string, unknown>) =>
     apiFetch<{ user: AuthUser; expires_at: string }>("/api/auth/telegram", {
       method: "POST",
       body: JSON.stringify(payload),
-    }),
+    }).then(primeAuthMe),
   telegramWebAppLogin: (init_data: string) =>
     apiFetch<{ user: AuthUser; expires_at: string }>("/api/auth/telegram-webapp", {
       method: "POST",
       body: JSON.stringify({ init_data }),
-    }),
+    }).then(primeAuthMe),
   verifyTelegramCode: (code: string) =>
     apiFetch<{ user: AuthUser; expires_at: string }>("/api/auth/telegram-code", {
       method: "POST",
       body: JSON.stringify({ code }),
-    }),
+    }).then(primeAuthMe),
   createTelegramLoginRequest: () =>
     apiFetch<{
       token: string;
@@ -1348,7 +1367,7 @@ export const api = {
     apiFetch<{ user: AuthUser; expires_at: string }>(
       `/api/auth/telegram-login/${encodeURIComponent(token)}`,
       { method: "POST" }
-    ),
+    ).then(primeAuthMe),
   verifyStaffInvitation: (token: string) =>
     apiFetch<{
       valid: boolean;
@@ -1367,7 +1386,7 @@ export const api = {
     apiFetch<{ user: AuthUser; expires_at: string }>("/api/auth/invitations", {
       method: "POST",
       body: JSON.stringify(body),
-    }),
+    }).then(primeAuthMe),
   requestPasswordReset: (email: string) =>
     apiFetch<{ message?: string }>("/api/auth/forgot-password", {
       method: "POST",
@@ -1526,6 +1545,8 @@ export const api = {
     }),
   listPartners: (params?: { partner_type?: string; search?: string }) =>
     apiFetch<{ data: Partner[] }>(`/api/proxy/orders/api/partners${buildQuery(params)}`),
+  getPartner: (id: number, unmask = false) =>
+    apiFetch<Partner>(`/api/proxy/orders/api/partners/${id}${unmask ? "?unmask=1" : ""}`),
   listNotifications: () =>
     apiFetch<{ data: NotificationItem[] }>("/api/proxy/orders/api/notifications"),
   listAuditLogs: (params?: { page?: number; per_page?: number; action?: string }) =>
@@ -1570,13 +1591,19 @@ export const api = {
     ),
 
   // Multi-Warehouse, Returns, Lots, Scrap & Full ERP Inventory
-  listWarehouses: () => apiFetch<{ data: Warehouse[] }>("/api/proxy/inventory/api/v1/warehouses"),
+  listWarehouses: () =>
+    cachedRead("inv:warehouses", 15_000, () =>
+      apiFetch<{ data: Warehouse[] }>("/api/proxy/inventory/api/v1/warehouses")
+    ),
   createWarehouse: (body: { code: string; name: string; reception_steps?: string; delivery_steps?: string; address?: string }) =>
     apiFetch<Warehouse>("/api/proxy/inventory/api/v1/warehouses", {
       method: "POST",
       body: JSON.stringify(body),
     }),
-  listLocations: () => apiFetch<{ data: StockLocation[] }>("/api/proxy/inventory/api/v1/locations"),
+  listLocations: () =>
+    cachedRead("inv:locations", 15_000, () =>
+      apiFetch<{ data: StockLocation[] }>("/api/proxy/inventory/api/v1/locations")
+    ),
   createLocation: (body: { name: string; usage?: string; warehouse_id?: number | null; removal_strategy?: string; max_capacity?: number }) =>
     apiFetch<StockLocation>("/api/proxy/inventory/api/v1/locations", {
       method: "POST",
@@ -1657,10 +1684,16 @@ export const api = {
     apiFetch<StockForecast>(`/api/proxy/inventory/api/v1/stock/forecast${buildQuery({ sku })}`),
 
   // UoM, Attributes, Variants & Pricelist Rules
-  listUoMs: () => apiFetch<{ data: UnitOfMeasure[] }>("/api/proxy/inventory/api/v1/uoms"),
+  listUoMs: () =>
+    cachedRead("inv:uoms", 30_000, () =>
+      apiFetch<{ data: UnitOfMeasure[] }>("/api/proxy/inventory/api/v1/uoms")
+    ),
   createUoM: (body: { name: string; category: string; uom_type: string; ratio: number }) =>
     apiFetch<UnitOfMeasure>("/api/proxy/inventory/api/v1/uoms", { method: "POST", body: JSON.stringify(body) }),
-  listAttributes: () => apiFetch<{ data: ProductAttribute[] }>("/api/proxy/inventory/api/v1/attributes"),
+  listAttributes: () =>
+    cachedRead("inv:attributes", 30_000, () =>
+      apiFetch<{ data: ProductAttribute[] }>("/api/proxy/inventory/api/v1/attributes")
+    ),
   createAttribute: (body: { name: string; create_mode?: string; values: string[] }) =>
     apiFetch<ProductAttribute>("/api/proxy/inventory/api/v1/attributes", { method: "POST", body: JSON.stringify(body) }),
   createProductVariant: (parentSku: string, body: { sku: string; name?: string; attributes: Record<string, string>; list_price?: number; initial_stock?: number; image_url?: string }) =>
@@ -1853,13 +1886,20 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
-  listSalesTeams: () => apiFetch<{ data: SalesTeam[] }>("/api/proxy/orders/api/sales-teams"),
+  listSalesTeams: () =>
+    cachedRead("ord:teams", 15_000, () =>
+      apiFetch<{ data: SalesTeam[] }>("/api/proxy/orders/api/sales-teams")
+    ),
   createSalesTeam: (body: { name: string; invoiced_target?: number }) =>
     apiFetch<SalesTeam>("/api/proxy/orders/api/sales-teams", { method: "POST", body: JSON.stringify(body) }),
-  listTaxes: () => apiFetch<{ data: TaxDef[] }>("/api/proxy/orders/api/taxes"),
+  listTaxes: () =>
+    cachedRead("ord:taxes", 15_000, () => apiFetch<{ data: TaxDef[] }>("/api/proxy/orders/api/taxes")),
   createTax: (body: { name: string; type_tax_use: string; amount: number }) =>
     apiFetch<TaxDef>("/api/proxy/orders/api/taxes", { method: "POST", body: JSON.stringify(body) }),
-  listPaymentTerms: () => apiFetch<{ data: PaymentTerm[] }>("/api/proxy/orders/api/payment-terms"),
+  listPaymentTerms: () =>
+    cachedRead("ord:terms", 15_000, () =>
+      apiFetch<{ data: PaymentTerm[] }>("/api/proxy/orders/api/payment-terms")
+    ),
   createPaymentTerm: (body: { name: string; days: number; note?: string }) =>
     apiFetch<PaymentTerm>("/api/proxy/orders/api/payment-terms", { method: "POST", body: JSON.stringify(body) }),
   listJournals: () => apiFetch<{ data: JournalDef[] }>("/api/proxy/orders/api/journals"),
@@ -1868,7 +1908,10 @@ export const api = {
   listCurrencies: () => apiFetch<{ data: CurrencyDef[] }>("/api/proxy/orders/api/currencies"),
   createCurrency: (body: { code: string; name: string; symbol?: string; rate: number }) =>
     apiFetch<CurrencyDef>("/api/proxy/orders/api/currencies", { method: "POST", body: JSON.stringify(body) }),
-  listFiscalPositions: () => apiFetch<{ data: FiscalPosition[] }>("/api/proxy/orders/api/fiscal-positions"),
+  listFiscalPositions: () =>
+    cachedRead("ord:fiscal-positions", 15_000, () =>
+      apiFetch<{ data: FiscalPosition[] }>("/api/proxy/orders/api/fiscal-positions")
+    ),
   createFiscalPosition: (body: { name: string; country_code?: string; tax_rate_override?: number }) =>
     apiFetch<FiscalPosition>("/api/proxy/orders/api/fiscal-positions", { method: "POST", body: JSON.stringify(body) }),
   createPartner: (body: Partial<Partner> & { name: string }) =>
@@ -1878,7 +1921,9 @@ export const api = {
   archivePartner: (id: number) =>
     apiFetch<{ archived: boolean }>(`/api/proxy/orders/api/partners/${id}`, { method: "DELETE" }),
   listQuotationTemplates: () =>
-    apiFetch<{ data: QuotationTemplate[] }>("/api/proxy/orders/api/quotation-templates"),
+    cachedRead("ord:templates", 15_000, () =>
+      apiFetch<{ data: QuotationTemplate[] }>("/api/proxy/orders/api/quotation-templates")
+    ),
   createQuotationTemplate: (body: {
     name: string;
     note?: string;
@@ -1962,8 +2007,11 @@ export const api = {
   deactivateUser: (id: number) =>
     apiFetch<{ deactivated: boolean }>(`/api/proxy/orders/api/users/${id}`, { method: "DELETE" }),
   listPermissions: () =>
-    apiFetch<{ data: PermissionDef[] }>("/api/proxy/orders/api/permissions"),
-  listRoles: () => apiFetch<{ data: RoleDef[] }>("/api/proxy/orders/api/roles"),
+    cachedRead("rbac:permissions", 30_000, () =>
+      apiFetch<{ data: PermissionDef[] }>("/api/proxy/orders/api/permissions")
+    ),
+  listRoles: () =>
+    cachedRead("rbac:roles", 15_000, () => apiFetch<{ data: RoleDef[] }>("/api/proxy/orders/api/roles")),
   createRole: (body: { name: string; description?: string; color?: string; permissions?: string[] }) =>
     apiFetch<RoleDef>("/api/proxy/orders/api/roles", {
       method: "POST",

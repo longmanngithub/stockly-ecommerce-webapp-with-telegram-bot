@@ -206,3 +206,37 @@ func TestEncodeRESPFormat(t *testing.T) {
 		t.Fatalf("encodeRESP mismatch:\ngot:  %q\nwant: %q", got, want)
 	}
 }
+
+func TestVaultRateLimitingAndNoDocsRoutes(t *testing.T) {
+	mux := setupTestMux(true)
+
+	// Swagger / OpenAPI routes must return 404
+	for _, docPath := range []string{"/docs", "/api/docs", "/swagger", "/openapi.yaml"} {
+		req := httptest.NewRequest(http.MethodGet, docPath, nil)
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("%s = %d, want 404", docPath, rec.Code)
+		}
+	}
+
+	// Sensitive reveal endpoint rate limits after burst=10 -> 429 with Retry-After
+	got429 := false
+	for i := 0; i < 15; i++ {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/integrations/reveal", strings.NewReader(`{"provider":"stripe","key":"secret_key"}`))
+		req.Header.Set("X-Internal-Secret", "test-internal-secret")
+		req.RemoteAddr = "198.51.100.42:5000"
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		if rec.Code == http.StatusTooManyRequests {
+			if rec.Header().Get("Retry-After") == "" {
+				t.Fatalf("429 response missing Retry-After header")
+			}
+			got429 = true
+			break
+		}
+	}
+	if !got429 {
+		t.Fatalf("expected 429 rate limit on repeated reveal calls")
+	}
+}

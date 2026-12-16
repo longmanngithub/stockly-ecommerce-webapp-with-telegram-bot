@@ -62,9 +62,31 @@ final class StaffInvitationController extends Controller
             return response()->json(['error' => 'validation_error', 'message' => 'Select at least one valid role.'], 422);
         }
 
+        if ($roles->contains(fn (Role $r) => $r->slug === UserRole::Customer->value)) {
+            return response()->json([
+                'error' => 'invalid_staff_role',
+                'message' => 'Customer accounts cannot be created via staff invitations.',
+            ], 422);
+        }
+
+        $actorRoleSlug = $actor
+            ? ($actor->role === UserRole::SuperAdmin || $actor->highestPriorityRoleSlug() === 'super_admin'
+                ? 'super_admin'
+                : ($actor->role === UserRole::Admin || $actor->highestPriorityRoleSlug() === 'admin'
+                    ? 'admin'
+                    : $actor->highestPriorityRoleSlug()))
+            : null;
+
+        if (!$actor || !in_array($actorRoleSlug, ['super_admin', 'admin'], true)) {
+            return response()->json([
+                'error' => 'insufficient_privilege',
+                'message' => 'Only Super Administrators or Operations Administrators can invite staff accounts.',
+            ], 403);
+        }
+
         // Enforce inviter hierarchy: only Super Admin can invite Admin or Super Admin
         $includesAdminLevel = $roles->contains(fn (Role $r) => in_array($r->slug, ['super_admin', 'admin'], true));
-        if ($includesAdminLevel && (!$actor || $actor->role !== UserRole::SuperAdmin)) {
+        if ($includesAdminLevel && $actorRoleSlug !== 'super_admin') {
             return response()->json([
                 'error' => 'insufficient_privilege',
                 'message' => 'Only a Super Administrator can invite Administrator accounts.',
@@ -133,6 +155,19 @@ final class StaffInvitationController extends Controller
 
     public function revoke(int $id, Request $request): JsonResponse
     {
+        /** @var User|null $actor */
+        $actor = $request->attributes->get('auth_user');
+        $actorIsAdmin = $actor && (
+            in_array($actor->role, [UserRole::SuperAdmin, UserRole::Admin], true)
+            || in_array($actor->highestPriorityRoleSlug(), ['super_admin', 'admin'], true)
+        );
+        if (!$actorIsAdmin) {
+            return response()->json([
+                'error' => 'insufficient_privilege',
+                'message' => 'Only Super Administrators or Operations Administrators can revoke staff invitations.',
+            ], 403);
+        }
+
         $inv = StaffInvitation::findOrFail($id);
         $inv->delete();
         AuditLogger::record('staff.invitation_revoked', 'staff_invitation', (string) $id, ['email' => $inv->email], $request->attributes->get('auth_user'), $request);
@@ -250,6 +285,7 @@ final class StaffInvitationController extends Controller
                 'name' => $user->name,
                 'email' => $user->email,
                 'role' => $user->role->value,
+                'is_staff' => $user->isStaff(),
                 'roles' => $user->roles()->get(['roles.id', 'roles.slug', 'roles.name', 'roles.color', 'roles.is_system']),
                 'permissions' => $user->effectivePermissions(),
             ],

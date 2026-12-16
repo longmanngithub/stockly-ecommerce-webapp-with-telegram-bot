@@ -127,7 +127,7 @@ export default function StoreSettingsPage() {
           )}
 
           {/* Local Brand Assets (No S3) */}
-          <SkeletonBox className="nd-card p-5 sm:p-6 space-y-4">
+          <SkeletonBox className="pt-2 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <FolderOpen className="w-4 h-4 text-[var(--accent)]" />
@@ -234,7 +234,7 @@ export default function StoreSettingsPage() {
 
           {/* Redis Cache, TTL & Shopping Bag Telemetry */}
           {redisStats && (
-            <section className="nd-card p-5 sm:p-6 space-y-4">
+            <section className="pt-6 border-t border-[var(--border)] space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Database className="w-4 h-4 text-[var(--accent)]" />
@@ -285,11 +285,11 @@ export default function StoreSettingsPage() {
                 </div>
               </div>
 
-              <div className="divide-y divide-[var(--border)] border border-[var(--border)] rounded-[10px] overflow-hidden">
+              <div className="divide-y divide-[var(--border)] border-y border-[var(--border)]">
                 {redisStats.ttl_policies.map((pol) => (
                   <div
                     key={pol.key_pattern}
-                    className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs font-mono bg-[var(--surface)]"
+                    className="py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs font-mono"
                   >
                     <div>
                       <div className="text-[var(--text-display)]">{pol.key_pattern}</div>
@@ -305,7 +305,7 @@ export default function StoreSettingsPage() {
           )}
 
           {jobs.length > 0 && (
-            <section className="nd-card p-5 sm:p-6 space-y-4">
+            <section className="pt-6 border-t border-[var(--border)] space-y-4">
               <h2 className="font-doto text-xl text-[var(--text-display)]">
                 Scheduled Automation Jobs
               </h2>

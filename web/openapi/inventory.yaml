@@ -1,0 +1,170 @@
+openapi: 3.0.3
+info:
+  title: Stockly Inventory API (Go)
+  version: 1.0.0
+  description: Enterprise product catalog and stock management service (quants, moves, pickings, pricelists, reorder rules).
+servers:
+  - url: http://localhost:8080
+    description: Local Inventory Service
+components:
+  securitySchemes:
+    InternalSecret:
+      type: apiKey
+      in: header
+      name: X-Internal-Secret
+paths:
+  /health:
+    get:
+      summary: Service health check
+      responses:
+        "200":
+          description: Healthy
+  /products/{sku}:
+    get:
+      summary: Get product stock and pricing by SKU (Lab 1 contract)
+      parameters:
+        - name: sku
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Product with available stock and price
+        "404":
+          description: Product not found
+  /products/{sku}/reserve:
+    post:
+      summary: Atomically reserve stock for a SKU (Lab 1 contract)
+      parameters:
+        - name: sku
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: Idempotency-Key
+          in: header
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [qty]
+              properties:
+                qty:
+                  type: integer
+                  minimum: 1
+                origin:
+                  type: string
+      responses:
+        "200":
+          description: Reserved
+        "404":
+          description: SKU not found
+        "409":
+          description: Insufficient available stock
+  /products/{sku}/release:
+    post:
+      summary: Release previously reserved stock for a SKU
+      parameters:
+        - name: sku
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [qty]
+              properties:
+                qty:
+                  type: integer
+                  minimum: 1
+                origin:
+                  type: string
+      responses:
+        "200":
+          description: Released
+  /api/v1/products:
+    get:
+      summary: List products with stock availability and category info
+      responses:
+        "200":
+          description: Product list
+    post:
+      summary: Create a new product and initial stock quant
+      responses:
+        "201":
+          description: Created
+  /api/v1/products/{sku}/price:
+    get:
+      summary: Evaluate tiered pricelist rules for SKU and quantity
+      parameters:
+        - name: sku
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: qty
+          in: query
+          schema:
+            type: number
+        - name: pricelist_id
+          in: query
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Computed unit price, discount, and matched rule
+  /api/v1/inventory/check-batch:
+    post:
+      summary: Parallel errgroup stock check across multiple SKUs
+      responses:
+        "200":
+          description: Stock availability summary
+        "404":
+          description: At least one SKU missing
+  /api/v1/stock/reservations:
+    post:
+      summary: Reserve multiple lines and create an outbound stock picking
+      responses:
+        "200":
+          description: Reserved picking created
+        "409":
+          description: Insufficient stock on one or more lines
+  /api/v1/stock/reservations/{origin}/release:
+    post:
+      summary: Cancel outbound picking for origin (e.g. SO00001) and unreserve stock
+      parameters:
+        - name: origin
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Released
+  /api/v1/stock/pickings/{id}/validate:
+    post:
+      summary: Validate picking (moves reserved quants to customer location)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Validated
+  /api/v1/stock/orderpoints/low-stock:
+    get:
+      summary: List SKUs where forecasted stock is below product_min_qty
+      responses:
+        "200":
+          description: Low-stock alerts

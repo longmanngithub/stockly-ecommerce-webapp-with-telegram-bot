@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { AppShell } from "@/components/shell/AppShell";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { SkeletonBox, SkeletonProvider, useSkeletonRows } from "@/components/ui/Skeleton";
 import { SlideDrawer } from "@/components/ui/SlideDrawer";
 import { ToggleSwitch } from "@/components/ui/ToggleSwitch";
@@ -605,9 +606,11 @@ export default function RbacPage() {
             {/* Detail Workspace */}
             <SkeletonBox className="lg:col-span-8 xl:col-span-9 rounded-[12px] border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-7 space-y-6">
               {!selectedRole ? (
-                <div className="py-16 text-center text-xs font-mono text-[var(--text-secondary)]">
-                  SELECT A ROLE FROM THE LIST TO INSPECT OR CONFIGURE PERMISSIONS.
-                </div>
+                <EmptyState
+                  icon={Lock}
+                  title="Select a role"
+                  description="Choose a system or custom role from the directory to configure permissions or members."
+                />
               ) : (
                 <>
                   {/* Nothing Three-Layer Header */}
@@ -863,9 +866,9 @@ export default function RbacPage() {
                                     {meta.domainLabel}
                                   </div>
                                 )}
-                                <div className="rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface)] overflow-hidden">
+                                <div className="border-y border-[var(--border)]">
                                   {/* Coarse Module Header */}
-                                  <div className="px-4 py-3.5 bg-[var(--surface-raised)] flex items-center justify-between gap-4 border-b border-[var(--border)]">
+                                  <div className="py-3.5 flex items-center justify-between gap-4 border-b border-[var(--border)]">
                                     <button
                                       type="button"
                                       onClick={() =>
@@ -1022,7 +1025,7 @@ export default function RbacPage() {
 
                       <div>
                         <label className="label-tech block mb-2">Live Preview</label>
-                        <div className="p-4 rounded-[10px] border border-[var(--border)] bg-[var(--surface-raised)] flex items-center gap-3.5">
+                        <div className="py-3 border-y border-[var(--border)] flex items-center gap-3.5">
                           <div
                             className="w-10 h-10 rounded-[8px] text-white font-doto font-bold text-base flex items-center justify-center shrink-0"
                             style={{ backgroundColor: draftColor }}
@@ -1072,11 +1075,14 @@ export default function RbacPage() {
                         />
                       </div>
 
-                      <div className="rounded-[10px] border border-[var(--border)] divide-y divide-[var(--border)]">
+                      <div className="border-y border-[var(--border)] divide-y divide-[var(--border)]">
                         {filteredMembers.length === 0 ? (
-                          <div className="py-10 text-center text-xs font-mono text-[var(--text-secondary)]">
-                            [NO MEMBERS ASSIGNED]
-                          </div>
+                          <EmptyState
+                            compact
+                            icon={UserPlus}
+                            title="No members assigned"
+                            description="Use Assign Member above to grant this role to staff accounts."
+                          />
                         ) : (
                           filteredMembers.map((m) => (
                             <div

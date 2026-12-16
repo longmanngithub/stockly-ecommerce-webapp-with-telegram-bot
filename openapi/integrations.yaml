@@ -1,4 +1,4 @@
-openapi: 3.1.0
+openapi: 3.0.3
 info:
   title: Stockly Integrations & Secrets Vault API
   version: 1.0.0
@@ -6,6 +6,15 @@ info:
     Isolated Go microservice storing AES-256-GCM encrypted credentials for Stripe Sandbox,
     CutLuy KHQR, Telegram Bot, Gmail SMTP, and S3 / Cloudflare R2 object storage.
     All non-health routes require constant-time X-Internal-Secret authentication.
+servers:
+  - url: http://localhost:8095
+    description: Local Integrations Vault Service
+components:
+  securitySchemes:
+    InternalSecret:
+      type: apiKey
+      in: header
+      name: X-Internal-Secret
 paths:
   /healthz:
     get:

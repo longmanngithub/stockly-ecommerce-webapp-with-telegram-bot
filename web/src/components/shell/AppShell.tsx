@@ -33,7 +33,12 @@ import {
   UserCheck,
   Users,
 } from "lucide-react";
-import { api, type AuthUser, type SystemStatusResponse } from "@/lib/api";
+import { api, isStaffUser, type AuthUser, type SystemStatusResponse } from "@/lib/api";
+import {
+  canUserAccessPermission,
+  defaultLandingPathForUser,
+  requiredPermissionForPath,
+} from "@/lib/routePermissions";
 import { acquireScrollLock, releaseScrollLock } from "@/lib/scrollLock";
 import { BrandLogo } from "@/components/ui/BrandLogo";
 import { SlideDrawer } from "@/components/ui/SlideDrawer";
@@ -65,12 +70,12 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/crm", label: "CRM", short: "CRM", group: "REVENUE", icon: Target, permission: "crm.read" },
   { href: "/orders", label: "Sales & Quotes", short: "Orders", group: "REVENUE", icon: ShoppingBag, permission: "orders.read" },
   { href: "/invoicing", label: "Invoicing", short: "Invoices", group: "REVENUE", icon: Receipt, permission: "invoices.read" },
-  { href: "/contacts", label: "Contacts", short: "Contacts", group: "REVENUE", icon: Contact, permission: "orders.read" },
+  { href: "/contacts", label: "Contacts", short: "Contacts", group: "REVENUE", icon: Contact, permission: "contacts.read" },
   { href: "/reports", label: "Analytics", short: "Reports", group: "REVENUE", icon: Activity, permission: "reports.read" },
   { href: "/bot", label: "Bot & Alerts", short: "Bot", group: "SYSTEM", icon: Bot, permission: "bot.manage" },
   { href: "/staff", label: "Staff", short: "Staff", group: "SYSTEM", icon: UserCheck, permission: "users.read" },
   { href: "/customers", label: "Customers", short: "Customers", group: "SYSTEM", icon: Users, permission: "users.read" },
-  { href: "/rbac", label: "Roles & Permissions", short: "RBAC", group: "SYSTEM", icon: KeyRound, permission: "users.read" },
+  { href: "/rbac", label: "Roles & Permissions", short: "RBAC", group: "SYSTEM", icon: KeyRound, permission: "roles.manage" },
   { href: "/audit", label: "Audit Log", short: "Audit", group: "SYSTEM", icon: ShieldCheck, permission: "audit.read" },
   { href: "/integrations", label: "Integrations", short: "Vault", group: "SYSTEM", icon: Plug, permission: "integrations.manage" },
   { href: "/settings", label: "Store Settings", short: "Store", group: "SYSTEM", icon: Settings, permission: "settings.manage" },
@@ -96,8 +101,11 @@ export function AppShell({
   const [moreOpen, setMoreOpen] = useState(false);
   const [statusOpen, setStatusOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
-  const [user, setUser] = useState<AuthUser | null>(null);
-  const [sysStatus, setSysStatus] = useState<SystemStatusResponse | null>(null);
+  const [user, setUser] = useState<AuthUser | null>(() => api.peekMe()?.user ?? null);
+  const [authLoading, setAuthLoading] = useState<boolean>(() => !api.peekMe()?.user);
+  const [sysStatus, setSysStatus] = useState<SystemStatusResponse | null>(() =>
+    api.peekSystemStatus()
+  );
   const [sysLoading, setSysLoading] = useState(false);
 
   const statusRef = useRef<HTMLDivElement>(null);
@@ -152,18 +160,17 @@ export function AppShell({
       .then((res) => {
         if (!active) return;
         const u = res.user;
-        const isStaff =
-          u.role !== "customer" ||
-          Boolean(u.roles?.some((r) => r.slug !== "customer")) ||
-          Boolean(u.permissions?.some((p) => p !== "shop.checkout"));
+        const isStaff = isStaffUser(u);
         if (!isStaff && pathname !== "/account" && !pathname.startsWith("/account/")) {
           router.replace("/");
           return;
         }
         setUser(u);
+        setAuthLoading(false);
       })
       .catch((err: unknown) => {
         if (!active) return;
+        setAuthLoading(false);
         // Inside Telegram Mini App, let TelegramWebAppBootstrap finish auto-signing in before redirecting
         const tgWin = window as unknown as { Telegram?: { WebApp?: { initData?: string } } };
         if (tgWin.Telegram?.WebApp?.initData) {
@@ -260,11 +267,11 @@ export function AppShell({
     router.refresh();
   }
 
-  const canSee = (perm?: string) => {
-    if (!perm || !user?.permissions) return true;
-    if (user.role === "super_admin") return true;
-    return user.permissions.includes(perm);
-  };
+  const canSee = (perm?: string) => canUserAccessPermission(user, perm);
+
+  const requiredPerm = requiredPermissionForPath(pathname);
+  const routeAllowed = !requiredPerm || canSee(requiredPerm);
+  const fallbackHref = defaultLandingPathForUser(user);
 
   const visibleNav = NAV_ITEMS.filter((item) => canSee(item.permission));
   const groups: Array<"CORE" | "PROCUREMENT" | "REVENUE" | "SYSTEM"> = [
@@ -546,7 +553,7 @@ export function AppShell({
                       <RefreshCw className={`w-3.5 h-3.5 ${sysLoading ? "animate-spin" : ""}`} />
                     </button>
                   </div>
-                  <div className="space-y-1.5 max-h-64 overflow-y-auto">
+                  <div className="divide-y divide-[var(--border)] border-t border-[var(--border)] max-h-64 overflow-y-auto">
                     {(sysStatus?.services || []).length === 0 ? (
                       <div className="px-3 py-3 text-[11px] font-mono text-[var(--text-secondary)] text-center">
                         Checking services...
@@ -555,7 +562,7 @@ export function AppShell({
                       (sysStatus?.services || []).map((svc) => (
                         <div
                           key={svc.key}
-                          className="px-3 py-2 rounded-[8px] border border-[var(--border)] flex items-center justify-between gap-2 text-xs"
+                          className="py-2.5 flex items-center justify-between gap-2 text-xs"
                         >
                           <div className="flex items-center gap-2">
                             <span
@@ -695,7 +702,30 @@ export function AppShell({
 
         <main className="flex-1 min-w-0 px-4 py-5 md:px-8 md:py-6 pb-24 md:pb-10 overflow-x-clip">
           <div key={pathname} className="anim-page-enter">
-            {children}
+            {requiredPerm && authLoading ? (
+              <div className="nd-card p-6 space-y-3 animate-pulse">
+                <div className="h-4 w-48 rounded bg-[var(--border)]" />
+                <div className="h-3 w-80 rounded bg-[var(--border)]" />
+              </div>
+            ) : !routeAllowed ? (
+              <div className="max-w-lg mx-auto my-12 nd-card p-6 space-y-4 text-center">
+                <div className="label-tech text-[var(--accent)]">403 · Access Restricted</div>
+                <h2 className="text-lg font-semibold text-[var(--text-display)]">
+                  Insufficient Permissions
+                </h2>
+                <p className="text-xs font-mono text-[var(--text-secondary)]">
+                  Your current role (<span className="text-[var(--text-primary)]">{user?.role || "unknown"}</span>) does not hold the{" "}
+                  <span className="text-[var(--text-primary)]">{requiredPerm}</span> permission required for this workspace.
+                </p>
+                <div className="pt-1">
+                  <Link href={fallbackHref} className="nd-btn-primary inline-flex h-10 px-5 items-center justify-center text-xs">
+                    Go to Allowed Workspace
+                  </Link>
+                </div>
+              </div>
+            ) : (
+              children
+            )}
           </div>
         </main>
       </div>
@@ -742,7 +772,7 @@ export function AppShell({
         title="Workspaces"
         subtitle="Stockly Navigation & Preferences"
       >
-        <div className="space-y-2">
+        <div className="divide-y divide-[var(--border)] border-y border-[var(--border)]">
           {visibleNav.slice(4).map((item) => {
             const Icon = item.icon;
             return (
@@ -750,7 +780,7 @@ export function AppShell({
                 key={item.href}
                 href={item.href}
                 onClick={() => setMoreOpen(false)}
-                className="flex items-center justify-between px-4 h-12 rounded-[10px] border border-[var(--border-visible)] text-sm text-[var(--text-display)]"
+                className="flex items-center justify-between px-1 h-12 text-sm text-[var(--text-display)] hover:text-[var(--accent)] transition-colors"
               >
                 <span className="flex items-center gap-3">
                   <Icon className="w-4 h-4 text-[var(--accent)]" />
@@ -764,7 +794,7 @@ export function AppShell({
             <Link
               href="/onboarding"
               onClick={() => setMoreOpen(false)}
-              className="flex items-center justify-between px-4 h-12 rounded-[10px] border border-[var(--border-visible)] text-sm text-[var(--text-display)]"
+              className="flex items-center justify-between px-1 h-12 text-sm text-[var(--text-display)] hover:text-[var(--accent)] transition-colors"
             >
               <span className="flex items-center gap-3">
                 <Compass className="w-4 h-4 text-[var(--accent)]" />
@@ -776,7 +806,7 @@ export function AppShell({
           <Link
             href="/"
             onClick={() => setMoreOpen(false)}
-            className="flex items-center justify-between px-4 h-12 rounded-[10px] border border-[var(--border-visible)] text-sm text-[var(--text-display)]"
+            className="flex items-center justify-between px-1 h-12 text-sm text-[var(--text-display)] hover:text-[var(--accent)] transition-colors"
           >
             <span className="flex items-center gap-3">
               <Store className="w-4 h-4 text-[var(--accent)]" />
@@ -786,7 +816,7 @@ export function AppShell({
           </Link>
         </div>
 
-        <div className="pt-4 border-t border-[var(--border)] space-y-2">
+        <div className="pt-4 space-y-2">
           <div className="label-tech">Theme Preference</div>
           <div className="grid grid-cols-3 gap-2">
             {(["system", "light", "dark"] as const).map((mode) => (
@@ -815,7 +845,9 @@ export function AppShell({
         </button>
       </SlideDrawer>
 
-      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
+      {paletteOpen && (
+        <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} canSee={canSee} />
+      )}
     </div>
   );
 }

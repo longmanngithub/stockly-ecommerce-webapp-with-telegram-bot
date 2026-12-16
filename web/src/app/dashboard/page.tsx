@@ -10,6 +10,7 @@ import {
   HeroSparkline,
   SegmentedMeter,
 } from "@/components/charts/Charts";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { ProductThumb } from "@/components/ui/ProductThumb";
 import { SkeletonBox, SkeletonProvider } from "@/components/ui/Skeleton";
 import { SlideDrawer } from "@/components/ui/SlideDrawer";
@@ -81,17 +82,17 @@ export default function DashboardPage() {
     setError("");
     try {
       const [sumRes, monRes, catRes, ctryRes, prodRes, crmRes] = await Promise.all([
-        api.summary(selectedPeriod),
-        api.monthlyOrders(),
-        api.topCategories(selectedPeriod),
-        api.salesByCountry(selectedPeriod),
+        api.summary(selectedPeriod).catch(() => null),
+        api.monthlyOrders().catch(() => null),
+        api.topCategories(selectedPeriod).catch(() => null),
+        api.salesByCountry(selectedPeriod).catch(() => null),
         api.listProducts({ per_page: 25, sort: "stock" }),
         api.getCrmAnalytics().catch(() => null),
       ]);
       setSummary(sumRes);
-      setMonthly(monRes.data);
-      setCategories(catRes.data);
-      setCountries(ctryRes.data);
+      setMonthly(monRes?.data || []);
+      setCategories(catRes?.data || []);
+      setCountries(ctryRes?.data || []);
       setProducts(prodRes.data);
       setCrmStats(crmRes);
     } catch (err) {
@@ -296,6 +297,19 @@ export default function DashboardPage() {
                 </div>
 
                 <SkeletonBox>
+                  {!loading && products.length === 0 ? (
+                    <EmptyState
+                      compact
+                      title="No catalog SKUs yet"
+                      description="Create products in the catalog to monitor warehouse stock levels and fulfillment velocity."
+                      action={
+                        <Link href="/catalog" className="nd-btn-primary h-9 px-4 text-xs">
+                          Open Catalog
+                        </Link>
+                      }
+                    />
+                  ) : (
+                  <>
                   <div className="md:hidden divide-y divide-[var(--border)]">
                     {displayProducts.slice(0, 8).map((p) => (
                       <button
@@ -388,6 +402,8 @@ export default function DashboardPage() {
                       </tbody>
                     </table>
                   </div>
+                  </>
+                  )}
                 </SkeletonBox>
               </section>
             </div>

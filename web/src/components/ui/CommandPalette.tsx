@@ -4,15 +4,18 @@ import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { Search, ArrowRight, Package, ShoppingCart, Target, X } from "lucide-react";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { acquireScrollLock, releaseScrollLock } from "@/lib/scrollLock";
 import { api, type CrmLead, type Product, type SaleOrder } from "@/lib/api";
 
 export function CommandPalette({
   open,
   onClose,
+  canSee,
 }: {
   open: boolean;
   onClose: () => void;
+  canSee?: (perm?: string) => boolean;
 }) {
   const router = useRouter();
   const [query, setQuery] = useState("");
@@ -80,10 +83,16 @@ export function CommandPalette({
     const timer = setTimeout(async () => {
       setLoading(true);
       try {
+        const allowOrders = !canSee || canSee("orders.read");
+        const allowCrm = !canSee || canSee("crm.read");
         const [prodRes, ordRes, leadRes] = await Promise.all([
           api.listProducts({ search: query.trim() || undefined, per_page: 5 }),
-          api.listOrders({ search: query.trim() || undefined, per_page: 5 }),
-          api.listCrmLeads({ search: query.trim() || undefined, per_page: 5 }).catch(() => ({ data: [] as CrmLead[] })),
+          allowOrders
+            ? api.listOrders({ search: query.trim() || undefined, per_page: 5 }).catch(() => ({ data: [] as SaleOrder[] }))
+            : Promise.resolve({ data: [] as SaleOrder[] }),
+          allowCrm
+            ? api.listCrmLeads({ search: query.trim() || undefined, per_page: 5 }).catch(() => ({ data: [] as CrmLead[] }))
+            : Promise.resolve({ data: [] as CrmLead[] }),
         ]);
         if (!active) return;
         setProducts(prodRes.data);
@@ -99,33 +108,36 @@ export function CommandPalette({
       active = false;
       clearTimeout(timer);
     };
-  }, [open, query]);
+  }, [open, query, canSee]);
 
   if (!rendered || typeof document === "undefined") return null;
 
-  const navItems = [
+  const navItems: Array<{ label: string; href: string; permission?: string }> = [
     { label: "Overview Dashboard", href: "/dashboard" },
-    { label: "Product Catalog & Variants", href: "/catalog" },
-    { label: "Warehouse Inventory & Transfers", href: "/inventory" },
-    { label: "Purchasing, RFQs & Agreements", href: "/purchasing" },
-    { label: "CRM Pipeline, Leads & Forecast", href: "/crm" },
-    { label: "Sales, Quotes & Templates", href: "/orders" },
-    { label: "Invoicing, Bills & Payments", href: "/invoicing" },
-    { label: "Contacts Directory", href: "/contacts" },
-    { label: "Analytics & Reports", href: "/reports" },
-    { label: "Bot & Alerts Simulator", href: "/bot" },
-    { label: "Staff Directory", href: "/staff" },
-    { label: "Customer Portal Accounts", href: "/customers" },
-    { label: "Roles & Permissions (RBAC)", href: "/rbac" },
-    { label: "Enterprise Audit Log", href: "/audit" },
-    { label: "Integrations & Secrets Vault", href: "/integrations" },
-    { label: "Platform Settings & Jobs", href: "/settings" },
+    { label: "Product Catalog & Variants", href: "/catalog", permission: "catalog.read" },
+    { label: "Warehouse Inventory & Transfers", href: "/inventory", permission: "inventory.read" },
+    { label: "Purchasing, RFQs & Agreements", href: "/purchasing", permission: "suppliers.read" },
+    { label: "CRM Pipeline, Leads & Forecast", href: "/crm", permission: "crm.read" },
+    { label: "Sales, Quotes & Templates", href: "/orders", permission: "orders.read" },
+    { label: "Invoicing, Bills & Payments", href: "/invoicing", permission: "invoices.read" },
+    { label: "Contacts Directory", href: "/contacts", permission: "contacts.read" },
+    { label: "Analytics & Reports", href: "/reports", permission: "reports.read" },
+    { label: "Bot & Alerts Simulator", href: "/bot", permission: "bot.manage" },
+    { label: "Staff Directory", href: "/staff", permission: "users.read" },
+    { label: "Customer Portal Accounts", href: "/customers", permission: "users.read" },
+    { label: "Roles & Permissions (RBAC)", href: "/rbac", permission: "roles.manage" },
+    { label: "Enterprise Audit Log", href: "/audit", permission: "audit.read" },
+    { label: "Integrations & Secrets Vault", href: "/integrations", permission: "integrations.manage" },
+    { label: "Platform Settings & Jobs", href: "/settings", permission: "settings.manage" },
     { label: "Customer Storefront", href: "/" },
-  ].filter((item) =>
-    query.trim()
+  ].filter((item) => {
+    if (canSee && item.permission && !canSee(item.permission)) {
+      return false;
+    }
+    return query.trim()
       ? item.label.toLowerCase().includes(query.trim().toLowerCase())
-      : true
-  );
+      : true;
+  });
 
   function go(href: string) {
     onClose();
@@ -273,24 +285,43 @@ export function CommandPalette({
             </div>
           )}
 
-          <div>
-            <div className="px-2 pb-1.5 text-[10px] font-mono uppercase tracking-[0.08em] text-[var(--text-secondary)]">
-              Workspaces
+          {navItems.length > 0 && (
+            <div>
+              <div className="px-2 pb-1.5 text-[10px] font-mono uppercase tracking-[0.08em] text-[var(--text-secondary)]">
+                Workspaces
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1">
+                {navItems.map((item) => (
+                  <button
+                    key={item.href}
+                    type="button"
+                    onClick={() => go(item.href)}
+                    className="px-3 py-2 rounded-[10px] flex items-center justify-between text-sm text-[var(--text-primary)] hover:bg-[var(--surface-raised)] transition-colors"
+                  >
+                    <span>{item.label}</span>
+                    <ArrowRight className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
+                  </button>
+                ))}
+              </div>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1">
-              {navItems.map((item) => (
-                <button
-                  key={item.href}
-                  type="button"
-                  onClick={() => go(item.href)}
-                  className="px-3 py-2 rounded-[10px] flex items-center justify-between text-sm text-[var(--text-primary)] hover:bg-[var(--surface-raised)] transition-colors"
-                >
-                  <span>{item.label}</span>
-                  <ArrowRight className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
-                </button>
-              ))}
-            </div>
-          </div>
+          )}
+
+          {!loading &&
+            products.length === 0 &&
+            orders.length === 0 &&
+            leads.length === 0 &&
+            navItems.length === 0 && (
+              <EmptyState
+                compact
+                icon={Search}
+                title="No matching results"
+                description={
+                  query.trim()
+                    ? `Nothing in catalog, orders, CRM, or workspaces matched "${query.trim()}".`
+                    : "Start typing to jump across products, orders, CRM leads, or workspaces."
+                }
+              />
+            )}
 
           {loading && (
             <div className="px-2 text-[11px] font-mono uppercase tracking-[0.08em] text-[var(--text-secondary)]">

@@ -4,6 +4,15 @@ namespace App\Services;
 
 final class RbacCatalog
 {
+    public const SYSTEM_ONLY_PERMISSIONS = [
+        'audit.read',
+        'bot.manage',
+        'settings.manage',
+        'integrations.manage',
+        'onboarding.manage',
+        'roles.manage',
+    ];
+
     public const PERMISSIONS = [
         ['key' => 'catalog.read', 'group' => 'catalog', 'parent' => null, 'label' => 'View Catalog & Pricing', 'description' => 'Browse products, hardware variants, and public pricelists.'],
         ['key' => 'catalog.write', 'group' => 'catalog', 'parent' => 'catalog.read', 'label' => 'Create & Edit Products', 'description' => 'Create, edit, or archive SKUs, categories, and variant media.'],
@@ -79,9 +88,9 @@ final class RbacCatalog
             ],
             'admin' => [
                 'name' => 'Operations Administrator',
-                'description' => 'Full operational control across catalog, inventory, purchasing, sales, reports, and staff invitations.',
+                'description' => 'Operational management across catalog, inventory, purchasing, CRM, sales, invoicing, reports, and operational staff invitations (no system, vault, or RBAC role settings).',
                 'color' => '#D71921',
-                'permissions' => array_values(array_diff($all, ['onboarding.manage'])),
+                'permissions' => array_values(array_diff($all, self::SYSTEM_ONLY_PERMISSIONS)),
             ],
             'sales_manager' => [
                 'name' => 'Sales Manager',

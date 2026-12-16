@@ -1,0 +1,51 @@
+/* Loaded immediately after swagger-ui-dist/swagger-ui.css so Stockly's
+   OLED dark palette (--black / --surface / --surface-raised) cleanly replaces
+   Swagger UI 5's blue-grey #1c2022 / #2a2e30 surfaces while keeping all native
+   html.dark-mode typography, method badges, and Authorize colors intact. */
+
+html.dark-mode,
+html.dark-mode body {
+  background: var(--black) !important;
+  background-color: var(--black) !important;
+}
+
+html.dark-mode .stockly-swagger,
+html.dark-mode .stockly-swagger .swagger-ui {
+  background: var(--black) !important;
+  background-color: var(--black) !important;
+  color: var(--text-primary);
+}
+
+html.dark-mode .stockly-swagger .swagger-ui .scheme-container {
+  background: transparent !important;
+  box-shadow: none !important;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+
+html.dark-mode .stockly-swagger .swagger-ui .opblock-section-header {
+  background: var(--surface) !important;
+  border-color: var(--border);
+}
+
+html.dark-mode .stockly-swagger .swagger-ui input,
+html.dark-mode .stockly-swagger .swagger-ui textarea,
+html.dark-mode .stockly-swagger .swagger-ui select {
+  background-color: var(--surface) !important;
+  border-color: var(--border-visible);
+}
+
+html.dark-mode .stockly-swagger .swagger-ui .model-box,
+html.dark-mode .stockly-swagger .swagger-ui section.models,
+html.dark-mode .stockly-swagger .swagger-ui .dialog-ux .modal-ux,
+html.dark-mode .stockly-swagger .swagger-ui .json-schema-2020-12 {
+  background-color: var(--surface) !important;
+  border-color: var(--border-visible);
+}
+
+html.dark-mode .stockly-swagger .swagger-ui .opblock pre.microlight,
+html.dark-mode .stockly-swagger .swagger-ui .opblock .highlight-code pre.microlight,
+html.dark-mode .stockly-swagger .swagger-ui .markdown code,
+html.dark-mode .stockly-swagger .swagger-ui .renderedMarkdown code {
+  background: var(--surface-raised) !important;
+}

@@ -1,3 +1,6 @@
+# Local TLS dev certificates
+certs/
+
 # Local reference snapshot (excluded from git)
 *-20.0.post*/
 

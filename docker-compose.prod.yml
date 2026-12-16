@@ -1,0 +1,89 @@
+services:
+  db:
+    restart: unless-stopped
+
+  redis:
+    restart: unless-stopped
+
+  opa:
+    restart: unless-stopped
+
+  s3:
+    restart: unless-stopped
+
+  inventory:
+    build:
+      context: ./inventory-go
+      target: ""
+    restart: unless-stopped
+    volumes: !override []
+
+  integrations:
+    build:
+      context: ./integrations-go
+      target: ""
+    restart: unless-stopped
+    volumes: !override []
+    environment:
+      APP_ENV: production
+
+  orders:
+    build:
+      context: ./orders-laravel
+      target: prod
+    restart: unless-stopped
+    volumes: !override []
+    environment:
+      APP_ENV: production
+      APP_DEBUG: "false"
+
+  orders-worker:
+    build:
+      context: ./orders-laravel
+      target: prod
+    command: ["php", "artisan", "queue:work", "--tries=3", "--sleep=2", "--max-jobs=500"]
+    restart: unless-stopped
+    volumes: !override []
+    environment:
+      APP_ENV: production
+      APP_DEBUG: "false"
+
+  reports:
+    build:
+      context: ./reports-django
+      target: prod
+    restart: unless-stopped
+    volumes: !override []
+    environment:
+      DJANGO_DEBUG: "false"
+
+  telegram-bot:
+    build:
+      context: ./bot-telegram
+      target: ""
+    restart: unless-stopped
+    volumes: !override []
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8090/healthz || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  web:
+    build:
+      context: ./web
+      target: runner
+      args:
+        NEXT_PUBLIC_ENABLE_DEMO_LOGIN: "false"
+        NEXT_PUBLIC_TELEGRAM_BOT_USERNAME: ${NEXT_PUBLIC_TELEGRAM_BOT_USERNAME:-}
+    restart: unless-stopped
+    volumes: !override []
+    environment:
+      NODE_ENV: production
+      NEXT_PUBLIC_ENABLE_DEMO_LOGIN: "false"
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-true}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3000/api/healthz || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 5

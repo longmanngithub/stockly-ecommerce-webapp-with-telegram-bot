@@ -2,6 +2,8 @@
 
 import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
+import { BrandLogo } from "@/components/ui/BrandLogo";
+import { defaultLandingPathForUser } from "@/lib/routePermissions";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AlertTriangle, ArrowRight, Loader2, Lock, ShieldCheck, User } from "lucide-react";
 import { PasswordStrengthField, isStrongPassword } from "@/components/ui/PasswordStrengthField";
@@ -70,13 +72,13 @@ function InviteAcceptInner() {
 
     setBusy(true);
     try {
-      await api.acceptStaffInvitation({
+      const res = await api.acceptStaffInvitation({
         token,
         name: name.trim(),
         password,
         password_confirmation: confirmPassword,
       });
-      router.replace("/");
+      router.replace(defaultLandingPathForUser(res.user));
       router.refresh();
     } catch (err) {
       setError(parseApiError(err, "Unable to accept invitation"));
@@ -90,9 +92,7 @@ function InviteAcceptInner() {
       <div className="w-full max-w-md space-y-6">
         <div className="flex items-center justify-between">
           <Link href="/" className="flex items-center gap-3">
-            <span className="w-10 h-10 rounded-full bg-[var(--accent)] text-white flex items-center justify-center font-doto font-bold text-lg">
-              R
-            </span>
+            <BrandLogo className="w-10 h-10 rounded-full object-contain shrink-0" />
             <div>
               <div className="font-doto text-xl text-[var(--text-display)] tracking-[0.04em]">
                 STOCKLY
@@ -132,7 +132,7 @@ function InviteAcceptInner() {
             </div>
           ) : (
             <form onSubmit={handleAccept} className="space-y-4">
-              <div className="p-3.5 rounded-[10px] border border-[var(--border)] bg-[var(--surface-raised)] space-y-2 text-xs">
+              <div className="pb-4 border-b border-[var(--border)] space-y-2 text-xs">
                 <div className="flex items-center justify-between font-mono">
                   <span className="text-[var(--text-secondary)]">Invited Email</span>
                   <span className="text-[var(--text-display)]">{email}</span>

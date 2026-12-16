@@ -1,6 +1,7 @@
 "use client";
 
 import React, { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import {
   ArrowRightLeft,
@@ -16,17 +17,24 @@ import {
 import { AppShell } from "@/components/shell/AppShell";
 import { ActionMenu } from "@/components/ui/ActionMenu";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { PopoverSelect } from "@/components/ui/PopoverSelect";
 import { SkeletonBox, SkeletonProvider } from "@/components/ui/Skeleton";
 import { SlideDrawer } from "@/components/ui/SlideDrawer";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { SegmentedMeter } from "@/components/charts/Charts";
-import { CalendarView } from "@/components/views/CalendarView";
-import { CardGrid } from "@/components/views/CardGrid";
-import { GraphView } from "@/components/views/GraphView";
-import { KanbanBoard } from "@/components/views/KanbanBoard";
-import { PivotTable } from "@/components/views/PivotTable";
+import type { CalendarView as CalendarViewType } from "@/components/views/CalendarView";
+import type { CardGrid as CardGridType } from "@/components/views/CardGrid";
+import type { GraphView as GraphViewType } from "@/components/views/GraphView";
+import type { KanbanBoard as KanbanBoardType } from "@/components/views/KanbanBoard";
+import type { PivotTable as PivotTableType } from "@/components/views/PivotTable";
 import { ViewToolbar, exportRowsToCsv, type ViewMode } from "@/components/views/ViewToolbar";
+
+const CalendarView = dynamic(() => import("@/components/views/CalendarView").then((m) => m.CalendarView), { ssr: false }) as typeof CalendarViewType;
+const CardGrid = dynamic(() => import("@/components/views/CardGrid").then((m) => m.CardGrid), { ssr: false }) as typeof CardGridType;
+const GraphView = dynamic(() => import("@/components/views/GraphView").then((m) => m.GraphView), { ssr: false }) as typeof GraphViewType;
+const KanbanBoard = dynamic(() => import("@/components/views/KanbanBoard").then((m) => m.KanbanBoard), { ssr: false }) as typeof KanbanBoardType;
+const PivotTable = dynamic(() => import("@/components/views/PivotTable").then((m) => m.PivotTable), { ssr: false }) as typeof PivotTableType;
 import {
   api,
   parseApiError,
@@ -262,6 +270,16 @@ function InventoryPageInner() {
       q.sku.toLowerCase().includes(qLower) ||
       q.product_name.toLowerCase().includes(qLower) ||
       q.location_name.toLowerCase().includes(qLower)
+    );
+  });
+
+  const filteredMoves = moves.filter((m) => {
+    if (!qLower) return true;
+    return (
+      m.sku.toLowerCase().includes(qLower) ||
+      (m.origin || "").toLowerCase().includes(qLower) ||
+      (m.location_name || "").toLowerCase().includes(qLower) ||
+      (m.location_dest_name || "").toLowerCase().includes(qLower)
     );
   });
 
@@ -526,8 +544,46 @@ function InventoryPageInner() {
                 )}
 
                 {viewMode === "list" && (
-                  <div className="divide-y divide-[var(--border)]">
-                    {filteredPickings.map((pk) => (
+                  !loading && filteredPickings.length === 0 ? (
+                    <EmptyState
+                      icon={ArrowRightLeft}
+                      title={
+                        search || typeFilter
+                          ? "No matching warehouse transfers"
+                          : "No transfers queued"
+                      }
+                      description={
+                        search || typeFilter
+                          ? "No internal moves, receipts, or deliveries match your active filters."
+                          : "Receipts, deliveries, and inter-warehouse transfers will appear here once scheduled."
+                      }
+                      action={
+                        <div className="flex flex-wrap items-center justify-center gap-2">
+                          {(search || typeFilter) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSearch("");
+                                setTypeFilter("");
+                              }}
+                              className="nd-btn-secondary h-9 px-4 text-xs"
+                            >
+                              Clear Filters
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setMoveOpen(true)}
+                            className="nd-btn-primary h-9 px-4 text-xs"
+                          >
+                            <ArrowRightLeft className="w-3.5 h-3.5" /> Move Stock / New Transfer
+                          </button>
+                        </div>
+                      }
+                    />
+                  ) : (
+                    <div className="divide-y divide-[var(--border)]">
+                      {filteredPickings.map((pk) => (
                       <div key={pk.id} className="py-4 flex flex-wrap items-center justify-between gap-3">
                         <div className="space-y-1 min-w-0">
                           <div className="flex flex-wrap items-center gap-2">
@@ -594,7 +650,8 @@ function InventoryPageInner() {
                         </div>
                       </div>
                     ))}
-                  </div>
+                    </div>
+                  )
                 )}
               </SkeletonBox>
             </div>
@@ -662,6 +719,26 @@ function InventoryPageInner() {
                       </div>
                     </div>
                   )}
+                />
+              ) : !loading && filteredQuants.length === 0 ? (
+                <EmptyState
+                  icon={Boxes}
+                  title={search || whFilter ? "No matching stock on hand" : "No inventory quants recorded"}
+                  description="Adjust your warehouse or SKU search filter, or record an inbound receipt transfer."
+                  action={
+                    search || whFilter ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSearch("");
+                          setWhFilter("");
+                        }}
+                        className="nd-btn-secondary h-9 px-4 text-xs"
+                      >
+                        Clear Filters
+                      </button>
+                    ) : undefined
+                  }
                 />
               ) : (
                 <div className="divide-y divide-[var(--border)]">
@@ -734,7 +811,7 @@ function InventoryPageInner() {
               />
               {viewMode === "pivot" ? (
                 <PivotTable
-                  items={moves}
+                  items={filteredMoves}
                   filename="moves-pivot.csv"
                   dimensions={[
                     { key: "sku", label: "SKU", getValue: (m) => m.sku },
@@ -749,12 +826,29 @@ function InventoryPageInner() {
               ) : viewMode === "graph" ? (
                 <GraphView
                   title="Units Moved by SKU"
-                  items={moves}
+                  items={filteredMoves}
                   metrics={[{ key: "qty", label: "Demand Units", groupBy: (m) => m.sku, valueOf: (m) => m.product_uom_qty }]}
+                />
+              ) : !loading && filteredMoves.length === 0 ? (
+                <EmptyState
+                  icon={ArrowRightLeft}
+                  title={search ? "No matching stock moves" : "No stock moves recorded"}
+                  description="Validated receipts, internal transfers, and delivery lines populate the ledger here."
+                  action={
+                    search ? (
+                      <button
+                        type="button"
+                        onClick={() => setSearch("")}
+                        className="nd-btn-secondary h-9 px-4 text-xs"
+                      >
+                        Clear Search
+                      </button>
+                    ) : undefined
+                  }
                 />
               ) : (
                 <div className="divide-y divide-[var(--border)]">
-                  {moves.map((m) => (
+                  {filteredMoves.map((m) => (
                     <div key={m.id} className="py-3 flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
                       <div>
                         <span className="font-bold text-[var(--text-display)]">{m.sku}</span> · {m.location_name || m.location_id} → {m.location_dest_name || m.location_dest_id} · Origin: {m.origin}
@@ -779,7 +873,12 @@ function InventoryPageInner() {
                 </div>
                 <div className="divide-y divide-[var(--border)]">
                   {batches.length === 0 ? (
-                    <div className="py-6 text-xs font-mono text-[var(--text-secondary)]">Group ready transfers on the Transfers tab to form a Batch.</div>
+                    <EmptyState
+                      compact
+                      icon={Layers}
+                      title="No wave batches"
+                      description="Group ready transfers on the Transfers tab to dispatch together."
+                    />
                   ) : (
                     batches.map((b) => (
                       <div key={b.id} className="py-3 flex items-center justify-between gap-2">
@@ -808,7 +907,12 @@ function InventoryPageInner() {
                 </div>
                 <div className="divide-y divide-[var(--border)]">
                   {packages.length === 0 ? (
-                    <div className="py-6 text-xs font-mono text-[var(--text-secondary)]">No active packages yet.</div>
+                    <EmptyState
+                      compact
+                      icon={Boxes}
+                      title="No active packages"
+                      description="Create a package or pallet with Put in Pack to group stock."
+                    />
                   ) : (
                     packages.map((pkg) => (
                       <div key={pkg.id} className="py-3 flex flex-wrap items-center justify-between gap-2">
@@ -846,14 +950,18 @@ function InventoryPageInner() {
                   <button type="button" onClick={() => setWhOpen(true)} className="nd-btn-secondary h-8 min-h-[32px] px-3 text-[10px]"><Plus className="w-3 h-3" /> New Warehouse</button>
                 </div>
                 <div className="divide-y divide-[var(--border)]">
-                  {warehouses.map((w) => (
-                    <div key={w.id} className="py-2.5 flex items-center justify-between text-xs">
-                      <div>
-                        <div className="font-medium text-[var(--text-display)]">{w.code} · {w.name}</div>
-                        <div className="font-mono text-[var(--text-secondary)]">{w.address || "Main Hub"} · Rec: {w.reception_steps || "1_step"} / Del: {w.delivery_steps || "1_step"}</div>
+                  {warehouses.length === 0 ? (
+                    <EmptyState compact icon={WarehouseIcon} title="No warehouses configured" />
+                  ) : (
+                    warehouses.map((w) => (
+                      <div key={w.id} className="py-2.5 flex items-center justify-between text-xs">
+                        <div>
+                          <div className="font-medium text-[var(--text-display)]">{w.code} · {w.name}</div>
+                          <div className="font-mono text-[var(--text-secondary)]">{w.address || "Main Hub"} · Rec: {w.reception_steps || "1_step"} / Del: {w.delivery_steps || "1_step"}</div>
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    ))
+                  )}
                 </div>
               </div>
 
@@ -863,12 +971,16 @@ function InventoryPageInner() {
                   <button type="button" onClick={() => setLocOpen(true)} className="nd-btn-secondary h-8 min-h-[32px] px-3 text-[10px]"><Plus className="w-3 h-3" /> New Location</button>
                 </div>
                 <div className="divide-y divide-[var(--border)] max-h-64 overflow-y-auto">
-                  {locations.map((l) => (
-                    <div key={l.id} className="py-2 flex items-center justify-between text-xs font-mono">
-                      <span className="text-[var(--text-display)]">{l.complete_name}</span>
-                      <span className="text-[var(--text-secondary)]">{l.usage} · {(l.removal_strategy || "fifo").toUpperCase()}</span>
-                    </div>
-                  ))}
+                  {locations.length === 0 ? (
+                    <EmptyState compact icon={MapPin} title="No storage locations" />
+                  ) : (
+                    locations.map((l) => (
+                      <div key={l.id} className="py-2 flex items-center justify-between text-xs font-mono">
+                        <span className="text-[var(--text-display)]">{l.complete_name}</span>
+                        <span className="text-[var(--text-secondary)]">{l.usage} · {(l.removal_strategy || "fifo").toUpperCase()}</span>
+                      </div>
+                    ))
+                  )}
                 </div>
               </div>
 
@@ -878,42 +990,54 @@ function InventoryPageInner() {
                   <button type="button" onClick={() => setPutOpen(true)} className="nd-btn-secondary h-8 min-h-[32px] px-3 text-[10px]"><Plus className="w-3 h-3" /> Add Putaway</button>
                 </div>
                 <div className="divide-y divide-[var(--border)]">
-                  {putawayRules.map((pr) => (
-                    <div key={pr.id} className="py-2.5 flex items-center justify-between gap-2 text-xs font-mono">
-                      <span>{pr.location_in_name} → <strong className="text-[var(--text-display)]">{pr.location_out_name}</strong> ({pr.sku || pr.category_name || "All"})</span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setConfirmInvAction({
-                            title: "Remove putaway rule?",
-                            description: `Delete putaway routing from ${pr.location_in_name} to ${pr.location_out_name}?`,
-                            confirmLabel: "Delete Rule",
-                            run: () => quickAction(() => api.deletePutawayRule(pr.id), "[DELETED] Putaway rule removed"),
-                          })
-                        }
-                        aria-label="Delete putaway rule"
-                        className="h-8 w-8 rounded-full border border-[var(--border)] flex items-center justify-center text-[var(--accent)]"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  ))}
+                  {putawayRules.length === 0 ? (
+                    <EmptyState
+                      compact
+                      title="No putaway rules"
+                      description="Define rules to route incoming receipts into specific bins automatically."
+                    />
+                  ) : (
+                    putawayRules.map((pr) => (
+                      <div key={pr.id} className="py-2.5 flex items-center justify-between gap-2 text-xs font-mono">
+                        <span>{pr.location_in_name} → <strong className="text-[var(--text-display)]">{pr.location_out_name}</strong> ({pr.sku || pr.category_name || "All"})</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setConfirmInvAction({
+                              title: "Remove putaway rule?",
+                              description: `Delete putaway routing from ${pr.location_in_name} to ${pr.location_out_name}?`,
+                              confirmLabel: "Delete Rule",
+                              run: () => quickAction(() => api.deletePutawayRule(pr.id), "[DELETED] Putaway rule removed"),
+                            })
+                          }
+                          aria-label="Delete putaway rule"
+                          className="h-8 w-8 rounded-full border border-[var(--border)] flex items-center justify-center text-[var(--accent)]"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))
+                  )}
                 </div>
               </div>
 
               <div className="nd-section space-y-3">
                 <div className="label-tech">Push & Pull Logistics Routes ({routes.length})</div>
                 <div className="divide-y divide-[var(--border)]">
-                  {routes.map((rt) => (
-                    <div key={rt.id} className="py-2.5 space-y-1 text-xs">
-                      <div className="font-medium text-[var(--text-display)]">{rt.name}</div>
-                      {rt.rules.map((r) => (
-                        <div key={r.id} className="font-mono text-[var(--text-secondary)]">
-                          [{r.action.toUpperCase()}] {r.location_src_name} → {r.location_dest_name}
-                        </div>
-                      ))}
-                    </div>
-                  ))}
+                  {routes.length === 0 ? (
+                    <EmptyState compact title="No logistics routes configured" />
+                  ) : (
+                    routes.map((rt) => (
+                      <div key={rt.id} className="py-2.5 space-y-1 text-xs">
+                        <div className="font-medium text-[var(--text-display)]">{rt.name}</div>
+                        {rt.rules.map((r) => (
+                          <div key={r.id} className="font-mono text-[var(--text-secondary)]">
+                            [{r.action.toUpperCase()}] {r.location_src_name} → {r.location_dest_name}
+                          </div>
+                        ))}
+                      </div>
+                    ))
+                  )}
                 </div>
               </div>
             </div>
@@ -928,15 +1052,19 @@ function InventoryPageInner() {
                   <button type="button" onClick={() => setLotOpen(true)} className="nd-btn-secondary h-8 min-h-[32px] px-3 text-[10px]"><Plus className="w-3 h-3" /> New Lot</button>
                 </div>
                 <div className="divide-y divide-[var(--border)]">
-                  {lots.map((lt) => (
-                    <div key={lt.id} className="py-2.5 flex items-center justify-between text-xs font-mono">
-                      <div>
-                        <div className="font-bold text-[var(--text-display)]">{lt.name} · {lt.sku}</div>
-                        <div className="text-[var(--text-secondary)]">{lt.product_name} {lt.note ? `· ${lt.note}` : ""}</div>
+                  {lots.length === 0 ? (
+                    <EmptyState compact title="No lots or serial numbers" />
+                  ) : (
+                    lots.map((lt) => (
+                      <div key={lt.id} className="py-2.5 flex items-center justify-between text-xs font-mono">
+                        <div>
+                          <div className="font-bold text-[var(--text-display)]">{lt.name} · {lt.sku}</div>
+                          <div className="text-[var(--text-secondary)]">{lt.product_name} {lt.note ? `· ${lt.note}` : ""}</div>
+                        </div>
+                        <span className="font-bold text-[var(--text-display)]">{lt.quantity} units</span>
                       </div>
-                      <span className="font-bold text-[var(--text-display)]">{lt.quantity} units</span>
-                    </div>
-                  ))}
+                    ))
+                  )}
                 </div>
               </div>
 
@@ -946,15 +1074,19 @@ function InventoryPageInner() {
                   <button type="button" onClick={() => setScrapOpen(true)} className="nd-btn-secondary h-8 min-h-[32px] px-3 text-[10px]"><Plus className="w-3 h-3" /> Scrap Stock</button>
                 </div>
                 <div className="divide-y divide-[var(--border)]">
-                  {scraps.map((sc) => (
-                    <div key={sc.id} className="py-2.5 flex items-center justify-between text-xs font-mono">
-                      <div>
-                        <div className="font-bold text-[var(--text-display)]">{sc.name} · {sc.sku}</div>
-                        <div className="text-[var(--text-secondary)]">{sc.reason}</div>
+                  {scraps.length === 0 ? (
+                    <EmptyState compact title="No scrap orders recorded" />
+                  ) : (
+                    scraps.map((sc) => (
+                      <div key={sc.id} className="py-2.5 flex items-center justify-between text-xs font-mono">
+                        <div>
+                          <div className="font-bold text-[var(--text-display)]">{sc.name} · {sc.sku}</div>
+                          <div className="text-[var(--text-secondary)]">{sc.reason}</div>
+                        </div>
+                        <StatusBadge value="cancel" label={`-${sc.quantity}`} />
                       </div>
-                      <StatusBadge value="cancel" label={`-${sc.quantity}`} />
-                    </div>
-                  ))}
+                    ))
+                  )}
                 </div>
               </div>
             </div>
@@ -972,15 +1104,19 @@ function InventoryPageInner() {
                     </button>
                   </div>
                   <div className="divide-y divide-[var(--border)] max-h-72 overflow-y-auto">
-                    {valuations.map((v) => (
-                      <div key={v.id} className="py-2 flex items-center justify-between text-xs font-mono">
-                        <div>
-                          <div className="font-bold text-[var(--text-display)]">{v.sku} · {v.reference}</div>
-                          <div className="text-[var(--text-secondary)]">{v.method.toUpperCase()} · {v.quantity} @ ${v.unit_cost.toFixed(2)}</div>
+                    {valuations.length === 0 ? (
+                      <EmptyState compact title="No valuation layers" description="Stock receipts and manual revaluations generate FIFO/AVCO layers here." />
+                    ) : (
+                      valuations.map((v) => (
+                        <div key={v.id} className="py-2 flex items-center justify-between text-xs font-mono">
+                          <div>
+                            <div className="font-bold text-[var(--text-display)]">{v.sku} · {v.reference}</div>
+                            <div className="text-[var(--text-secondary)]">{v.method.toUpperCase()} · {v.quantity} @ ${v.unit_cost.toFixed(2)}</div>
+                          </div>
+                          <span className="font-bold text-[var(--text-display)]">${v.value.toFixed(2)}</span>
                         </div>
-                        <span className="font-bold text-[var(--text-display)]">${v.value.toFixed(2)}</span>
-                      </div>
-                    ))}
+                      ))
+                    )}
                   </div>
                 </div>
 
@@ -994,7 +1130,9 @@ function InventoryPageInner() {
                       options={products.map((p) => ({ value: p.sku, label: `${p.sku} · ${p.name}` }))}
                     />
                   </div>
-                  {forecast && (
+                  {!forecast ? (
+                    <EmptyState compact title="Select a SKU to forecast" />
+                  ) : (
                     <div className="space-y-3">
                       <div className="grid grid-cols-4 gap-2 text-xs font-mono pt-1">
                         <div><div className="label-tech">On Hand</div><div className="font-doto text-xl text-[var(--text-display)]">{forecast.on_hand}</div></div>
@@ -1003,12 +1141,16 @@ function InventoryPageInner() {
                         <div><div className="label-tech">Forecast</div><div className="font-doto text-xl text-[var(--text-display)]">{forecast.forecasted}</div></div>
                       </div>
                       <div className="divide-y divide-[var(--border)]">
-                        {(forecast.entries || []).map((en, idx) => (
-                          <div key={idx} className="py-1.5 flex items-center justify-between text-xs font-mono">
-                            <span>{en.reference} ({en.direction.toUpperCase()})</span>
-                            <span>{en.direction === "in" ? "+" : "-"}{en.quantity} → <strong>{en.running_qty}</strong></span>
-                          </div>
-                        ))}
+                        {(forecast.entries || []).length === 0 ? (
+                          <EmptyState compact title="No upcoming move projections" />
+                        ) : (
+                          (forecast.entries || []).map((en, idx) => (
+                            <div key={idx} className="py-1.5 flex items-center justify-between text-xs font-mono">
+                              <span>{en.reference} ({en.direction.toUpperCase()})</span>
+                              <span>{en.direction === "in" ? "+" : "-"}{en.quantity} → <strong>{en.running_qty}</strong></span>
+                            </div>
+                          ))
+                        )}
                       </div>
                     </div>
                   )}

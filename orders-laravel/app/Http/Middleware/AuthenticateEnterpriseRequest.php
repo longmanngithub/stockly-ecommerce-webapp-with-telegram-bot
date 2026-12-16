@@ -39,6 +39,7 @@ class AuthenticateEnterpriseRequest
                             }
                             $request->attributes->set('auth_user', $user);
                             $request->attributes->set('auth_token', $token);
+                            $request->setUserResolver(static fn () => $user);
                             return $next($request);
                         }
                     }
@@ -64,6 +65,7 @@ class AuthenticateEnterpriseRequest
                 }
                 $request->attributes->set('auth_user', $token->user);
                 $request->attributes->set('auth_token', $token);
+                $request->setUserResolver(static fn () => $token->user);
                 return $next($request);
             }
             if (!$request->attributes->get('is_internal_service')) {

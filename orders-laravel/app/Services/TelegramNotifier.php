@@ -47,7 +47,7 @@ final class TelegramNotifier
                 $res = Http::timeout(4)->post("https://api.telegram.org/bot{$token}/sendMessage", $payload);
                 $status = $res->successful() ? 'sent' : 'failed';
             } catch (\Throwable $e) {
-                Log::warning('Telegram send failed', ['error' => $e->getMessage()]);
+                Log::warning('Telegram send failed', ['error' => DataMasker::maskSecretInText($e->getMessage())]);
                 $status = 'failed';
             }
         }

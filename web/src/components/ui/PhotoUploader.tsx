@@ -59,7 +59,7 @@ export function PhotoUploader({
         )}
       </div>
 
-      <div className="flex items-center gap-3 p-3 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)]">
+      <div className="flex items-center gap-3 py-2 border-y border-[var(--border)]">
         {value ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img

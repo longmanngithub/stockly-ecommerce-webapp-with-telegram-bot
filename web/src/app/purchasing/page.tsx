@@ -1,21 +1,29 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import { Check, FileSpreadsheet, Plus, Receipt, RefreshCw, Send, Truck, XCircle } from "lucide-react";
 import { AppShell } from "@/components/shell/AppShell";
 import { ActionMenu } from "@/components/ui/ActionMenu";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { PopoverSelect } from "@/components/ui/PopoverSelect";
 import { SkeletonBox, SkeletonProvider } from "@/components/ui/Skeleton";
 import { SlideDrawer } from "@/components/ui/SlideDrawer";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import { CalendarView } from "@/components/views/CalendarView";
-import { CardGrid } from "@/components/views/CardGrid";
-import { ChatterPanel } from "@/components/views/ChatterPanel";
-import { GraphView } from "@/components/views/GraphView";
-import { KanbanBoard } from "@/components/views/KanbanBoard";
-import { PivotTable } from "@/components/views/PivotTable";
+import type { CalendarView as CalendarViewType } from "@/components/views/CalendarView";
+import type { CardGrid as CardGridType } from "@/components/views/CardGrid";
+import type { GraphView as GraphViewType } from "@/components/views/GraphView";
+import type { KanbanBoard as KanbanBoardType } from "@/components/views/KanbanBoard";
+import type { PivotTable as PivotTableType } from "@/components/views/PivotTable";
 import { ViewToolbar, exportRowsToCsv, type ViewMode } from "@/components/views/ViewToolbar";
+
+const CalendarView = dynamic(() => import("@/components/views/CalendarView").then((m) => m.CalendarView), { ssr: false }) as typeof CalendarViewType;
+const CardGrid = dynamic(() => import("@/components/views/CardGrid").then((m) => m.CardGrid), { ssr: false }) as typeof CardGridType;
+const ChatterPanel = dynamic(() => import("@/components/views/ChatterPanel").then((m) => m.ChatterPanel), { ssr: false });
+const GraphView = dynamic(() => import("@/components/views/GraphView").then((m) => m.GraphView), { ssr: false }) as typeof GraphViewType;
+const KanbanBoard = dynamic(() => import("@/components/views/KanbanBoard").then((m) => m.KanbanBoard), { ssr: false }) as typeof KanbanBoardType;
+const PivotTable = dynamic(() => import("@/components/views/PivotTable").then((m) => m.PivotTable), { ssr: false }) as typeof PivotTableType;
 import {
   api,
   parseApiError,
@@ -378,8 +386,42 @@ export default function PurchasingPage() {
                 )}
 
                 {viewMode === "list" && (
-                  <div className="divide-y divide-[var(--border)]">
-                    {filteredPOs.map((po) => (
+                  !loading && filteredPOs.length === 0 ? (
+                    <EmptyState
+                      icon={Truck}
+                      title={
+                        search || statusFilter
+                          ? "No matching purchase orders"
+                          : "No purchase orders yet"
+                      }
+                      description="Draft a Request for Quotation or confirm an order from a replenishment rule."
+                      action={
+                        <div className="flex flex-wrap items-center justify-center gap-2">
+                          {(search || statusFilter) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSearch("");
+                                setStatusFilter("");
+                              }}
+                              className="nd-btn-secondary h-9 px-4 text-xs"
+                            >
+                              Clear Filters
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setPoOpen(true)}
+                            className="nd-btn-primary h-9 px-4 text-xs"
+                          >
+                            <Plus className="w-3.5 h-3.5" /> New PO / RFQ
+                          </button>
+                        </div>
+                      }
+                    />
+                  ) : (
+                    <div className="divide-y divide-[var(--border)]">
+                      {filteredPOs.map((po) => (
                       <div key={po.id} className="py-4 flex flex-wrap items-center justify-between gap-3">
                         <button type="button" onClick={() => setSelectedPO(po)} className="text-left min-w-0 space-y-1">
                           <div className="flex flex-wrap items-center gap-2">
@@ -432,7 +474,8 @@ export default function PurchasingPage() {
                         </div>
                       </div>
                     ))}
-                  </div>
+                    </div>
+                  )
                 )}
               </SkeletonBox>
             </div>
@@ -440,30 +483,38 @@ export default function PurchasingPage() {
 
           {/* 2. REPLENISHMENT */}
           {tab === "replenishment" && (
-            <div className="divide-y divide-[var(--border)]">
-              {orderpoints.map((op) => (
-                <div key={op.id} className="py-3.5 flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono text-sm font-bold text-[var(--text-display)]">{op.sku}</span>
-                      <span className="text-sm text-[var(--text-display)]">{op.product_name}</span>
-                      {op.is_low_stock ? <StatusBadge value="low" label="REORDER" /> : <StatusBadge value="done" label="OK" />}
+            orderpoints.length === 0 ? (
+              <EmptyState
+                icon={RefreshCw}
+                title="No replenishment rules"
+                description="Reordering rules keep SKUs stocked automatically when on-hand quantity falls below minimum thresholds."
+              />
+            ) : (
+              <div className="divide-y divide-[var(--border)]">
+                {orderpoints.map((op) => (
+                  <div key={op.id} className="py-3.5 flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-sm font-bold text-[var(--text-display)]">{op.sku}</span>
+                        <span className="text-sm text-[var(--text-display)]">{op.product_name}</span>
+                        {op.is_low_stock ? <StatusBadge value="low" label="REORDER" /> : <StatusBadge value="done" label="OK" />}
+                      </div>
+                      <div className="text-xs font-mono text-[var(--text-secondary)]">
+                        On Hand {op.qty_on_hand} · Forecast {op.qty_forecast} · Min/Max {op.product_min_qty}/{op.product_max_qty} · To Order {op.qty_to_order}
+                      </div>
                     </div>
-                    <div className="text-xs font-mono text-[var(--text-secondary)]">
-                      On Hand {op.qty_on_hand} · Forecast {op.qty_forecast} · Min/Max {op.product_min_qty}/{op.product_max_qty} · To Order {op.qty_to_order}
-                    </div>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void runAction(() => api.replenishProduct(op.sku), `[REPLENISHED] Draft PO generated for ${op.sku}`)}
+                      className="nd-btn-secondary h-9 min-h-[36px] px-3 text-[11px]"
+                    >
+                      Order Once
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void runAction(() => api.replenishProduct(op.sku), `[REPLENISHED] Draft PO generated for ${op.sku}`)}
-                    className="nd-btn-secondary h-9 min-h-[36px] px-3 text-[11px]"
-                  >
-                    Order Once
-                  </button>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )
           )}
 
           {/* 3. AGREEMENTS & TENDERS */}
@@ -476,7 +527,20 @@ export default function PurchasingPage() {
               </div>
               <div className="divide-y divide-[var(--border)]">
                 {agreements.length === 0 ? (
-                  <div className="py-10 text-center text-xs font-mono text-[var(--text-secondary)]">[NO PURCHASE AGREEMENTS YET]</div>
+                  <EmptyState
+                    icon={FileSpreadsheet}
+                    title="No purchase agreements yet"
+                    description="Create a blanket order or call-for-tenders agreement to lock vendor pricing over a date range."
+                    action={
+                      <button
+                        type="button"
+                        onClick={() => setAgOpen(true)}
+                        className="nd-btn-primary h-9 px-4 text-xs"
+                      >
+                        <Plus className="w-3.5 h-3.5" /> New Agreement
+                      </button>
+                    }
+                  />
                 ) : (
                   agreements.map((ag) => (
                     <div key={ag.id} className="py-4 flex flex-wrap items-center justify-between gap-3">
@@ -507,18 +571,26 @@ export default function PurchasingPage() {
 
           {/* 4. VENDOR PRICELISTS */}
           {tab === "vendor_pricelists" && (
-            <div className="divide-y divide-[var(--border)]">
-              {vendorPrices.map((vp) => (
-                <div key={vp.id} className="py-3 flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
-                  <div>
-                    <span className="font-bold text-[var(--text-display)]">{vp.sku}</span> · {vp.product_name} → {vp.supplier_name} ({vp.vendor_code || "—"})
+            vendorPrices.length === 0 ? (
+              <EmptyState
+                icon={Receipt}
+                title="No vendor pricelist rules"
+                description="Supplier minimum order quantities, unit prices, and lead times will list here once configured."
+              />
+            ) : (
+              <div className="divide-y divide-[var(--border)]">
+                {vendorPrices.map((vp) => (
+                  <div key={vp.id} className="py-3 flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
+                    <div>
+                      <span className="font-bold text-[var(--text-display)]">{vp.sku}</span> · {vp.product_name} → {vp.supplier_name} ({vp.vendor_code || "—"})
+                    </div>
+                    <div className="text-[var(--text-display)]">
+                      Min {vp.min_qty} · <strong>${vp.price.toFixed(2)}</strong> · Lead {vp.delay_days}d
+                    </div>
                   </div>
-                  <div className="text-[var(--text-display)]">
-                    Min {vp.min_qty} · <strong>${vp.price.toFixed(2)}</strong> · Lead {vp.delay_days}d
-                  </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )
           )}
 
           {/* 5. SUPPLIERS */}

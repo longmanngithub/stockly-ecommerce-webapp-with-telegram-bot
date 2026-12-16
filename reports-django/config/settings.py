@@ -1,11 +1,23 @@
 import os
+import secrets
+import sys
 from pathlib import Path
 import dj_database_url
+from django.core.exceptions import ImproperlyConfigured
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", "stockly-django-dev-secret-key")
 DEBUG = os.getenv("DJANGO_DEBUG", "false").lower() == "true"
+SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", "").strip()
+if not SECRET_KEY:
+    is_prod_runtime = (
+        not DEBUG
+        and "test" not in sys.argv
+        and (bool(os.getenv("VERCEL")) or os.getenv("APP_ENV", "").lower() in ("production", "prod"))
+    )
+    if is_prod_runtime:
+        raise ImproperlyConfigured("DJANGO_SECRET_KEY must be configured in production.")
+    SECRET_KEY = secrets.token_urlsafe(48)
 
 ALLOWED_HOSTS = [
     h.strip()
@@ -105,10 +117,15 @@ REST_FRAMEWORK = {
         "rest_framework.throttling.ScopedRateThrottle",
     ],
     "DEFAULT_THROTTLE_RATES": {
+        "read": "120/min",
         "sync": "30/min",
         "export": "30/min",
     },
 }
+
+DATA_UPLOAD_MAX_MEMORY_SIZE = 1048576
+SECURE_CONTENT_TYPE_NOSNIFF = True
+X_FRAME_OPTIONS = "DENY"
 
 LOGGING = {
     "version": 1,

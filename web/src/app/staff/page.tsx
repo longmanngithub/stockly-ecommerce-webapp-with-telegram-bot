@@ -1,15 +1,11 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { Check, Copy, MailPlus, Plus, Search, Shield, Trash2, UserPlus } from "lucide-react";
+import { Check, Copy, MailPlus, Search, Shield, Trash2 } from "lucide-react";
 import { AppShell } from "@/components/shell/AppShell";
 import { ActionMenu } from "@/components/ui/ActionMenu";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
-import {
-  PasswordStrengthField,
-  isStrongPassword,
-} from "@/components/ui/PasswordStrengthField";
-import { PhotoUploader } from "@/components/ui/PhotoUploader";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { PopoverSelect } from "@/components/ui/PopoverSelect";
 import { SkeletonBox, SkeletonProvider, useSkeletonRows } from "@/components/ui/Skeleton";
 import { SlideDrawer } from "@/components/ui/SlideDrawer";
@@ -49,14 +45,6 @@ export default function StaffPage() {
     telegram_invite_url?: string | null;
   } | null>(null);
   const [copiedKey, setCopiedKey] = useState("");
-
-  // Direct Create Staff Account Drawer
-  const [createOpen, setCreateOpen] = useState(false);
-  const [newName, setNewName] = useState("");
-  const [newEmail, setNewEmail] = useState("");
-  const [newPass, setNewPass] = useState("");
-  const [newRoleIds, setNewRoleIds] = useState<number[]>([]);
-  const [newAvatar, setNewAvatar] = useState("");
 
   // Edit Multi-Role + Overrides Drawer
   const [editUser, setEditUser] = useState<ManagedUser | null>(null);
@@ -130,6 +118,7 @@ export default function StaffPage() {
   });
 
   const staffRoles = roles.filter((r) => r.slug !== "customer");
+  const canInviteStaff = me?.role === "super_admin" || me?.role === "admin";
   const canInviteAdmin = me?.role === "super_admin";
 
   function toggleRoleId(id: number, list: number[], setList: (next: number[]) => void) {
@@ -226,43 +215,6 @@ export default function StaffPage() {
     }
   }
 
-  async function handleCreateStaffDirect(e: React.FormEvent) {
-    e.preventDefault();
-    setError("");
-    if (newRoleIds.length === 0) {
-      setError("Select at least one role.");
-      return;
-    }
-    if (!isStrongPassword(newPass, { email: newEmail, name: newName })) {
-      setError(
-        "Password must be 12–128 characters with uppercase, lowercase, number, and symbol."
-      );
-      return;
-    }
-    setBusy(true);
-    try {
-      const created = await api.createUser({
-        name: newName.trim(),
-        email: newEmail.trim(),
-        password: newPass,
-        role_ids: newRoleIds,
-        avatar_url: newAvatar || undefined,
-      });
-      setCreateOpen(false);
-      setNewName("");
-      setNewEmail("");
-      setNewPass("");
-      setNewRoleIds([]);
-      setNewAvatar("");
-      setNotice(`[CREATED] Staff account ${created.email}`);
-      await fetchStaffPage(1, false);
-    } catch (err) {
-      setError(parseApiError(err, "Failed to create staff user"));
-    } finally {
-      setBusy(false);
-    }
-  }
-
   async function toggleUserActive(u: ManagedUser) {
     setBusy(true);
     setError("");
@@ -332,29 +284,21 @@ export default function StaffPage() {
               />
             </div>
 
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setIssuedLinks(null);
-                  setError("");
-                  setInviteOpen(true);
-                }}
-                className="nd-btn-primary h-10 px-4 gap-2 text-xs"
-              >
-                <MailPlus className="w-4 h-4" /> Invite Staff
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setError("");
-                  setCreateOpen(true);
-                }}
-                className="nd-btn-secondary h-10 px-4 gap-2 text-xs"
-              >
-                <UserPlus className="w-4 h-4" /> Direct Account
-              </button>
-            </div>
+            {canInviteStaff && (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIssuedLinks(null);
+                    setError("");
+                    setInviteOpen(true);
+                  }}
+                  className="nd-btn-primary h-10 px-4 gap-2 text-xs"
+                >
+                  <MailPlus className="w-4 h-4" /> Invite Staff
+                </button>
+              </div>
+            )}
           </div>
 
           {notice && (
@@ -370,11 +314,11 @@ export default function StaffPage() {
 
           {/* Pending Staff Invitations */}
           {invitations.length > 0 && (
-            <div className="nd-card p-4 space-y-3">
+            <section className="space-y-3">
               <div className="flex items-center justify-between">
                 <span className="label-tech">Staff Invitations ({invitations.length})</span>
               </div>
-              <div className="divide-y divide-[var(--border)]">
+              <div className="divide-y divide-[var(--border)] border-y border-[var(--border)]">
                 {invitations.slice(0, 6).map((inv) => (
                   <div
                     key={inv.id}
@@ -409,20 +353,22 @@ export default function StaffPage() {
                         </span>
                       )}
                       <StatusBadge value={inv.status} />
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => setRevokeInviteTarget(inv)}
-                        aria-label="Revoke invitation"
-                        className="h-9 w-9 rounded-full border border-[var(--border)] flex items-center justify-center text-[var(--accent)] hover:border-[var(--accent)]"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      {canInviteStaff && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => setRevokeInviteTarget(inv)}
+                          aria-label="Revoke invitation"
+                          className="h-9 w-9 rounded-full border border-[var(--border)] flex items-center justify-center text-[var(--accent)] hover:border-[var(--accent)]"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
                   </div>
                 ))}
               </div>
-            </div>
+            </section>
           )}
 
           {/* Staff Directory Table */}
@@ -523,11 +469,27 @@ export default function StaffPage() {
                 })}
                 {!loading && staff.length === 0 && (
                   <tr>
-                    <td
-                      colSpan={5}
-                      className="py-10 text-center text-xs font-mono text-[var(--text-secondary)]"
-                    >
-                      [NO MATCHING STAFF ACCOUNTS]
+                    <td colSpan={5} className="py-4">
+                      <EmptyState
+                        icon={Shield}
+                        title="No matching staff accounts"
+                        description="Adjust your search or role filter, or invite an employee via a single-use administrator link."
+                        action={
+                          canInviteStaff ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setIssuedLinks(null);
+                                setError("");
+                                setInviteOpen(true);
+                              }}
+                              className="nd-btn-primary h-10 px-4 gap-2 text-xs"
+                            >
+                              <MailPlus className="w-4 h-4" /> Invite Staff
+                            </button>
+                          ) : undefined
+                        }
+                      />
                     </td>
                   </tr>
                 )}
@@ -552,11 +514,11 @@ export default function StaffPage() {
         title="Invite Staff Member"
       >
         <form onSubmit={handleInviteStaff} className="space-y-4">
-          <div className="p-3.5 rounded-[10px] border border-[var(--border)] bg-[var(--surface-raised)]/60 text-xs text-[var(--text-secondary)] leading-relaxed">
+          <p className="pb-3 border-b border-[var(--border)] text-xs text-[var(--text-secondary)] leading-relaxed">
             {canInviteAdmin
               ? "As Super Administrator, you can invite Operations Administrators and any staff role."
               : "Administrators can invite operational staff roles. Only Super Administrators can invite other Admins."}
-          </div>
+          </p>
 
           <div>
             <label className="label-tech block mb-1.5">Full Name</label>
@@ -731,7 +693,7 @@ export default function StaffPage() {
                 <div className="text-[10px] font-mono uppercase tracking-[0.08em] text-[var(--text-secondary)]">
                   {STAFF_MODULE_META[group]?.title || group}
                 </div>
-                <div className="divide-y divide-[var(--border)] border border-[var(--border)] rounded-[10px]">
+                <div className="divide-y divide-[var(--border)] border-y border-[var(--border)]">
                   {groupPerms.map((p) => {
                     const eff = overridesMap[p.key] || "inherit";
                     return (
@@ -774,81 +736,6 @@ export default function StaffPage() {
             ))}
           </div>
         </div>
-      </SlideDrawer>
-
-      {/* Direct Account Provisioning Drawer */}
-      <SlideDrawer
-        open={createOpen}
-        onClose={() => setCreateOpen(false)}
-        title="Provision Staff Account"
-      >
-        <form onSubmit={handleCreateStaffDirect} className="space-y-4">
-          <PhotoUploader
-            value={newAvatar}
-            onChange={setNewAvatar}
-            folder="avatars"
-            label="Profile Avatar (Optional)"
-          />
-          <div>
-            <label className="label-tech block mb-1.5">Full Name</label>
-            <input
-              required
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              className="h-11 w-full px-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm text-[var(--text-display)]"
-            />
-          </div>
-          <div>
-            <label className="label-tech block mb-1.5">Email Address</label>
-            <input
-              type="email"
-              required
-              value={newEmail}
-              onChange={(e) => setNewEmail(e.target.value)}
-              className="h-11 w-full px-3.5 rounded-[10px] border border-[var(--border-visible)] bg-[var(--surface-raised)] text-sm text-[var(--text-display)]"
-            />
-          </div>
-          <PasswordStrengthField
-            id="staff-initial-password"
-            label="Initial Password"
-            value={newPass}
-            onChange={setNewPass}
-            showConfirm={false}
-            allowGenerate={true}
-            emailContext={newEmail}
-            nameContext={newName}
-          />
-          <div className="space-y-1.5">
-            <div className="label-tech">Assigned Roles ({newRoleIds.length})</div>
-            {staffRoles.map((r) => {
-              const checked = newRoleIds.includes(r.id);
-              return (
-                <button
-                  key={r.id}
-                  type="button"
-                  onClick={() => toggleRoleId(r.id, newRoleIds, setNewRoleIds)}
-                  className={`w-full px-3 py-2 rounded-[10px] border flex items-center justify-between text-xs ${
-                    checked
-                      ? "border-[var(--text-display)] bg-[var(--surface-raised)] font-medium text-[var(--text-display)]"
-                      : "border-[var(--border)] text-[var(--text-primary)]"
-                  }`}
-                >
-                  <span className="flex items-center gap-2">
-                    <span
-                      className="w-2.5 h-2.5 rounded-full"
-                      style={{ backgroundColor: r.color }}
-                    />
-                    <span>{r.name}</span>
-                  </span>
-                  {checked && <Plus className="w-3.5 h-3.5 rotate-45 text-[var(--success)]" />}
-                </button>
-              );
-            })}
-          </div>
-          <button type="submit" disabled={busy} className="nd-btn-primary w-full h-11">
-            {busy ? "Creating..." : "Create Staff Account"}
-          </button>
-        </form>
       </SlideDrawer>
 
       <ConfirmDialog

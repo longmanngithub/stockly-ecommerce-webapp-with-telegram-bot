@@ -13,6 +13,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { AppShell } from "@/components/shell/AppShell";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { PopoverSelect } from "@/components/ui/PopoverSelect";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { KanbanBoard, type KanbanColumn } from "@/components/views/KanbanBoard";
@@ -549,11 +550,36 @@ export default function CrmPage() {
                     onMoveItem={
                       canWrite
                         ? async (item, targetKey) => {
-                            await runAction(
-                              () => api.moveCrmLeadStage(item.id, Number(targetKey)),
-                              `[MOVED] ${item.reference} updated stage`,
-                              selectedLead?.id === item.id ? item.id : undefined
+                            const nextStageId = Number(targetKey);
+                            const nextStage = meta?.stages.find((s) => s.id === nextStageId);
+                            const previousLeads = leads;
+                            // Instant optimistic update for stage totals, counts & prorated revenue
+                            setLeads((curr) =>
+                              curr.map((lead) => {
+                                if (lead.id !== item.id) return lead;
+                                const nextProb = nextStage?.is_won
+                                  ? 100
+                                  : lead.probability;
+                                return {
+                                  ...lead,
+                                  stage_id: nextStageId,
+                                  stage_name: nextStage?.name ?? lead.stage_name,
+                                  probability: nextProb,
+                                  prorated_revenue: (lead.expected_revenue * nextProb) / 100,
+                                  won_status: nextStage?.is_won ? "won" : "pending",
+                                };
+                              })
                             );
+                            try {
+                              await api.moveCrmLeadStage(item.id, nextStageId);
+                              setNotice(`[MOVED] ${item.reference} updated stage`);
+                              void loadAll();
+                              if (selectedLead?.id === item.id) void refreshSelected(item.id);
+                            } catch (err) {
+                              setLeads(previousLeads);
+                              setError(parseApiError(err, "Unable to move opportunity stage"));
+                              throw err;
+                            }
                           }
                         : undefined
                     }
@@ -620,13 +646,14 @@ export default function CrmPage() {
                 )}
 
                 {viewMode === "list" && (
-                  <div className="divide-y divide-[var(--border)] border border-[var(--border)] rounded-[12px] px-4">
-                    {pipelineItems.length === 0 ? (
-                      <div className="py-10 text-center text-xs font-mono text-[var(--text-secondary)]">
-                        [NO MATCHING OPPORTUNITIES]
-                      </div>
-                    ) : (
-                      pipelineItems.map((l) => (
+                  pipelineItems.length === 0 ? (
+                    <EmptyState
+                      title="No matching opportunities"
+                      description="Adjust your pipeline filter or capture a new deal."
+                    />
+                  ) : (
+                    <div className="divide-y divide-[var(--border)] border-y border-[var(--border)]">
+                      {pipelineItems.map((l) => (
                         <div key={l.id} className="py-3.5 flex flex-wrap items-center justify-between gap-3">
                           <div className="flex items-start gap-3 min-w-0">
                             {canWrite && (
@@ -679,9 +706,9 @@ export default function CrmPage() {
                             )}
                           </div>
                         </div>
-                      ))
-                    )}
-                  </div>
+                      ))}
+                    </div>
+                  )
                 )}
 
                 {viewMode === "calendar" && (
@@ -785,11 +812,12 @@ export default function CrmPage() {
               )}
             </div>
 
-            <div className="divide-y divide-[var(--border)] border border-[var(--border)] rounded-[12px] px-4">
+            <div className="divide-y divide-[var(--border)] border-y border-[var(--border)]">
               {leadInboxItems.length === 0 ? (
-                <div className="py-12 text-center text-xs font-mono text-[var(--text-secondary)]">
-                  No open leads in inbox. All leads converted or archived.
-                </div>
+                <EmptyState
+                  title="Lead inbox clear"
+                  description="No open leads awaiting qualification. All leads have been converted or archived."
+                />
               ) : (
                 leadInboxItems.map((l) => (
                   <div key={l.id} className="py-4 flex flex-wrap items-center justify-between gap-3">
@@ -887,9 +915,13 @@ export default function CrmPage() {
                   <CalendarClock className="w-3.5 h-3.5 text-[var(--accent)]" />
                   {group.label} ({group.items.length})
                 </div>
-                <div className="divide-y divide-[var(--border)] border border-[var(--border)] rounded-[12px] px-4">
+                <div className="divide-y divide-[var(--border)] border-y border-[var(--border)]">
                   {group.items.length === 0 ? (
-                    <div className="py-5 text-xs font-mono text-[var(--text-secondary)]">None</div>
+                    <EmptyState
+                      compact
+                      icon={CalendarClock}
+                      title={`No ${group.label.toLowerCase()} activities`}
+                    />
                   ) : (
                     group.items.map((a) => {
                       const matchLead = leads.find((l) => String(l.id) === String(a.res_id));

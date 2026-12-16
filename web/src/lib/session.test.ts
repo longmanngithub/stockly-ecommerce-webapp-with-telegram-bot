@@ -85,4 +85,31 @@ describe("Next.js signed HttpOnly session cookie", () => {
       })
     ).toBe(true);
   });
+
+  it("fails closed in production when AUTH_COOKIE_SECRET and INTERNAL_SERVICE_SECRET are unset", async () => {
+    const prevEnv = process.env.NODE_ENV;
+    const prevAuthSecret = process.env.AUTH_COOKIE_SECRET;
+    const prevInternalSecret = process.env.INTERNAL_SERVICE_SECRET;
+    try {
+      (process.env as Record<string, string | undefined>).NODE_ENV = "production";
+      delete process.env.AUTH_COOKIE_SECRET;
+      delete process.env.INTERNAL_SERVICE_SECRET;
+
+      await expect(
+        encodeSession({
+          token: "tok_prod_test",
+          user: {
+            id: 1,
+            name: "Admin",
+            email: "admin@stockly.io",
+            role: "admin",
+          },
+        })
+      ).rejects.toThrow("AUTH_COOKIE_SECRET or INTERNAL_SERVICE_SECRET must be configured in production.");
+    } finally {
+      (process.env as Record<string, string | undefined>).NODE_ENV = prevEnv;
+      if (prevAuthSecret !== undefined) process.env.AUTH_COOKIE_SECRET = prevAuthSecret;
+      if (prevInternalSecret !== undefined) process.env.INTERNAL_SERVICE_SECRET = prevInternalSecret;
+    }
+  });
 });

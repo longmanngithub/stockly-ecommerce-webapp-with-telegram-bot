@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev --turbopack",
+    "dev:https": "next dev --turbopack --experimental-https",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
@@ -18,7 +19,8 @@
     "next": "15.5.29",
     "qrcode": "^1.5.4",
     "react": "19.1.0",
-    "react-dom": "19.1.0"
+    "react-dom": "19.1.0",
+    "swagger-ui-dist": "^5.36.0"
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3",

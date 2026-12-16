@@ -19,6 +19,7 @@ import {
 import { AppShell } from "@/components/shell/AppShell";
 import { ActionMenu } from "@/components/ui/ActionMenu";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { PopoverSelect } from "@/components/ui/PopoverSelect";
 import { SkeletonBox, SkeletonProvider } from "@/components/ui/Skeleton";
 import { SlideDrawer } from "@/components/ui/SlideDrawer";
@@ -444,8 +445,38 @@ export default function OrdersPage() {
                 )}
 
                 {viewMode === "list" && (
-                  <div className="divide-y divide-[var(--border)]">
-                    {orders.map((o) => (
+                  !loading && orders.length === 0 ? (
+                    <EmptyState
+                      icon={FileText}
+                      title="No sales orders found"
+                      description="Create a quotation to get started or clear any active search and state filters."
+                      action={
+                        <div className="flex flex-wrap items-center justify-center gap-2">
+                          {(search || statusFilter) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSearch("");
+                                setStatusFilter("");
+                              }}
+                              className="nd-btn-secondary h-9 px-4 text-xs"
+                            >
+                              Clear Filters
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setCreateOpen(true)}
+                            className="nd-btn-primary h-9 px-4 text-xs"
+                          >
+                            <Plus className="w-3.5 h-3.5" /> New Quotation
+                          </button>
+                        </div>
+                      }
+                    />
+                  ) : (
+                    <div className="divide-y divide-[var(--border)]">
+                      {orders.map((o) => (
                       <div key={o.id} className="py-4 flex flex-wrap items-center justify-between gap-3">
                         <button type="button" onClick={() => { setSelected(o); void refreshSelected(o.name); }} className="text-left min-w-0 space-y-1">
                           <div className="flex flex-wrap items-center gap-2">
@@ -514,10 +545,11 @@ export default function OrdersPage() {
                         </div>
                       </div>
                     ))}
-                    <div ref={sentinelRef} className="py-4 text-center text-xs font-mono text-[var(--text-secondary)]">
-                      {loadingMore ? "[LOADING MORE ORDERS...]" : hasMore ? "Scroll for more" : ""}
+                      <div ref={sentinelRef} className="py-4 text-center text-xs font-mono text-[var(--text-secondary)]">
+                        {loadingMore ? "[LOADING MORE ORDERS...]" : hasMore ? "Scroll for more" : ""}
+                      </div>
                     </div>
-                  </div>
+                  )
                 )}
               </SkeletonBox>
             </div>
@@ -527,42 +559,55 @@ export default function OrdersPage() {
             <div className="space-y-8 anim-page-enter">
               <section className="space-y-3">
                 <div className="label-tech">Quotation Templates ({templates.length})</div>
-                <div className="divide-y divide-[var(--border)] border border-[var(--border)] rounded-[12px] px-4">
-                  {templates.map((tpl) => (
-                    <div key={tpl.id} className="py-3.5 flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <div className="font-medium text-sm text-[var(--text-display)]">{tpl.name} (Valid {tpl.validity_days}d)</div>
-                        <div className="text-xs font-mono text-[var(--text-secondary)]">
-                          {tpl.lines.map((l) => `${l.sku}×${l.quantity}@$${l.price_unit}`).join(", ")}
+                {templates.length === 0 ? (
+                  <EmptyState
+                    compact
+                    icon={FileText}
+                    title="No quotation templates"
+                    description="Reusable quotation templates will list here for one-click sales proposals."
+                  />
+                ) : (
+                  <div className="divide-y divide-[var(--border)] border-y border-[var(--border)]">
+                    {templates.map((tpl) => (
+                      <div key={tpl.id} className="py-3.5 flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className="font-medium text-sm text-[var(--text-display)]">{tpl.name} (Valid {tpl.validity_days}d)</div>
+                          <div className="text-xs font-mono text-[var(--text-secondary)]">
+                            {tpl.lines.map((l) => `${l.sku}×${l.quantity}@$${l.price_unit}`).join(", ")}
+                          </div>
                         </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setQTemplateId(String(tpl.id));
+                            setQLines(tpl.lines.map((l) => ({ sku: l.sku, quantity: l.quantity, discount: 0, uom_name: "Units" })));
+                            setCreateOpen(true);
+                          }}
+                          className="nd-btn-secondary h-9 px-3 text-xs"
+                        >
+                          Use Template
+                        </button>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setQTemplateId(String(tpl.id));
-                          setQLines(tpl.lines.map((l) => ({ sku: l.sku, quantity: l.quantity, discount: 0, uom_name: "Units" })));
-                          setCreateOpen(true);
-                        }}
-                        className="nd-btn-secondary h-9 px-3 text-xs"
-                      >
-                        Use Template
-                      </button>
-                    </div>
-                  ))}
-                </div>
+                    ))}
+                  </div>
+                )}
               </section>
 
               <section className="space-y-4">
                 <div className="label-tech">Sales Teams ({salesTeams.length})</div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {salesTeams.map((t) => (
-                    <div key={t.id} className="nd-card p-5 space-y-1.5">
-                      <div className="label-tech flex items-center gap-1.5"><ShieldCheck className="w-3.5 h-3.5 text-[var(--accent)]" /> Sales Team</div>
-                      <div className="text-base font-medium text-[var(--text-display)]">{t.name}</div>
-                      <div className="font-doto text-2xl text-[var(--text-display)]">${t.invoiced_target.toLocaleString()} Target</div>
-                    </div>
-                  ))}
-                </div>
+                {salesTeams.length === 0 ? (
+                  <EmptyState compact icon={ShieldCheck} title="No sales teams configured" />
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {salesTeams.map((t) => (
+                      <div key={t.id} className="nd-card p-5 space-y-1.5">
+                        <div className="label-tech flex items-center gap-1.5"><ShieldCheck className="w-3.5 h-3.5 text-[var(--accent)]" /> Sales Team</div>
+                        <div className="text-base font-medium text-[var(--text-display)]">{t.name}</div>
+                        <div className="font-doto text-2xl text-[var(--text-display)]">${t.invoiced_target.toLocaleString()} Target</div>
+                      </div>
+                    ))}
+                  </div>
+                )}
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();

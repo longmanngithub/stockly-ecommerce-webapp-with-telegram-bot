@@ -237,3 +237,54 @@ class ReportsIntegrationTests(TestCase):
         self.assertEqual(filtered.status_code, 200)
         self.assertEqual(len(filtered.json()), 1)
         self.assertEqual(filtered.json()[0]["sku"], "SKU-5")
+
+    @override_settings(DEBUG=True, INTERNAL_SERVICE_SECRET="secret-test")
+    @patch("reports.services.requests.get")
+    def test_csv_formula_injection_sanitized_and_no_swagger_routes(self, mock_get):
+        now_iso = timezone.now().isoformat()
+        resp_mock = Mock()
+        resp_mock.json.return_value = {
+            "data": [
+                {
+                    "external_id": 301,
+                    "order_ref": "SO00301",
+                    "partner_id": 20,
+                    "partner_name": "Formula Test",
+                    "country_code": "US",
+                    "state": "sale",
+                    "delivery_status": "full",
+                    "amount_untaxed": 100.0,
+                    "amount_tax": 0,
+                    "amount_total": 100.0,
+                    "source": "web",
+                    "created_at": now_iso,
+                    "lines": [
+                        {
+                            "id": 701,
+                            "sku": "=CMD|' /C calc'!A0",
+                            "product_name": "+SUM(A1:A2)",
+                            "category_name": "Audio",
+                            "product_uom_qty": 1,
+                            "qty_delivered": 1,
+                            "price_unit": 100.0,
+                            "old_price": 100.0,
+                            "discount": 0,
+                            "price_subtotal": 100.0,
+                            "price_total": 100.0,
+                        }
+                    ],
+                }
+            ]
+        }
+        resp_mock.raise_for_status.return_value = None
+        mock_get.return_value = resp_mock
+
+        sync_orders_from_laravel("http://orders.test")
+        csv_res = self.client.get("/api/reports/export.csv", HTTP_X_INTERNAL_SECRET="secret-test")
+        self.assertEqual(csv_res.status_code, 200)
+        body = csv_res.content.decode()
+        self.assertIn("'=CMD|' /C calc'!A0", body)
+        self.assertIn("'+SUM(A1:A2)", body)
+
+        for path in ("/docs", "/api/docs", "/swagger", "/openapi.yaml", "/admin/"):
+            self.assertEqual(self.client.get(path).status_code, 404)

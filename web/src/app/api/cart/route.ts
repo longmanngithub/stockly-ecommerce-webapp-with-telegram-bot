@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 import { NextRequest, NextResponse } from "next/server";
-import { getServerSession } from "@/lib/session";
+import { getServerSession, resolveSecureCookieFlag } from "@/lib/session";
 
 const ORDERS_URL = (process.env.ORDERS_URL || "http://localhost:8000").replace(/\/$/, "");
 const GUEST_COOKIE_NAME = "stockly_cart_id";
@@ -10,7 +10,7 @@ function generateGuestId(): string {
 }
 
 function attachGuestCookie(res: NextResponse, guestId: string) {
-  const isHttps = process.env.SESSION_COOKIE_SECURE === "true";
+  const isHttps = resolveSecureCookieFlag();
   res.cookies.set(GUEST_COOKIE_NAME, guestId, {
     httpOnly: true,
     sameSite: "lax",

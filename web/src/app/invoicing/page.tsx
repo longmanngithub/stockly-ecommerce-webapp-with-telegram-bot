@@ -7,6 +7,7 @@ import { Check, CreditCard, Plus, Receipt, RotateCcw } from "lucide-react";
 import { AppShell } from "@/components/shell/AppShell";
 import { ActionMenu } from "@/components/ui/ActionMenu";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { PopoverSelect } from "@/components/ui/PopoverSelect";
 import { SkeletonBox, SkeletonProvider } from "@/components/ui/Skeleton";
 import { SlideDrawer } from "@/components/ui/SlideDrawer";
@@ -444,8 +445,15 @@ export default function InvoicingPage() {
                 )}
 
                 {viewMode === "list" && (
-                  <div className="divide-y divide-[var(--border)]">
-                    {invoices.map((inv) => (
+                  !loading && invoices.length === 0 ? (
+                    <EmptyState
+                      icon={Receipt}
+                      title="No invoices or ledger entries"
+                      description="Confirmed sales orders, vendor bills, and credit notes appear here."
+                    />
+                  ) : (
+                    <div className="divide-y divide-[var(--border)]">
+                      {invoices.map((inv) => (
                       <div key={inv.id} className="py-3.5 flex flex-wrap items-center justify-between gap-3">
                         <button type="button" onClick={() => setSelected(inv)} className="text-left min-w-0 space-y-0.5">
                           <div className="flex flex-wrap items-center gap-2">
@@ -484,7 +492,8 @@ export default function InvoicingPage() {
                         </div>
                       </div>
                     ))}
-                  </div>
+                    </div>
+                  )
                 )}
               </SkeletonBox>
             </div>
@@ -493,7 +502,11 @@ export default function InvoicingPage() {
           {tab === "payments" && (
             <div className="divide-y divide-[var(--border)]">
               {payments.length === 0 ? (
-                <div className="py-12 text-center text-xs font-mono text-[var(--text-secondary)]">[NO PAYMENTS REGISTERED YET]</div>
+                <EmptyState
+                  icon={CreditCard}
+                  title="No payments registered yet"
+                  description="Posted inbound customer receipts and outbound supplier remittances will appear here."
+                />
               ) : (
                 payments.map((p) => (
                   <div key={p.id} className="py-3.5 flex flex-wrap items-center justify-between gap-2">
@@ -518,12 +531,16 @@ export default function InvoicingPage() {
               <div className="nd-section space-y-3">
                 <div className="label-tech flex items-center gap-1.5"><Receipt className="w-3.5 h-3.5 text-[var(--accent)]" /> Tax Rules</div>
                 <div className="divide-y divide-[var(--border)]">
-                  {taxes.map((t) => (
-                    <div key={t.id} className="py-2 flex items-center justify-between text-xs font-mono">
-                      <span className="text-[var(--text-display)]">{t.name} ({t.type_tax_use})</span>
-                      <span>{t.amount}%</span>
-                    </div>
-                  ))}
+                  {taxes.length === 0 ? (
+                    <EmptyState compact title="No tax rules defined" />
+                  ) : (
+                    taxes.map((t) => (
+                      <div key={t.id} className="py-2 flex items-center justify-between text-xs font-mono">
+                        <span className="text-[var(--text-display)]">{t.name} ({t.type_tax_use})</span>
+                        <span>{t.amount}%</span>
+                      </div>
+                    ))
+                  )}
                 </div>
                 <form onSubmit={submitTax} className="flex gap-2 pt-2">
                   <input value={taxName} onChange={(e) => setTaxName(e.target.value)} placeholder="New tax name..." className="flex-1 h-9 px-3 rounded-[8px] border border-[var(--border-visible)] bg-transparent text-xs" />
@@ -535,12 +552,16 @@ export default function InvoicingPage() {
               <div className="nd-section space-y-3">
                 <div className="label-tech">Journals & Currencies</div>
                 <div className="divide-y divide-[var(--border)]">
-                  {journals.map((j) => (
-                    <div key={j.id} className="py-2 flex items-center justify-between text-xs font-mono">
-                      <span className="text-[var(--text-display)]">{j.code} · {j.name}</span>
-                      <StatusBadge value={j.type} />
-                    </div>
-                  ))}
+                  {journals.length === 0 ? (
+                    <EmptyState compact title="No journals configured" />
+                  ) : (
+                    journals.map((j) => (
+                      <div key={j.id} className="py-2 flex items-center justify-between text-xs font-mono">
+                        <span className="text-[var(--text-display)]">{j.code} · {j.name}</span>
+                        <StatusBadge value={j.type} />
+                      </div>
+                    ))
+                  )}
                 </div>
                 <div className="flex flex-wrap gap-2 pt-2">
                   {currencies.map((c) => (
@@ -553,22 +574,30 @@ export default function InvoicingPage() {
 
               <div className="nd-section space-y-2">
                 <div className="label-tech">Payment Terms</div>
-                {terms.map((pt) => (
-                  <div key={pt.id} className="py-2 border-b border-[var(--border)] flex justify-between text-xs font-mono">
-                    <span>{pt.name}</span>
-                    <span>{pt.days} days</span>
-                  </div>
-                ))}
+                {terms.length === 0 ? (
+                  <EmptyState compact title="No payment terms configured" />
+                ) : (
+                  terms.map((pt) => (
+                    <div key={pt.id} className="py-2 border-b border-[var(--border)] flex justify-between text-xs font-mono">
+                      <span>{pt.name}</span>
+                      <span>{pt.days} days</span>
+                    </div>
+                  ))
+                )}
               </div>
 
               <div className="nd-section space-y-2">
                 <div className="label-tech">Fiscal Positions</div>
-                {fiscalPositions.map((fp) => (
-                  <div key={fp.id} className="py-2 border-b border-[var(--border)] flex justify-between text-xs font-mono">
-                    <span>{fp.name} ({fp.country_code || "ALL"})</span>
-                    <span>{fp.tax_rate_override !== null && fp.tax_rate_override !== undefined ? `${fp.tax_rate_override}% override` : "Default"}</span>
-                  </div>
-                ))}
+                {fiscalPositions.length === 0 ? (
+                  <EmptyState compact title="No fiscal positions defined" />
+                ) : (
+                  fiscalPositions.map((fp) => (
+                    <div key={fp.id} className="py-2 border-b border-[var(--border)] flex justify-between text-xs font-mono">
+                      <span>{fp.name} ({fp.country_code || "ALL"})</span>
+                      <span>{fp.tax_rate_override !== null && fp.tax_rate_override !== undefined ? `${fp.tax_rate_override}% override` : "Default"}</span>
+                    </div>
+                  ))
+                )}
               </div>
             </div>
           )}

@@ -403,6 +403,23 @@ body {
   }
 }
 
+@keyframes nd-kanban-drop {
+  0% {
+    opacity: 0.72;
+    transform: translateY(-6px) scale(0.96);
+    border-color: var(--accent);
+  }
+  60% {
+    opacity: 1;
+    transform: translateY(1px) scale(1.015);
+    border-color: var(--accent);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
 .anim-fade-in {
   animation: nd-fade-in 200ms var(--ease-out-expo) both;
 }
@@ -437,13 +454,17 @@ body {
   animation: nd-toast-in 240ms var(--ease-out-expo) both;
 }
 
+.anim-kanban-drop {
+  animation: nd-kanban-drop 340ms var(--ease-out-expo) both;
+}
+
 tbody tr {
   transition: background-color var(--duration-fast) var(--ease-smooth);
 }
 
 .nd-btn-primary {
-  background-color: var(--text-display);
-  color: var(--black);
+  background-color: var(--surface-invert);
+  color: var(--text-on-invert);
   border-radius: 999px;
   font-family: var(--font-mono), monospace;
   font-size: 12px;
@@ -525,6 +546,102 @@ tbody tr {
   transform: scale(0.98);
 }
 
+.nd-pill-tab {
+  background-color: var(--surface);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-visible);
+  border-radius: 999px;
+  font-family: var(--font-mono), monospace;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  min-height: 36px;
+  padding: 0 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition:
+    background-color 180ms var(--ease-out-expo),
+    color 180ms var(--ease-out-expo),
+    border-color 180ms var(--ease-out-expo);
+}
+
+.nd-pill-tab:hover:not([data-active="true"]) {
+  color: var(--text-display);
+  border-color: var(--text-display);
+}
+
+.nd-pill-tab[data-active="true"] {
+  background-color: var(--surface-invert);
+  color: var(--text-on-invert);
+  border-color: var(--surface-invert);
+  font-weight: 600;
+}
+
+@keyframes nd-kanban-preview-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.96) translateY(4px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes nd-kanban-stage-pulse {
+  0% {
+    background-color: color-mix(in srgb, var(--accent-subtle) 28%, transparent);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+.anim-kanban-preview {
+  animation: nd-kanban-preview-in 180ms ease-out both;
+}
+
+.nd-kanban-col {
+  border-radius: 12px;
+  background-color: transparent;
+  transition: background-color 180ms ease-in-out;
+}
+
+.nd-kanban-col-folded {
+  border-radius: 12px;
+  border-inline: 1px solid var(--border);
+  background-color: transparent;
+  transition:
+    border-color 180ms ease-in-out,
+    background-color 180ms ease-in-out;
+}
+
+.nd-kanban-col[data-drag-over="true"],
+.nd-kanban-col-folded[data-drag-over="true"] {
+  background-color: color-mix(in srgb, var(--accent-subtle) 18%, transparent);
+}
+
+.nd-kanban-col[data-stage-pulsed="true"],
+.nd-kanban-col-folded[data-stage-pulsed="true"] {
+  animation: nd-kanban-stage-pulse 380ms ease-out both;
+}
+
+.nd-kanban-card[data-dragging="true"] {
+  opacity: 0.36;
+  transform: scale(0.97);
+  border-style: dashed;
+  border-color: var(--accent);
+}
+
+.nd-kanban-preview-card {
+  border-radius: 12px;
+  border: 1.5px dashed var(--accent);
+  background-color: color-mix(in srgb, var(--accent-subtle) 22%, var(--surface));
+  padding: 12px 14px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.14);
+}
+
 :focus-visible {
   outline: 2px solid var(--interactive);
   outline-offset: 2px;
@@ -580,4 +697,62 @@ html[data-tg-webapp="true"] body {
 }
 :root[data-theme="light"] .brand-logo-dark {
   display: none;
+}
+
+/* ============================================================
+   Swagger UI — Native Dark-Mode (html.dark-mode) & Light Sync
+   Uses swagger-ui-dist 5.36 native html.dark-mode CSS rules.
+   ============================================================ */
+html.dark-mode,
+html.dark-mode body {
+  background-color: var(--black);
+}
+html:not(.dark-mode) .stockly-swagger .swagger-ui {
+  background: #ffffff;
+  color: #3b4151;
+}
+html.dark-mode .stockly-swagger .swagger-ui {
+  background: var(--black);
+  color: var(--text-primary);
+}
+html.dark-mode .stockly-swagger .swagger-ui .scheme-container {
+  background: transparent;
+}
+html.dark-mode .stockly-swagger .swagger-ui .opblock-section-header {
+  background: var(--surface);
+  border-color: var(--border);
+}
+html.dark-mode .stockly-swagger .swagger-ui input[type="text"],
+html.dark-mode .stockly-swagger .swagger-ui input[type="password"],
+html.dark-mode .stockly-swagger .swagger-ui input[type="search"],
+html.dark-mode .stockly-swagger .swagger-ui input[type="email"],
+html.dark-mode .stockly-swagger .swagger-ui select,
+html.dark-mode .stockly-swagger .swagger-ui textarea,
+html.dark-mode .stockly-swagger .swagger-ui .model-box,
+html.dark-mode .stockly-swagger .swagger-ui section.models,
+html.dark-mode .stockly-swagger .swagger-ui .dialog-ux .modal-ux {
+  background-color: var(--surface);
+  border-color: var(--border-visible);
+}
+html.dark-mode .stockly-swagger .swagger-ui .microlight,
+html.dark-mode .stockly-swagger .swagger-ui pre {
+  background-color: var(--surface-raised);
+}
+.stockly-swagger .swagger-ui .topbar {
+  display: none;
+}
+.stockly-swagger .swagger-ui .wrapper {
+  padding: 0;
+  max-width: none;
+}
+.stockly-swagger .swagger-ui .info {
+  margin: 0.25rem 0 1.25rem;
+}
+.stockly-swagger .swagger-ui .scheme-container {
+  box-shadow: none;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  padding: 0.875rem 0;
+  margin: 0 0 1.25rem;
+  background: transparent;
 }

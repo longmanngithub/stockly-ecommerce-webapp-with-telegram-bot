@@ -5,6 +5,7 @@ import { Search } from "lucide-react";
 import { AppShell } from "@/components/shell/AppShell";
 import { ActionMenu } from "@/components/ui/ActionMenu";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { SkeletonBox, SkeletonProvider, useSkeletonRows } from "@/components/ui/Skeleton";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { useInfiniteScroll } from "@/hooks/useInfiniteScroll";
@@ -167,11 +168,11 @@ export default function CustomersPage() {
                 ))}
                 {!loading && customers.length === 0 && (
                   <tr>
-                    <td
-                      colSpan={5}
-                      className="py-10 text-center text-xs font-mono text-[var(--text-secondary)]"
-                    >
-                      [NO CUSTOMER ACCOUNTS FOUND]
+                    <td colSpan={5} className="py-4">
+                      <EmptyState
+                        title="No customer accounts found"
+                        description="Storefront signups appear here once customers register an account."
+                      />
                     </td>
                   </tr>
                 )}

@@ -3,6 +3,7 @@
 use App\Exceptions\InventoryServiceException;
 use App\Exceptions\OrderLockedException;
 use App\Exceptions\OutOfStockException;
+use App\Http\Middleware\AuthenticateEnterpriseRequest;
 use App\Http\Middleware\RequestIdMiddleware;
 use App\Http\Middleware\RequirePermission;
 use App\Http\Middleware\RequireRoles;
@@ -22,6 +23,13 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->api(prepend: [
             RequestIdMiddleware::class,
         ]);
+        $middleware->prependToPriorityList(
+            [
+                \Illuminate\Routing\Middleware\ThrottleRequests::class,
+                \Illuminate\Routing\Middleware\ThrottleRequestsWithRedis::class,
+            ],
+            AuthenticateEnterpriseRequest::class,
+        );
         $middleware->alias([
             'role' => RequireRoles::class,
             'permission' => RequirePermission::class,

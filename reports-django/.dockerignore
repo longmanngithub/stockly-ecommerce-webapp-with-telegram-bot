@@ -2,3 +2,7 @@
 __pycache__
 db.sqlite3
 staticfiles
+.git
+.env*
+.DS_Store
+*.md

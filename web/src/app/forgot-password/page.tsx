@@ -16,6 +16,7 @@ import {
   PasswordStrengthField,
   isStrongPassword,
 } from "@/components/ui/PasswordStrengthField";
+import { BrandLogo } from "@/components/ui/BrandLogo";
 import { api, parseApiError } from "@/lib/api";
 
 type TokenState = "none" | "checking" | "valid" | "invalid";
@@ -153,9 +154,7 @@ function ForgotPasswordInner() {
       <div className="w-full max-w-md space-y-6">
         <div className="flex items-center justify-between">
           <Link href="/" className="flex items-center gap-3">
-            <span className="w-10 h-10 rounded-full bg-[var(--accent)] text-white flex items-center justify-center font-doto font-bold text-lg">
-              R
-            </span>
+            <BrandLogo className="w-10 h-10 rounded-full object-contain shrink-0" />
             <div>
               <div className="font-doto text-xl text-[var(--text-display)] tracking-[0.04em]">
                 STOCKLY

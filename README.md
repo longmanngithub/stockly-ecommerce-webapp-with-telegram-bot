@@ -110,7 +110,7 @@ OpenAPI 3.1 specifications live in `openapi/inventory.yaml`, `openapi/orders.yam
    cp .env.example .env
    ```
 
-2. Build and start the full stack:
+2. Build and start the full stack once (`dev` targets mount source directories and hot-reload Next.js, Laravel, Queue Worker, Django, Go services, Telegram Bot, and OPA automatically on code changes without rebuilding):
 
    ```bash
    docker compose up --build -d
@@ -118,12 +118,20 @@ OpenAPI 3.1 specifications live in `openapi/inventory.yaml`, `openapi/orders.yam
 
 3. Open the operations console at `http://localhost:3000/login` or browse the storefront at `http://localhost:3000/`.
 
-   In local development (`NEXT_PUBLIC_ENABLE_DEMO_LOGIN=true`), `/login` provides seeded accounts for testing:
-   - Super Admin: `superadmin@stockly.io` / `stockly-superadmin-2026`
-   - Operations Admin: `admin@stockly.io` / `stockly-admin-2026`
-   - Customer: `elena@atelier.us` / `stockly-customer-2026`
+   In local development (`NEXT_PUBLIC_ENABLE_DEMO_LOGIN=true`), `/login` provides seeded accounts across all 9 system roles for testing:
+   - Super Admin (`super_admin`): `superadmin@stockly.io` / `stockly-superadmin-2026` (full platform, vault, RBAC, audit, and `/swagger` access)
+   - Operations Admin (`admin`): `admin@stockly.io` / `stockly-admin-2026` (day-to-day operations across catalog, inventory, purchasing, CRM, sales, invoicing, reports, and staff invitations; no system/vault/RBAC/audit access)
+   - Sales Manager (`sales_manager`): `sales.manager@stockly.io` / `stockly-salesmgr-2026`
+   - Sales Rep (`salesman`): `sales.rep@stockly.io` / `stockly-salesrep-2026`
+   - Warehouse Manager (`inventory_manager`): `warehouse.manager@stockly.io` / `stockly-whmgr-2026`
+   - Warehouse Clerk (`inventory_user`): `warehouse.clerk@stockly.io` / `stockly-whclerk-2026`
+   - Procurement Manager (`purchasing_manager`): `procurement@stockly.io` / `stockly-procure-2026`
+   - Read-Only Auditor (`viewer`): `auditor@stockly.io` / `stockly-auditor-2026`
+   - Customer (`customer`): `elena@atelier.us` / `stockly-customer-2026`, `kenji@tokyo-studio.jp` / `stockly-customer-2026`
 
    For fresh production deployments, open `http://localhost:3000/onboarding` once to configure the workspace. After completion, the setup wizard locks (`409`) and hides from navigation.
+
+   **Dedicated Super-Admin Swagger Console:** Navigate directly to `/swagger` (`http://localhost:3000/swagger` or `https://localhost:3443/swagger`) while signed in as `super_admin` (non-Super-Admin requests receive `403`, unauthenticated requests redirect to `/login`, and backend services expose zero `/docs` or `/openapi.yaml` routes).
 
 4. Service readiness & health endpoints:
    - Web Console & Workspaces: `http://localhost:3000` (`/catalog`, `/inventory`, `/purchasing`, `/crm`, `/orders`, `/invoicing`, `/contacts`, `/staff`, `/customers`, `/rbac`, `/integrations`, `/settings`, `/account`, `/reports`, `/bot`, `/audit`)
@@ -159,10 +167,10 @@ Third-party credentials (Stripe Sandbox, CutLuy KHQR, Telegram Bot, Gmail SMTP, 
 
 ## Security Architecture
 
-- Next.js BFF signs `HttpOnly`, `SameSite=Lax` `stockly_session` cookies (enabling `Secure` on HTTPS), enforces route-level RBAC checks on `/api/proxy/[service]/[...path]`, checks `X-Internal-Secret` on internal services, restricts `crm.*` SSE broadcasts to staff sessions, and sets HSTS and production CSP without `'unsafe-eval'`.
+- Next.js Edge Middleware (`web/src/middleware.ts`) & BFF sign `HttpOnly`, `SameSite=Lax` `stockly_session` cookies (enabling `Secure` on HTTPS), reject cross-site mutations (`Origin`/`Referer`/`Sec-Fetch-Site`), enforce sliding-window edge rate limits (`429`), gate `/swagger` and `/api/openapi/*` strictly to `super_admin`, enforce route-level RBAC checks on `/api/proxy/[service]/[...path]`, check `X-Internal-Secret` on internal services, restrict `crm.*` SSE broadcasts to staff sessions, and set HSTS, `X-DNS-Prefetch-Control`, `COOP`, and production CSP without `'unsafe-eval'`.
 - `/api/uploads` inspects file magic bytes (JPEG, PNG, WebP, GIF only), restricts customers to `avatars/`, and serves objects with `X-Content-Type-Options: nosniff`.
 - CRM access is gated by `crm.read`, `crm.write`, and `crm.manage` via OPA, and public quote capture (`/api/public/crm/leads`) strips HTML, checks a honeypot field, enforces rate limits, and blocks `source=telegram` spoofing without `X-Internal-Secret`.
-- Non-Super-Admins receive `403` when attempting to assign `super_admin`, modify Super Admin accounts, invite Admins, or grant `integrations.manage` / `onboarding.manage`.
+- `admin` (Operations Administrator) is strictly scoped to business operations (excluding `audit.read`, `bot.manage`, `settings.manage`, `integrations.manage`, `onboarding.manage`, and `roles.manage`); non-Super-Admins receive `403` when attempting to assign `super_admin`/`admin`, modify Administrator accounts, create/edit custom roles with system/unheld permissions, or grant system overrides, and deactivated users have all active sessions immediately revoked.
 - Storefront customer `POST /api/orders` binds strictly to the authenticated user's `partner_id`, forces `auto_confirm=false` and `payment_state=unpaid`, and strips `opportunity_id`, discounts, and pricelist overrides.
 
 ## Running Automated Tests

@@ -24,12 +24,23 @@ function redirectAfterLogin(user: AuthUser, nextPath: string | null): string {
   if (nextPath && nextPath.startsWith("/") && !nextPath.startsWith("//")) {
     return nextPath;
   }
-  return "/dashboard";
+  const perms = user.permissions || [];
+  if (user.role === "super_admin" || perms.includes("reports.read")) return "/dashboard";
+  if (perms.includes("inventory.read")) return "/inventory";
+  if (perms.includes("purchasing.read") || perms.includes("suppliers.read")) return "/purchasing";
+  if (perms.includes("crm.read")) return "/crm";
+  if (perms.includes("orders.read")) return "/orders";
+  return "/catalog";
 }
 
 function LoginFormInner() {
   const params = useSearchParams();
   const nextPath = params.get("next");
+  const modeParam = params.get("mode");
+  const isStorefrontLogin =
+    modeParam === "customer" ||
+    nextPath === "/" ||
+    (nextPath ? nextPath.startsWith("/shop") : false);
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -139,17 +150,22 @@ function LoginFormInner() {
     }
   }
 
-  function fillDemo(kind: "superadmin" | "admin" | "customer") {
-    if (kind === "superadmin") {
-      setEmail("superadmin@stockly.io");
-      setPassword("stockly-superadmin-2026");
-    } else if (kind === "admin") {
-      setEmail("admin@stockly.io");
-      setPassword("stockly-admin-2026");
-    } else {
-      setEmail("elena@atelier.us");
-      setPassword("stockly-customer-2026");
-    }
+  const DEMO_ACCOUNTS = [
+    { key: "superadmin", label: "Super Admin", email: "superadmin@stockly.io", pass: "stockly-superadmin-2026" },
+    { key: "admin", label: "Ops Admin", email: "admin@stockly.io", pass: "stockly-admin-2026" },
+    { key: "salesmgr", label: "Sales Mgr", email: "sales.manager@stockly.io", pass: "stockly-salesmgr-2026" },
+    { key: "salesrep", label: "Sales Rep", email: "sales.rep@stockly.io", pass: "stockly-salesrep-2026" },
+    { key: "whmgr", label: "Warehouse Mgr", email: "warehouse.manager@stockly.io", pass: "stockly-whmgr-2026" },
+    { key: "whclerk", label: "Warehouse Clerk", email: "warehouse.clerk@stockly.io", pass: "stockly-whclerk-2026" },
+    { key: "procure", label: "Procurement", email: "procurement@stockly.io", pass: "stockly-procure-2026" },
+    { key: "auditor", label: "Auditor", email: "auditor@stockly.io", pass: "stockly-auditor-2026" },
+    { key: "elena", label: "Customer (Elena)", email: "elena@atelier.us", pass: "stockly-customer-2026" },
+    { key: "kenji", label: "Customer (Kenji)", email: "kenji@tokyo-studio.jp", pass: "stockly-customer-2026" },
+  ] as const;
+
+  function fillDemo(emailVal: string, passwordVal: string) {
+    setEmail(emailVal);
+    setPassword(passwordVal);
   }
 
   return (
@@ -183,9 +199,11 @@ function LoginFormInner() {
 
         <div className="nd-card p-6 space-y-5">
           <div>
-            <div className="label-tech">Access Portal</div>
+            <div className="label-tech">
+              {isStorefrontLogin ? "Customer Portal" : "Access Portal"}
+            </div>
             <h1 className="font-doto text-2xl font-bold text-[var(--text-display)] tracking-[-0.02em] mt-1">
-              Sign in to Stockly
+              {isStorefrontLogin ? "Customer Sign In" : "Sign in to Stockly"}
             </h1>
           </div>
 
@@ -202,7 +220,7 @@ function LoginFormInner() {
           <form onSubmit={handleEmailLogin} className="space-y-4">
             <div>
               <label className="block text-[11px] font-mono uppercase tracking-[0.08em] text-[var(--text-secondary)] mb-1.5">
-                Work or Customer Email
+                {isStorefrontLogin ? "Customer Email" : "Staff Email"}
               </label>
               <div className="relative">
                 <Mail className="w-4 h-4 text-[var(--text-secondary)] absolute left-3.5 top-3.5" />
@@ -286,7 +304,7 @@ function LoginFormInner() {
             )}
 
             {tgStatus === "pending" && (
-              <div className="p-4 rounded-[12px] border border-[var(--border-visible)] bg-[var(--surface-raised)] space-y-3 text-center">
+              <div className="pt-4 border-t border-[var(--border)] space-y-3 text-center">
                 <div className="flex items-center justify-center gap-2 text-xs font-mono uppercase tracking-[0.06em] text-[var(--text-display)]">
                   <Loader2 className="w-4 h-4 animate-spin text-[var(--accent)]" />
                   <span>Waiting for Approval in Telegram...</span>
@@ -352,38 +370,30 @@ function LoginFormInner() {
           {ENABLE_DEMO && (
             <div className="pt-4 border-t border-[var(--border)] space-y-2">
               <div className="label-tech">Development Quick Fill</div>
-              <div className="grid grid-cols-3 gap-2">
-                <button
-                  type="button"
-                  onClick={() => fillDemo("superadmin")}
-                  className="h-9 px-2 rounded-full border border-[var(--border-visible)] text-[10px] font-mono uppercase hover:border-[var(--text-display)] text-[var(--text-primary)]"
-                >
-                  Super Admin
-                </button>
-                <button
-                  type="button"
-                  onClick={() => fillDemo("admin")}
-                  className="h-9 px-2 rounded-full border border-[var(--border-visible)] text-[10px] font-mono uppercase hover:border-[var(--text-display)] text-[var(--text-primary)]"
-                >
-                  Demo Admin
-                </button>
-                <button
-                  type="button"
-                  onClick={() => fillDemo("customer")}
-                  className="h-9 px-2 rounded-full border border-[var(--border-visible)] text-[10px] font-mono uppercase hover:border-[var(--text-display)] text-[var(--text-primary)]"
-                >
-                  Customer
-                </button>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                {DEMO_ACCOUNTS.map((acct) => (
+                  <button
+                    key={acct.key}
+                    type="button"
+                    onClick={() => fillDemo(acct.email, acct.pass)}
+                    className="h-9 px-2 rounded-full border border-[var(--border-visible)] text-[10px] font-mono uppercase hover:border-[var(--text-display)] text-[var(--text-primary)] truncate"
+                    title={`${acct.label} (${acct.email})`}
+                  >
+                    {acct.label}
+                  </button>
+                ))}
               </div>
             </div>
           )}
 
-          <div className="pt-3 border-t border-[var(--border)] flex items-center justify-between text-xs font-mono">
-            <span className="text-[var(--text-secondary)]">New customer?</span>
-            <Link href="/register" className="text-[var(--text-display)] hover:text-[var(--accent)]">
-              Create Account →
-            </Link>
-          </div>
+          {isStorefrontLogin && (
+            <div className="pt-3 border-t border-[var(--border)] flex items-center justify-between text-xs font-mono">
+              <span className="text-[var(--text-secondary)]">New customer?</span>
+              <Link href="/register" className="text-[var(--text-display)] hover:text-[var(--accent)]">
+                Create Customer Account →
+              </Link>
+            </div>
+          )}
         </div>
       </div>
     </div>

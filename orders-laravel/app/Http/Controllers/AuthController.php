@@ -39,10 +39,29 @@ final class AuthController extends Controller
                 new StrongPassword($request->input('email'), $request->input('name')),
             ],
             'country_code' => ['nullable', 'string', 'max:8'],
+            'role' => ['prohibited'],
+            'role_ids' => ['prohibited'],
+            'custom_role_id' => ['prohibited'],
+            'is_staff' => ['prohibited'],
+            'permission_overrides' => ['prohibited'],
         ]);
 
+        $email = strtolower(trim($data['email']));
+        $hasPendingInvite = \App\Models\StaffInvitation::query()
+            ->where('email', $email)
+            ->whereNull('accepted_at')
+            ->where('expires_at', '>', now())
+            ->exists();
+
+        if (str_ends_with($email, '@stockly.io') || $hasPendingInvite) {
+            return response()->json([
+                'error' => 'staff_invite_required',
+                'message' => 'Employee accounts cannot sign up publicly. Ask a Super Admin or Operations Admin for an invitation link.',
+            ], 422);
+        }
+
         $partner = Partner::firstOrCreate(
-            ['email' => strtolower($data['email'])],
+            ['email' => $email],
             [
                 'name' => $data['name'],
                 'country_code' => strtoupper($data['country_code'] ?? 'US'),
@@ -51,11 +70,15 @@ final class AuthController extends Controller
 
         $user = User::create([
             'name' => $data['name'],
-            'email' => strtolower($data['email']),
+            'email' => $email,
             'password' => $data['password'],
             'role' => UserRole::Customer,
             'partner_id' => $partner->id,
         ]);
+
+        if ($customerRole = \App\Models\Role::where('slug', UserRole::Customer->value)->first()) {
+            $user->roles()->syncWithoutDetaching([$customerRole->id]);
+        }
 
         $issued = $this->issueToken($user, 'web-register', $request);
         AuditLogger::record('auth.register', 'user', (string) $user->id, ['email' => $user->email], $user, $request);

@@ -57,7 +57,7 @@ final class RoleManagementController extends Controller
                     'is_system' => true,
                 ]
             );
-            $role->permissions()->syncWithoutDetaching(array_values(array_intersect_key($permMap, array_flip($cfg['permissions']))));
+            $role->permissions()->sync(array_values(array_intersect_key($permMap, array_flip($cfg['permissions']))));
             $roleIdBySlug[$slug] = $role->id;
         }
         foreach (User::with('roles')->get() as $u) {
@@ -77,6 +77,8 @@ final class RoleManagementController extends Controller
 
     public function store(Request $request): JsonResponse
     {
+        /** @var User|null $actor */
+        $actor = $request->attributes->get('auth_user');
         $data = $request->validate([
             'name' => ['required', 'string', 'max:100'],
             'slug' => ['nullable', 'string', 'max:64', 'unique:roles,slug'],
@@ -85,6 +87,10 @@ final class RoleManagementController extends Controller
             'permissions' => ['nullable', 'array'],
             'permissions.*' => ['string'],
         ]);
+
+        if (!empty($data['permissions']) && $err = $this->validateCustomPermissionsBoundary($actor, $data['permissions'])) {
+            return $err;
+        }
 
         $slug = $data['slug'] ?? Str::slug($data['name'], '_');
         if ($slug === '' || Role::where('slug', $slug)->exists()) {
@@ -104,13 +110,15 @@ final class RoleManagementController extends Controller
             $role->permissions()->sync($permIds);
         }
 
-        AuditLogger::record('role.created', 'role', (string) $role->id, ['slug' => $role->slug], $request->attributes->get('auth_user'), $request);
+        AuditLogger::record('role.created', 'role', (string) $role->id, ['slug' => $role->slug], $actor, $request);
 
         return response()->json($this->serializeRole($role->fresh(['permissions', 'users'])), 201);
     }
 
     public function update(int $id, Request $request): JsonResponse
     {
+        /** @var User|null $actor */
+        $actor = $request->attributes->get('auth_user');
         $role = Role::with(['permissions', 'users'])->findOrFail($id);
         $data = $request->validate([
             'name' => ['nullable', 'string', 'max:100'],
@@ -142,6 +150,9 @@ final class RoleManagementController extends Controller
                 $role->name = trim($data['name']);
             }
             if (array_key_exists('permissions', $data) && is_array($data['permissions'])) {
+                if ($err = $this->validateCustomPermissionsBoundary($actor, $data['permissions'])) {
+                    return $err;
+                }
                 $permIds = Permission::whereIn('key', $data['permissions'])->pluck('id')->all();
                 $role->permissions()->sync($permIds);
             }
@@ -166,10 +177,10 @@ final class RoleManagementController extends Controller
         /** @var User|null $actor */
         $actor = $request->attributes->get('auth_user');
         $role = Role::findOrFail($id);
-        if ($role->slug === 'super_admin' && $actor && !$this->isSuperAdminActor($actor)) {
+        if (in_array($role->slug, ['super_admin', 'admin'], true) && $actor && !$this->isSuperAdminActor($actor)) {
             return response()->json([
                 'error' => 'insufficient_privilege',
-                'message' => 'Only a Super Administrator can assign the Super Administrator role.',
+                'message' => 'Only a Super Administrator can assign Administrator or Super Administrator roles.',
             ], 403);
         }
 
@@ -202,10 +213,10 @@ final class RoleManagementController extends Controller
         /** @var User|null $actor */
         $actor = $request->attributes->get('auth_user');
         $role = Role::with('users')->findOrFail($id);
-        if ($role->slug === 'super_admin' && $actor && !$this->isSuperAdminActor($actor)) {
+        if (in_array($role->slug, ['super_admin', 'admin'], true) && $actor && !$this->isSuperAdminActor($actor)) {
             return response()->json([
                 'error' => 'insufficient_privilege',
-                'message' => 'Only a Super Administrator can remove members from Super Administrator.',
+                'message' => 'Only a Super Administrator can remove members from Administrator or Super Administrator roles.',
             ], 403);
         }
         if ($role->slug === 'super_admin' && $role->users()->count() <= 1 && $role->users()->where('users.id', $userId)->exists()) {
@@ -250,6 +261,27 @@ final class RoleManagementController extends Controller
     private function isSuperAdminActor(User $actor): bool
     {
         return $actor->highestPriorityRoleSlug() === 'super_admin';
+    }
+
+    /**
+     * @param string[] $permissions
+     */
+    private function validateCustomPermissionsBoundary(?User $actor, array $permissions): ?JsonResponse
+    {
+        if (!$actor || $this->isSuperAdminActor($actor)) {
+            return null;
+        }
+
+        foreach ($permissions as $permKey) {
+            if (in_array($permKey, RbacCatalog::SYSTEM_ONLY_PERMISSIONS, true) || !$actor->hasPermission($permKey)) {
+                return response()->json([
+                    'error' => 'insufficient_privilege',
+                    'message' => "Cannot assign system or unheld permission '{$permKey}' without Super Administrator access.",
+                ], 403);
+            }
+        }
+
+        return null;
     }
 
     private function serializeRole(Role $r): array

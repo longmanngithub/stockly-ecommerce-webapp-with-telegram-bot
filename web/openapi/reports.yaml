@@ -1,0 +1,69 @@
+openapi: 3.0.3
+info:
+  title: Stockly Reporting API (Django)
+  version: 1.0.0
+  description: Enterprise sales analytics aggregations and order sync pipeline.
+servers:
+  - url: http://localhost:8001
+    description: Local Reports Service
+components:
+  securitySchemes:
+    InternalSecret:
+      type: apiKey
+      in: header
+      name: X-Internal-Secret
+paths:
+  /api/health:
+    get:
+      summary: Health check
+      responses:
+        "200":
+          description: Healthy
+  /api/reports/daily-sales:
+    get:
+      summary: Confirmed daily units and revenue grouped by day and SKU (Lab 3 contract)
+      responses:
+        "200":
+          description: Daily sales breakdown
+  /api/reports/summary:
+    get:
+      summary: Dashboard KPI summary (orders, customers, revenue, deltas, 7-day heatmap)
+      responses:
+        "200":
+          description: Summary metrics
+  /api/reports/monthly-orders:
+    get:
+      summary: Monthly confirmed vs cancelled orders series
+      responses:
+        "200":
+          description: Monthly series
+  /api/reports/top-categories:
+    get:
+      summary: Category revenue & unit share
+      responses:
+        "200":
+          description: Category breakdown
+  /api/reports/sales-by-country:
+    get:
+      summary: Country revenue & order percentage breakdown
+      responses:
+        "200":
+          description: Country breakdown
+  /api/reports/product-sales:
+    get:
+      summary: Per-SKU sales performance
+      responses:
+        "200":
+          description: Product sales rows
+  /api/reports/export.csv:
+    get:
+      summary: Export confirmed sales report as CSV
+      responses:
+        "200":
+          description: CSV file download
+  /api/reports/sync:
+    post:
+      summary: Trigger sync_orders pull from Laravel Orders API
+      responses:
+        "200":
+          description: Sync summary

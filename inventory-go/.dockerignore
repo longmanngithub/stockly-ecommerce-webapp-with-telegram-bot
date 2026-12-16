@@ -1,2 +1,5 @@
 .git
 *.md
+.env*
+.DS_Store
+*_test.go

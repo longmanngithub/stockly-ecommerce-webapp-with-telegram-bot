@@ -74,8 +74,8 @@ Route::prefix('auth')->group(function (): void {
 });
 
 // Public signed webhook endpoints (verified cryptographically over raw payload)
-Route::post('/webhooks/cutluy', [PaymentController::class, 'cutLuyWebhook']);
-Route::post('/webhooks/stripe', [PaymentController::class, 'stripeWebhook']);
+Route::post('/webhooks/cutluy', [PaymentController::class, 'cutLuyWebhook'])->middleware('throttle:120,1,webhooks');
+Route::post('/webhooks/stripe', [PaymentController::class, 'stripeWebhook'])->middleware('throttle:120,1,webhooks');
 
 // Public rate-limited CRM external lead capture (storefront quote requests + internal Telegram bot)
 Route::post('/public/crm/leads', [CrmController::class, 'publicCapture'])->middleware('throttle:10,1,crm_public_capture');
@@ -210,11 +210,12 @@ Route::middleware([AuthenticateEnterpriseRequest::class, 'throttle:120,1'])->gro
         Route::patch('/settings', [CrmConfigController::class, 'updateSettings'])->middleware('permission:crm.manage');
     });
 
-    Route::middleware('permission:orders.read')->group(function (): void {
+    Route::middleware('permission:contacts.read|orders.read')->group(function (): void {
         Route::get('/partners', [PartnerController::class, 'index']);
-        Route::post('/partners', [PartnerController::class, 'store'])->middleware('permission:orders.write');
-        Route::patch('/partners/{id}', [PartnerController::class, 'update'])->middleware('permission:orders.write');
-        Route::delete('/partners/{id}', [PartnerController::class, 'destroy'])->middleware('permission:orders.write');
+        Route::get('/partners/{id}', [PartnerController::class, 'show'])->whereNumber('id');
+        Route::post('/partners', [PartnerController::class, 'store'])->middleware('permission:contacts.write|orders.write');
+        Route::patch('/partners/{id}', [PartnerController::class, 'update'])->middleware('permission:contacts.write|orders.write');
+        Route::delete('/partners/{id}', [PartnerController::class, 'destroy'])->middleware('permission:contacts.write|orders.write');
         Route::post('/partners/link-telegram', [PartnerController::class, 'linkTelegram']);
     });
 

@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { Calendar, ChevronLeft, ChevronRight } from "lucide-react";
+import { EmptyState } from "@/components/ui/EmptyState";
 
 export interface CalendarEventItem<T> {
   id: string | number;
@@ -54,6 +55,22 @@ export function CalendarView<T>({
     return map;
   }, [events]);
 
+  const monthPrefix = `${year}-${String(month + 1).padStart(2, "0")}-`;
+  const monthEventCount = useMemo(
+    () => events.filter((ev) => (ev.date || "").startsWith(monthPrefix)).length,
+    [events, monthPrefix]
+  );
+
+  if (events.length === 0) {
+    return (
+      <EmptyState
+        icon={Calendar}
+        title="No scheduled records"
+        description="Records with scheduled dates matching your current filters will appear on the calendar."
+      />
+    );
+  }
+
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between">
@@ -88,7 +105,15 @@ export function CalendarView<T>({
         </div>
       </div>
 
-      <div className="border border-[var(--border)] rounded-[12px] overflow-hidden">
+      {monthEventCount === 0 ? (
+        <EmptyState
+          compact
+          icon={Calendar}
+          title={`No events in ${monthLabel}`}
+          description="Use the month controls above or jump back to Today to view scheduled items."
+        />
+      ) : (
+        <div className="border border-[var(--border)] rounded-[12px] overflow-hidden">
         <div className="grid grid-cols-7 border-b border-[var(--border)] text-[10px] font-mono uppercase tracking-[0.08em] text-[var(--text-secondary)]">
           {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d) => (
             <div key={d} className="py-2 px-2 text-center border-r last:border-r-0 border-[var(--border)]">
@@ -134,7 +159,8 @@ export function CalendarView<T>({
             );
           })}
         </div>
-      </div>
+        </div>
+      )}
     </div>
   );
 }

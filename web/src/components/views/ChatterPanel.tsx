@@ -112,11 +112,11 @@ export function ChatterPanel({
         </div>
 
         {activities.length > 0 && (
-          <div className="space-y-1.5">
+          <div className="divide-y divide-[var(--border)] border-y border-[var(--border)]">
             {activities.map((a) => (
               <div
                 key={a.id}
-                className="flex items-center justify-between gap-2 py-2 px-3 rounded-[8px] border border-[var(--border)] text-xs"
+                className="flex items-center justify-between gap-2 py-2.5 text-xs"
               >
                 <div className="min-w-0">
                   <div className="font-medium text-[var(--text-display)] truncate">
@@ -227,9 +227,9 @@ export function ChatterPanel({
           </form>
 
           {messages && messages.length > 0 && (
-            <div className="space-y-1.5 max-h-56 overflow-y-auto">
+            <div className="divide-y divide-[var(--border)] border-y border-[var(--border)] max-h-56 overflow-y-auto">
               {messages.map((m) => (
-                <div key={m.id} className="py-2 px-3 rounded-[8px] border border-[var(--border)] text-xs space-y-0.5">
+                <div key={m.id} className="py-2.5 text-xs space-y-0.5">
                   <div className="flex items-center justify-between text-[10px] font-mono text-[var(--text-secondary)]">
                     <span className="uppercase">{m.channel} · {m.subject}</span>
                     <span>{new Date(m.created_at).toLocaleString()}</span>

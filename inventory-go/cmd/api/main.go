@@ -50,7 +50,9 @@ func main() {
 		httpapi.RequestID(
 			httpapi.StructuredLogging(logger, metrics)(
 				httpapi.CORS(cfg.AllowedOrigins)(
-					httpapi.RateLimitWithInternalSecret(limiter, cfg.InternalServiceSecret)(mux),
+					httpapi.MaxBodyBytes(1 << 20)(
+						httpapi.RateLimitWithInternalSecret(limiter, cfg.InternalServiceSecret)(mux),
+					),
 				),
 			),
 		),
@@ -60,6 +62,9 @@ func main() {
 		Addr:              ":" + cfg.Port,
 		Handler:           wrapped,
 		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      15 * time.Second,
+		IdleTimeout:       60 * time.Second,
 	}
 
 	go func() {

@@ -54,7 +54,7 @@ class DatabaseSeeder extends Seeder
                     'is_system' => true,
                 ]
             );
-            $role->permissions()->syncWithoutDetaching(array_values(array_intersect_key($permMap, array_flip($cfg['permissions']))));
+            $role->permissions()->sync(array_values(array_intersect_key($permMap, array_flip($cfg['permissions']))));
         }
 
         // Default Platform Settings & Scheduled Jobs
@@ -179,57 +179,6 @@ class DatabaseSeeder extends Seeder
             'segment' => 'vip', 'partner_type' => 'vendor', 'is_company' => true, 'vat' => 'TW28491032',
         ]);
 
-        $elenaPartner = Partner::where('email', 'elena@atelier.us')->first();
-        $superAdmin = User::firstOrCreate(
-            ['email' => 'superadmin@stockly.io'],
-            [
-                'name' => 'Platform Super Admin',
-                'password' => 'stockly-superadmin-2026',
-                'role' => UserRole::SuperAdmin,
-                'is_active' => true,
-            ]
-        );
-        $adminUser = User::firstOrCreate(
-            ['email' => 'admin@stockly.io'],
-            [
-                'name' => 'Stockly Admin',
-                'password' => 'stockly-admin-2026',
-                'role' => UserRole::Admin,
-                'partner_id' => $elenaPartner?->id,
-                'is_active' => true,
-            ]
-        );
-        if ($elenaPartner) {
-            $elenaUser = User::firstOrCreate(
-                ['email' => 'elena@atelier.us'],
-                [
-                    'name' => 'Elena Vance',
-                    'password' => 'stockly-customer-2026',
-                    'role' => UserRole::Customer,
-                    'partner_id' => $elenaPartner->id,
-                    'is_active' => true,
-                ]
-            );
-            $elenaUser->invalidateRbacCache();
-        }
-
-        // Backfill user_roles pivot for every seeded or pre-existing user missing their primary role
-        $roleIdBySlug = Role::pluck('id', 'slug');
-        foreach (User::with('roles')->get() as $u) {
-            $slug = $u->role?->value;
-            if ($slug && isset($roleIdBySlug[$slug]) && !$u->roles->contains('id', $roleIdBySlug[$slug])) {
-                $u->roles()->syncWithoutDetaching([$roleIdBySlug[$slug]]);
-            }
-            $u->invalidateRbacCache();
-        }
-        unset($superAdmin, $adminUser);
-
-        if (SaleOrder::count() === 0) {
-        Sequence::firstOrCreate(
-            ['code' => 'sale.order'],
-            ['prefix' => 'SO', 'padding' => 5, 'number_next' => 1, 'number_increment' => 1]
-        );
-
         $partnersData = [
             ['name' => 'Elena Vance', 'email' => 'elena@atelier.us', 'country_code' => 'US', 'city' => 'New York', 'segment' => 'women'],
             ['name' => 'Kenji Sato', 'email' => 'kenji@tokyo-studio.jp', 'country_code' => 'JP', 'city' => 'Tokyo', 'segment' => 'men'],
@@ -246,31 +195,110 @@ class DatabaseSeeder extends Seeder
             $partners[] = Partner::firstOrCreate(['email' => $p['email']], $p);
         }
 
-        $seededAdmin = User::firstOrCreate(
-            ['email' => 'admin@stockly.io'],
+        $elenaPartner = $partners[0] ?? Partner::where('email', 'elena@atelier.us')->first();
+        $kenjiPartner = $partners[1] ?? Partner::where('email', 'kenji@tokyo-studio.jp')->first();
+
+        $demoUsers = [
             [
-                'name' => 'Stockly Admin',
+                'email' => 'superadmin@stockly.io',
+                'name' => 'Platform Super Admin',
+                'password' => 'stockly-superadmin-2026',
+                'role' => UserRole::SuperAdmin,
+                'partner_id' => null,
+            ],
+            [
+                'email' => 'admin@stockly.io',
+                'name' => 'Operations Admin',
                 'password' => 'stockly-admin-2026',
                 'role' => UserRole::Admin,
-                'partner_id' => $partners[0]->id,
-            ]
-        );
-        if ($adminRoleId = Role::where('slug', 'admin')->value('id')) {
-            $seededAdmin->roles()->syncWithoutDetaching([$adminRoleId]);
-        }
-
-        $seededElena = User::firstOrCreate(
-            ['email' => 'elena@atelier.us'],
+                'partner_id' => null,
+            ],
             [
+                'email' => 'sales.manager@stockly.io',
+                'name' => 'Marcus Chen',
+                'password' => 'stockly-salesmgr-2026',
+                'role' => UserRole::SalesManager,
+                'partner_id' => null,
+            ],
+            [
+                'email' => 'sales.rep@stockly.io',
+                'name' => 'Sophia Laurent',
+                'password' => 'stockly-salesrep-2026',
+                'role' => UserRole::Salesman,
+                'partner_id' => null,
+            ],
+            [
+                'email' => 'warehouse.manager@stockly.io',
+                'name' => 'David Kim',
+                'password' => 'stockly-whmgr-2026',
+                'role' => UserRole::InventoryManager,
+                'partner_id' => null,
+            ],
+            [
+                'email' => 'warehouse.clerk@stockly.io',
+                'name' => 'Liam O\'Connor',
+                'password' => 'stockly-whclerk-2026',
+                'role' => UserRole::InventoryUser,
+                'partner_id' => null,
+            ],
+            [
+                'email' => 'procurement@stockly.io',
+                'name' => 'Priya Nair',
+                'password' => 'stockly-procure-2026',
+                'role' => UserRole::PurchasingManager,
+                'partner_id' => null,
+            ],
+            [
+                'email' => 'auditor@stockly.io',
+                'name' => 'Hannah Berg',
+                'password' => 'stockly-auditor-2026',
+                'role' => UserRole::Viewer,
+                'partner_id' => null,
+            ],
+            [
+                'email' => 'elena@atelier.us',
                 'name' => 'Elena Vance',
                 'password' => 'stockly-customer-2026',
                 'role' => UserRole::Customer,
-                'partner_id' => $partners[0]->id,
-            ]
-        );
-        if ($custRoleId = Role::where('slug', 'customer')->value('id')) {
-            $seededElena->roles()->syncWithoutDetaching([$custRoleId]);
+                'partner_id' => $elenaPartner?->id,
+            ],
+            [
+                'email' => 'kenji@tokyo-studio.jp',
+                'name' => 'Kenji Sato',
+                'password' => 'stockly-customer-2026',
+                'role' => UserRole::Customer,
+                'partner_id' => $kenjiPartner?->id,
+            ],
+        ];
+
+        foreach ($demoUsers as $cfg) {
+            User::firstOrCreate(
+                ['email' => $cfg['email']],
+                [
+                    'name' => $cfg['name'],
+                    'password' => $cfg['password'],
+                    'role' => $cfg['role'],
+                    'partner_id' => $cfg['partner_id'],
+                    'is_active' => true,
+                ]
+            );
         }
+
+        // Backfill user_roles pivot for every seeded or pre-existing user missing their primary role
+        $roleIdBySlug = Role::pluck('id', 'slug');
+        foreach (User::with('roles')->get() as $u) {
+            $slug = $u->role?->value;
+            if ($slug && isset($roleIdBySlug[$slug]) && !$u->roles->contains('id', $roleIdBySlug[$slug])) {
+                $u->roles()->syncWithoutDetaching([$roleIdBySlug[$slug]]);
+            }
+            $u->invalidateRbacCache();
+        }
+
+        if (SaleOrder::count() === 0) {
+        Sequence::firstOrCreate(
+            ['code' => 'sale.order'],
+            ['prefix' => 'SO', 'padding' => 5, 'number_next' => 1, 'number_increment' => 1]
+        );
 
         $catalog = [
             ['sku' => 'SKU-1', 'name' => 'Phone (4a) Pro', 'cat' => 'Phones', 'price' => 579.00, 'old' => 629.00, 'disc' => 8],
@@ -393,7 +421,10 @@ class DatabaseSeeder extends Seeder
             $crmPartners = Partner::where('partner_type', '!=', 'vendor')->orderBy('id')->take(4)->get();
             $directTeam = SalesTeam::where('name', 'Direct Retail Sales')->first();
             $b2bTeam = SalesTeam::where('name', 'Enterprise B2B Accounts')->first();
-            $owner = User::where('email', 'admin@stockly.io')->first() ?? User::first();
+            $owner = User::where('email', 'sales.manager@stockly.io')->first()
+                ?? User::where('email', 'admin@stockly.io')->first()
+                ?? User::first();
+            $salesRep = User::where('email', 'sales.rep@stockly.io')->first();
             if ($owner && $b2bTeam) {
                 SalesTeamMember::firstOrCreate(
                     ['sales_team_id' => $b2bTeam->id, 'user_id' => $owner->id],
@@ -403,6 +434,12 @@ class DatabaseSeeder extends Seeder
             if ($owner && $directTeam) {
                 SalesTeamMember::firstOrCreate(
                     ['sales_team_id' => $directTeam->id, 'user_id' => $owner->id],
+                    ['assignment_max' => 50, 'assignment_optout' => false, 'active' => true]
+                );
+            }
+            if ($salesRep && $directTeam) {
+                SalesTeamMember::firstOrCreate(
+                    ['sales_team_id' => $directTeam->id, 'user_id' => $salesRep->id],
                     ['assignment_max' => 50, 'assignment_optout' => false, 'active' => true]
                 );
             }
