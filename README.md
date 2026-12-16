@@ -167,11 +167,21 @@ Third-party credentials (Stripe Sandbox, CutLuy KHQR, Telegram Bot, Gmail SMTP, 
 
 ## Security Architecture
 
-- Next.js Edge Middleware (`web/src/middleware.ts`) & BFF sign `HttpOnly`, `SameSite=Lax` `stockly_session` cookies (enabling `Secure` on HTTPS), reject cross-site mutations (`Origin`/`Referer`/`Sec-Fetch-Site`), enforce sliding-window edge rate limits (`429`), gate `/swagger` and `/api/openapi/*` strictly to `super_admin`, enforce route-level RBAC checks on `/api/proxy/[service]/[...path]`, check `X-Internal-Secret` on internal services, restrict `crm.*` SSE broadcasts to staff sessions, and set HSTS, `X-DNS-Prefetch-Control`, `COOP`, and production CSP without `'unsafe-eval'`.
+- Next.js Node.js BFF (`web/src/lib/session.ts`) & `/api/proxy/[service]/[...path]` sign `HttpOnly`, `SameSite=Lax` `stockly_session` cookies (enabling `Secure` on HTTPS), reject cross-site mutations (`Origin`/`Referer`/`Sec-Fetch-Site`), enforce sliding-window rate limits (`429`), gate `/swagger` and `/api/openapi/*` strictly to `super_admin` (with `Cache-Control: private, no-store` and `X-Robots-Tag: noindex, nofollow` in `web/next.config.ts`), enforce route-level RBAC checks, check `X-Internal-Secret` on internal services, restrict `crm.*` SSE broadcasts to staff sessions, and set HSTS, `X-DNS-Prefetch-Control`, `COOP`, and production CSP without `'unsafe-eval'`.
+- Public `/register` (`POST /api/auth/register`) creates Storefront Customer accounts only; internal staff onboarding is strictly invite-only via `super_admin` or `admin` invitations (`/invite`).
 - `/api/uploads` inspects file magic bytes (JPEG, PNG, WebP, GIF only), restricts customers to `avatars/`, and serves objects with `X-Content-Type-Options: nosniff`.
 - CRM access is gated by `crm.read`, `crm.write`, and `crm.manage` via OPA, and public quote capture (`/api/public/crm/leads`) strips HTML, checks a honeypot field, enforces rate limits, and blocks `source=telegram` spoofing without `X-Internal-Secret`.
 - `admin` (Operations Administrator) is strictly scoped to business operations (excluding `audit.read`, `bot.manage`, `settings.manage`, `integrations.manage`, `onboarding.manage`, and `roles.manage`); non-Super-Admins receive `403` when attempting to assign `super_admin`/`admin`, modify Administrator accounts, create/edit custom roles with system/unheld permissions, or grant system overrides, and deactivated users have all active sessions immediately revoked.
 - Storefront customer `POST /api/orders` binds strictly to the authenticated user's `partner_id`, forces `auto_confirm=false` and `payment_state=unpaid`, and strips `opportunity_id`, discounts, and pricelist overrides.
+
+## Documentation
+
+All architecture, security, verification, and domain docs live in [`docs/`](./docs):
+
+- [Security Architecture & API Protection](./docs/security-architecture.md)
+- [Secure Data-Flow Diagram](./docs/data-flow-diagram.md)
+- [Automated Test Results & Production Verification](./docs/test-results.md)
+- [Domain Glossary](./docs/glossary.md)
 
 ## Running Automated Tests
 

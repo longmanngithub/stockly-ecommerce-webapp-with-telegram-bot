@@ -1,4 +1,4 @@
-# Lab 2 — Secure Data-Flow Diagram (DFD)
+# Stockly Secure Data-Flow Diagram (DFD)
 
 This document traces how credentials, customer PII, and order data move across Stockly's trust boundaries, where transport encryption, CSRF validation, rate limiting, authentication, server-side authorization, input validation, parameterized queries, and response masking are enforced.
 
@@ -12,10 +12,9 @@ flowchart LR
     CLIENT["Browser / Storefront / Super-Admin /swagger / API Client"]
   end
 
-  subgraph TB1["Trust Boundary 1: TLS Termination & Next.js Edge / BFF (:3000)"]
-    TLS["Nginx TLS 1.2/1.3 Proxy (:3443 / :8443) or Next.js HTTPS"]
-    EDGE["Next.js Edge Middleware · CSRF Origin Check + Edge Rate Limit + /swagger Super-Admin Guard"]
-    BFF["Next.js BFF & /api/proxy/* · Signed HttpOnly Cookie · Private web/openapi/* Specs"]
+  subgraph TB1["Trust Boundary 1: TLS Termination & Next.js BFF (:3000)"]
+    TLS["Vercel Edge TLS / Nginx TLS 1.2-1.3 Proxy (:3443) or Next.js HTTPS"]
+    BFF["Next.js Node.js BFF & /api/proxy/* · Signed HttpOnly Cookie · CSRF + Rate Limit · Super-Admin /swagger & web/openapi/*"]
   end
 
   subgraph TB2["Trust Boundary 2: Orders & Customers API (orders-laravel :8000)"]
@@ -35,14 +34,13 @@ flowchart LR
   end
 
   subgraph TB4["Trust Boundary 4: Schema-Isolated Data Stores"]
-    REDIS[("Redis 7 · Session Cache, RBAC Epoch & Locks")]
-    PG[("PostgreSQL 16 · Parameterized Eloquent / pgx / Django ORM Queries")]
+    REDIS[("Redis / Upstash TLS · Session Cache, RBAC Epoch & Locks")]
+    PG[("PostgreSQL 17 / Supabase · Parameterized Eloquent / pgx / Django ORM Queries")]
   end
 
   CLIENT -->|"HTTPS / TLS 1.2-1.3 + Bearer Token or Cookie"| TLS
-  TLS -->|"HSTS + X-Forwarded-Proto: https"| EDGE
-  EDGE -->|"Same-Origin Verified + Within Edge Rate Limit"| BFF
-  BFF -->|"Verified Cookie -> Bearer Token + No /internal/* or /docs"| AUTH
+  TLS -->|"HSTS + Security Headers + X-Forwarded-Proto: https"| BFF
+  BFF -->|"Verified Cookie -> Bearer Token + CSRF & Rate Limit + No /internal/* or /docs"| AUTH
   AUTH --> THROTTLE
   AUTH <-->|"SHA-256 Token Cache Lookup"| REDIS
   THROTTLE --> OPA_CLIENT
@@ -64,11 +62,11 @@ flowchart LR
 
 | Boundary | Transition | Security Controls Enforced |
 |---|---|---|
-| **TB0 → TB1** | Client → TLS / Next.js Edge | TLS 1.2/1.3 (`infra/tls/nginx.conf`, `npm run dev:https`), HSTS, `X-Content-Type-Options: nosniff`, `X-DNS-Prefetch-Control: off`, `X-Permitted-Cross-Domain-Policies: none`, `COOP`, production CSP. Next.js Edge Middleware (`web/src/middleware.ts`) rejects cross-origin mutations (`403 csrf_origin_mismatch`), enforces per-route sliding-window rate limits (`429`), and restricts `/swagger` + `/api/openapi/*` strictly to `super_admin`. |
-| **TB1 → TB2** | BFF Proxy → `orders-laravel` | `/api/proxy/[service]/[...path]` blocks `internal/*`, `docs`, `swagger`, and `openapi.yaml` (`403 forbidden_path`), rejects path traversal, enforces per-route permissions, and never forwards `X-Internal-Secret` to `orders`. OpenAPI specs live server-side in `web/openapi/` and return `401`/`403` without verified Super-Admin session + live `/api/auth/me` check. |
-| **TB2 (Auth & Authz)** | Middleware → Controllers | `AuthenticateEnterpriseRequest` executes prior to `ThrottleRequests` via middleware priority, hashes Bearer tokens with SHA-256, checks `expires_at` / `revoked_at` / `user.is_active`, and calls `$request->setUserResolver(...)` for per-user rate-limit accounting. `RequirePermission`, `OpaClient`, `RoleManagementController`, and `UserManagementController` separate `admin` (Operations) from `super_admin` (System), prevent custom-role or override privilege escalation, and revoke all active sessions immediately on password change or user deactivation. |
+| **TB0 → TB1** | Client → TLS / Next.js BFF | TLS 1.2/1.3 (Vercel production TLS, `infra/tls/nginx.conf`, `npm run dev:https`), HSTS, `X-Content-Type-Options: nosniff`, `X-DNS-Prefetch-Control: off`, `X-Permitted-Cross-Domain-Policies: none`, `COOP`, production CSP without `'unsafe-eval'`, and `Cache-Control: private, no-store` + `X-Robots-Tag: noindex, nofollow` on `/swagger`. |
+| **TB1 → TB2** | BFF Proxy → `orders-laravel` | `/api/proxy/[service]/[...path]` enforces same-origin CSRF validation (`403 csrf_origin_mismatch`), per-route sliding-window rate limits (`429`), blocks `internal/*`, `docs`, `swagger`, and `openapi.yaml` (`403 forbidden_path`), rejects path traversal, checks per-route RBAC permissions, and never forwards `X-Internal-Secret` to `orders`. OpenAPI specs live server-side in `web/openapi/` (traced via `outputFileTracingIncludes`) and require verified `super_admin` session + live `/api/auth/me` check. |
+| **TB2 (Auth & Authz)** | Middleware → Controllers | `AuthenticateEnterpriseRequest` runs before `ThrottleRequests` via middleware priority, hashes Bearer tokens with SHA-256, checks `expires_at` / `revoked_at` / `user.is_active`, and calls `$request->setUserResolver(...)` for per-user rate-limit accounting. Public `/api/auth/register` creates `customer` accounts only (staff is invite-only). `RequirePermission`, `OpaClient`, `RoleManagementController`, and `UserManagementController` separate `admin` (Operations) from `super_admin` (System), prevent custom-role or override privilege escalation, and revoke active sessions immediately on password change or user deactivation. |
 | **TB2 (Input & Abuse)** | Request → Validation & DB | `StoreOrderRequest` and `PartnerController` validate types/ranges (`422`). Route throttles (`5/min`, `10/min`, `15/min`, `30/min`, `120/min`) return `429` with `Retry-After`. `Idempotency-Key` prevents duplicate order creation. |
-| **TB2 → TB4** | Controllers → PostgreSQL / Redis | All Eloquent queries, bound `whereRaw(..., [$param])` filters, Go `pgx` `$1`/`$2` placeholders, and Django ORM queries are parameterized. |
+| **TB2 → TB4** | Controllers → PostgreSQL / Redis | All Eloquent queries, bound `whereRaw(..., [$param])` filters, Go `pgx` `$1`/`$2` placeholders, and Django ORM queries are parameterized across schema-isolated tables (`orders`, `inventory`, `integrations`, `reports`). |
 | **TB2 → TB1** | Controllers → Response & Logs | `DataMasker::maskPartner()` masks `email`, `phone`, `street`, `zip`, `vat`, and `telegram_chat_id` (`pii_masked: true`). `OrderController` omits `margin_total` for non-staff buyers. `DataMasker::maskSecretInText()` redacts secrets before logging. |
 | **TB2 → TB3** | Internal Microservices | `inventory-go` gates mutating, ERP stock, supplier, PO, and `/metrics` routes behind constant-time `X-Internal-Secret`, 1 MB body cap, and token-bucket rate limits. `integrations-go` rate-limits `/reveal` & `/test` (`20/min`), enforces 1 MB body caps, and encrypts secrets via AES-256-GCM. `reports-django` gates all endpoints with `hmac.compare_digest`, throttles `read`/`sync`/`export`, and escapes spreadsheet formulas (`=`, `+`, `-`, `@`) in CSV exports. `bot-telegram` validates `X-Internal-Secret` with `crypto.timingSafeEqual`, caps bodies at 256 KB (`413`), and rate-limits `/simulate` & `/webhook`. Backend services expose zero `/docs`, `/swagger`, or `/openapi.yaml` routes (`404`). |
 

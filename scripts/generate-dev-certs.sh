@@ -24,7 +24,7 @@ C  = KH
 ST = Phnom Penh
 L  = Phnom Penh
 O  = Stockly Enterprise Dev
-OU = CS 491 Lab 2
+OU = Stockly Engineering
 CN = localhost
 
 [v3_req]
