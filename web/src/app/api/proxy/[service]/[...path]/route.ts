@@ -1,6 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
+import { checkEdgeRateLimit, verifySameOriginMutation } from "@/lib/edgeSecurity";
 import { invalidateIntegrationCache } from "@/lib/integrations";
 import { getServerSession, isStaffSessionUser, type SessionPayload } from "@/lib/session";
+
+function getClientIp(req: NextRequest): string {
+  const fwd = req.headers.get("x-forwarded-for");
+  if (fwd) {
+    const first = fwd.split(",")[0]?.trim();
+    if (first) return first;
+  }
+  return req.headers.get("x-real-ip")?.trim() || "unknown";
+}
 
 const SERVICE_URLS: Record<string, string> = {
   inventory: (process.env.INVENTORY_URL || "http://localhost:8080").replace(/\/$/, ""),
@@ -122,6 +132,34 @@ async function handleProxy(
     lowerPath.includes("/swagger/")
   ) {
     return NextResponse.json({ error: "forbidden_path" }, { status: 403 });
+  }
+
+  const pathname = req.nextUrl.pathname;
+  const csrf = verifySameOriginMutation({
+    method: req.method,
+    pathname,
+    headers: req.headers,
+  });
+  if (!csrf.ok) {
+    return NextResponse.json(
+      { error: "csrf_origin_mismatch", message: "Cross-site mutation rejected." },
+      { status: 403 }
+    );
+  }
+
+  const rate = checkEdgeRateLimit(getClientIp(req), pathname, req.method);
+  if (!rate.allowed) {
+    return NextResponse.json(
+      { error: "rate_limited", message: "Too many requests; please retry shortly." },
+      {
+        status: 429,
+        headers: {
+          "Retry-After": String(rate.retryAfterSec),
+          "X-RateLimit-Limit": String(rate.limit),
+          "X-RateLimit-Remaining": "0",
+        },
+      }
+    );
   }
 
   const allowed = ALLOWED_PREFIXES[service] || [];
