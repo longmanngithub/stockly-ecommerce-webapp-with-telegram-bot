@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" fill="none">
+  <style>
+    .bg { fill: #111111; stroke: #333333; }
+    .dot { fill: #FFFFFF; }
+    .accent { fill: #D71921; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #FFFFFF; stroke: #CCCCCC; }
+      .dot { fill: #111111; }
+    }
+  </style>
+  <rect class="bg" x="1.5" y="1.5" width="37" height="37" rx="18.5" stroke-width="1.5"/>
+  <circle class="dot" cx="13.5" cy="13.5" r="2.4"/>
+  <circle class="dot" cx="20" cy="13.5" r="2.4"/>
+  <circle class="accent" cx="26.5" cy="13.5" r="2.4"/>
+  <circle class="dot" cx="13.5" cy="20" r="2.4"/>
+  <circle class="dot" cx="20" cy="20" r="2.4"/>
+  <circle class="dot" cx="13.5" cy="26.5" r="2.4"/>
+  <circle class="dot" cx="26.5" cy="26.5" r="2.4"/>
+</svg>

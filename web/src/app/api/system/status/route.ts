@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { getIntegrationRuntime } from "@/lib/integrations";
 import { getServerSession, isStaffSessionUser } from "@/lib/session";
 
+export const dynamic = "force-dynamic";
+
 const HTTP_SERVICES = [
   { key: "inventory", label: "Inventory Engine", url: (process.env.INVENTORY_URL || "http://localhost:8080").replace(/\/$/, "") + "/readyz" },
   { key: "orders", label: "Order Service", url: (process.env.ORDERS_URL || "http://localhost:8000").replace(/\/$/, "") + "/api/readyz" },
@@ -99,5 +101,12 @@ export async function GET() {
 
   const checks = [httpChecks[0], httpChecks[1], httpChecks[2], botCheck, httpChecks[3]];
   const allHealthy = checks.every((c) => c.healthy);
-  return NextResponse.json({ overall: allHealthy ? "healthy" : "degraded", services: checks });
+  return NextResponse.json(
+    { overall: allHealthy ? "healthy" : "degraded", services: checks },
+    {
+      headers: {
+        "Cache-Control": "no-store, max-age=0",
+      },
+    }
+  );
 }

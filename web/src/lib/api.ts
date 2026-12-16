@@ -1289,15 +1289,25 @@ function primeAuthMe<T extends { user: AuthUser }>(res: T): T {
   return res;
 }
 
-function cachedRead<T>(key: string, ttlMs: number, loader: () => Promise<T>): Promise<T> {
-  const now = Date.now();
-  const hit = microReadCache.get(key);
-  if (hit && hit.exp > now) {
-    return Promise.resolve(hit.data as T);
-  }
-  const active = inflightReads.get(key);
-  if (active) {
-    return active as Promise<T>;
+function cachedRead<T>(
+  key: string,
+  ttlMs: number,
+  loader: () => Promise<T>,
+  opts?: { force?: boolean }
+): Promise<T> {
+  const force = Boolean(opts?.force);
+  if (force) {
+    microReadCache.delete(key);
+  } else {
+    const now = Date.now();
+    const hit = microReadCache.get(key);
+    if (hit && hit.exp > now) {
+      return Promise.resolve(hit.data as T);
+    }
+    const active = inflightReads.get(key);
+    if (active) {
+      return active as Promise<T>;
+    }
   }
   const promise = loader()
     .then((data) => {
@@ -1305,7 +1315,9 @@ function cachedRead<T>(key: string, ttlMs: number, loader: () => Promise<T>): Pr
       return data;
     })
     .finally(() => {
-      inflightReads.delete(key);
+      if (inflightReads.get(key) === promise) {
+        inflightReads.delete(key);
+      }
     });
   inflightReads.set(key, promise);
   return promise;
@@ -1406,8 +1418,13 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
-  systemStatus: () =>
-    cachedRead("sys:status", 30_000, () => apiFetch<SystemStatusResponse>("/api/system/status")),
+  systemStatus: (opts?: { force?: boolean }) =>
+    cachedRead(
+      "sys:status",
+      30_000,
+      () => apiFetch<SystemStatusResponse>("/api/system/status"),
+      opts
+    ),
 
   // Inventory Engine
   listProducts: (params?: {

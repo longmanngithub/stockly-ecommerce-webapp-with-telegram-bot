@@ -112,6 +112,7 @@ export function AppShell({
   const accountRef = useRef<HTMLDivElement>(null);
   const sidebarScrollRef = useRef<HTMLDivElement>(null);
   const restoringSidebarScrollRef = useRef(false);
+  const statusReqIdRef = useRef(0);
 
   useLayoutEffect(() => {
     const el = sidebarScrollRef.current;
@@ -183,10 +184,11 @@ export function AppShell({
         }
       });
     const statusTimer = window.setTimeout(() => {
+      const reqId = ++statusReqIdRef.current;
       api
         .systemStatus()
         .then((res) => {
-          if (active) setSysStatus(res);
+          if (active && reqId === statusReqIdRef.current) setSysStatus(res);
         })
         .catch(() => {});
     }, 350);
@@ -250,14 +252,20 @@ export function AppShell({
   };
 
   async function refreshStatus() {
+    if (sysLoading) return;
+    const reqId = ++statusReqIdRef.current;
     setSysLoading(true);
     try {
-      const res = await api.systemStatus();
-      setSysStatus(res);
+      const res = await api.systemStatus({ force: true });
+      if (reqId === statusReqIdRef.current) {
+        setSysStatus(res);
+      }
     } catch {
       // silent
     } finally {
-      setSysLoading(false);
+      if (reqId === statusReqIdRef.current) {
+        setSysLoading(false);
+      }
     }
   }
 
@@ -480,10 +488,10 @@ export function AppShell({
 
         <header
           style={{ paddingTop: "calc(0.75rem + var(--app-safe-top, 0px))" }}
-          className="sticky top-0 z-30 min-h-[72px] border-b border-[var(--border)] bg-[var(--black)] px-4 md:px-8 pb-3 flex items-center justify-between gap-4"
+          className="sticky top-0 z-30 min-h-[72px] border-b border-[var(--border)] bg-[var(--black)] px-4 md:px-8 pb-3 flex items-center justify-between gap-3 sm:gap-4"
         >
           <div className="flex-1 min-w-0">
-            <h1 className="font-doto text-xl sm:text-3xl font-bold text-[var(--text-display)] tracking-[-0.02em] leading-none truncate">
+            <h1 className="font-doto text-xl sm:text-2xl lg:text-3xl font-bold text-[var(--text-display)] tracking-[-0.02em] leading-none truncate">
               {title}
             </h1>
           </div>
@@ -493,13 +501,15 @@ export function AppShell({
               type="button"
               onClick={() => setPaletteOpen(true)}
               aria-label="Search catalog and orders"
-              className="h-10 px-3 sm:px-3.5 rounded-full border border-[var(--border-visible)] text-[var(--text-secondary)] hover:text-[var(--text-display)] hover:border-[var(--text-display)] flex items-center gap-2 transition-colors"
+              className="h-10 w-10 sm:w-44 md:w-52 lg:w-60 xl:w-64 px-0 sm:px-3.5 rounded-full border border-[var(--border-visible)] text-[var(--text-secondary)] hover:text-[var(--text-display)] hover:border-[var(--text-display)] flex items-center justify-center sm:justify-between gap-2 transition-colors shrink-0"
             >
-              <Search className="w-4 h-4 shrink-0" />
-              <span className="hidden xl:inline text-xs font-mono whitespace-nowrap">
-                Search...
+              <span className="flex items-center gap-2 min-w-0">
+                <Search className="w-4 h-4 shrink-0" />
+                <span className="hidden sm:inline text-xs font-mono whitespace-nowrap truncate">
+                  Search...
+                </span>
               </span>
-              <kbd className="hidden lg:inline px-1.5 py-0.5 rounded bg-[var(--surface)] border border-[var(--border)] text-[10px] font-mono text-[var(--text-secondary)]">
+              <kbd className="hidden md:inline-flex items-center px-1.5 py-0.5 rounded bg-[var(--surface)] border border-[var(--border)] text-[10px] font-mono text-[var(--text-secondary)] shrink-0">
                 ⌘K
               </kbd>
             </button>
@@ -518,12 +528,16 @@ export function AppShell({
               <button
                 type="button"
                 onClick={() => {
+                  const next = !statusOpen;
                   setAccountOpen(false);
-                  setStatusOpen((s) => !s);
+                  setStatusOpen(next);
+                  if (next && !sysStatus && !sysLoading) {
+                    void refreshStatus();
+                  }
                 }}
                 aria-expanded={statusOpen}
                 aria-label="System health status"
-                className="h-10 px-3 rounded-full border border-[var(--border-visible)] text-xs font-mono text-[var(--text-primary)] flex items-center gap-2 hover:border-[var(--text-display)] active:scale-95 transition-all duration-150"
+                className="h-10 w-10 xl:w-auto xl:px-3 rounded-full border border-[var(--border-visible)] text-xs font-mono text-[var(--text-primary)] flex items-center justify-center gap-2 hover:border-[var(--text-display)] active:scale-95 transition-all duration-150"
               >
                 <span
                   className={`w-2 h-2 rounded-full ${
@@ -547,8 +561,10 @@ export function AppShell({
                     <button
                       type="button"
                       onClick={refreshStatus}
+                      disabled={sysLoading}
                       aria-label="Refresh health status"
-                      className="h-7 w-7 rounded-full border border-[var(--border)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-display)] transition-colors"
+                      title="Refresh service readiness"
+                      className="h-7 w-7 rounded-full border border-[var(--border)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-display)] hover:border-[var(--border-visible)] disabled:opacity-60 disabled:cursor-wait transition-colors"
                     >
                       <RefreshCw className={`w-3.5 h-3.5 ${sysLoading ? "animate-spin" : ""}`} />
                     </button>
@@ -592,7 +608,7 @@ export function AppShell({
                 }}
                 aria-expanded={accountOpen}
                 aria-label="Account menu"
-                className="h-10 px-2.5 sm:px-3 rounded-full border border-[var(--border-visible)] text-[var(--text-display)] flex items-center gap-2 hover:border-[var(--text-display)] active:scale-95 transition-all duration-150"
+                className="h-10 w-10 lg:w-auto lg:px-3 rounded-full border border-[var(--border-visible)] text-[var(--text-display)] flex items-center justify-center gap-2 hover:border-[var(--text-display)] active:scale-95 transition-all duration-150"
               >
                 {user?.avatar_url ? (
                   // eslint-disable-next-line @next/next/no-img-element
@@ -606,7 +622,7 @@ export function AppShell({
                     {initials || <User className="w-3.5 h-3.5" />}
                   </span>
                 )}
-                <span className="hidden md:inline text-xs font-medium max-w-[110px] truncate">
+                <span className="hidden lg:inline text-xs font-medium max-w-[110px] xl:max-w-[130px] truncate">
                   {user?.name || "Account"}
                 </span>
               </button>

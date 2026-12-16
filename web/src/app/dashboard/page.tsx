@@ -185,40 +185,45 @@ export default function DashboardPage() {
 
           {/* Primary Layer: 3 Hero Telemetry Cards */}
           <SkeletonBox className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="rounded-[16px] p-5 bg-[var(--surface-invert)] text-[var(--text-on-invert)] border border-[var(--border-visible)] space-y-4">
-              <div className="flex items-start justify-between gap-3">
-                <div>
+            <div className="min-w-0 overflow-hidden rounded-[16px] p-5 bg-[var(--surface-invert)] text-[var(--text-on-invert)] border border-[var(--border-visible)] space-y-4">
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="text-[11px] font-mono uppercase tracking-[0.08em] opacity-70">
                     Total Revenue
                   </div>
-                  <div className="font-doto text-4xl font-bold tracking-[-0.03em] tabular-nums mt-1.5">
-                    ${(summary?.total_revenue ?? 0).toLocaleString("en-US", {
-                      minimumFractionDigits: 2,
-                      maximumFractionDigits: 2,
-                    })}
-                  </div>
+                  <span
+                    style={{
+                      backgroundColor: "color-mix(in srgb, var(--text-on-invert) 14%, transparent)",
+                    }}
+                    className="px-2.5 py-1 rounded-full text-[11px] font-mono tabular-nums whitespace-nowrap shrink-0"
+                  >
+                    {(summary?.orders_delta_pct ?? 0) >= 0 ? "+" : ""}
+                    {summary?.orders_delta_pct ?? 0}% MoM
+                  </span>
                 </div>
-                <span className="px-2.5 py-1 rounded-full bg-white/15 text-[11px] font-mono tabular-nums whitespace-nowrap">
-                  {(summary?.orders_delta_pct ?? 0) >= 0 ? "+" : ""}
-                  {summary?.orders_delta_pct ?? 0}% MoM
-                </span>
+                <div className="font-doto text-3xl xl:text-4xl font-bold tracking-[-0.03em] tabular-nums leading-none truncate">
+                  ${(summary?.total_revenue ?? 0).toLocaleString("en-US", {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2,
+                  })}
+                </div>
               </div>
               <HeroSparkline points={summary?.sparkline || []} inverted />
             </div>
 
-            <div className="rounded-[16px] p-5 bg-[var(--accent)] text-white border border-[var(--accent)] space-y-4">
-              <div className="flex items-start justify-between gap-3">
-                <div>
+            <div className="min-w-0 overflow-hidden rounded-[16px] p-5 bg-[var(--accent)] text-white border border-[var(--accent)] space-y-4">
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="text-[11px] font-mono uppercase tracking-[0.08em] text-white/80">
                     Confirmed Orders
                   </div>
-                  <div className="font-doto text-4xl font-bold tracking-[-0.03em] tabular-nums mt-1.5">
-                    {summary?.total_orders ?? 0}
-                  </div>
+                  <span className="px-2.5 py-1 rounded-full bg-black/20 text-[11px] font-mono tabular-nums whitespace-nowrap shrink-0">
+                    {summary?.total_customers ?? 0} Customers
+                  </span>
                 </div>
-                <span className="px-2.5 py-1 rounded-full bg-black/20 text-[11px] font-mono tabular-nums whitespace-nowrap">
-                  {summary?.total_customers ?? 0} Customers
-                </span>
+                <div className="font-doto text-3xl xl:text-4xl font-bold tracking-[-0.03em] tabular-nums leading-none truncate">
+                  {summary?.total_orders ?? 0}
+                </div>
               </div>
               <SegmentedMeter
                 value={summary?.total_orders ?? 0}
@@ -228,26 +233,26 @@ export default function DashboardPage() {
                 heightClass="h-3"
                 label="Confirmed order volume"
               />
-              <div className="flex items-center justify-between text-[11px] font-mono text-white/85">
+              <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[11px] font-mono text-white/85">
                 <span>Fulfillment Velocity</span>
                 <span className="tabular-nums">{summary?.total_customers ?? 0} accounts active</span>
               </div>
             </div>
 
-            <div className="nd-card p-5 space-y-4">
-              <div className="flex items-start justify-between gap-3">
-                <div>
+            <div className="min-w-0 overflow-hidden nd-card p-5 space-y-4">
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="label-tech">Weekly Cadence</div>
-                  <div className="font-doto text-4xl font-bold tracking-[-0.03em] text-[var(--text-display)] tabular-nums mt-1.5">
-                    {summary?.heatmap_7d.reduce((s, d) => s + d.orders, 0) ?? 0}
-                  </div>
+                  <Link
+                    href="/reports"
+                    className="label-tech hover:text-[var(--text-display)] inline-flex items-center gap-1 shrink-0"
+                  >
+                    Reports <ArrowUpRight className="w-3.5 h-3.5" />
+                  </Link>
                 </div>
-                <Link
-                  href="/reports"
-                  className="label-tech hover:text-[var(--text-display)] inline-flex items-center gap-1"
-                >
-                  Reports <ArrowUpRight className="w-3.5 h-3.5" />
-                </Link>
+                <div className="font-doto text-3xl xl:text-4xl font-bold tracking-[-0.03em] text-[var(--text-display)] tabular-nums leading-none truncate">
+                  {summary?.heatmap_7d.reduce((s, d) => s + d.orders, 0) ?? 0}
+                </div>
               </div>
               <DotMatrixHeatmap days={summary?.heatmap_7d || []} />
             </div>
