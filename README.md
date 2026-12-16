@@ -4,7 +4,11 @@ Stockly is an enterprise retail inventory, CRM, purchasing, sales, billing, and 
 
 ## System Architecture
 
-![Stockly System Architecture](./docs/assets/stockly-system-architecture.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/stockly-system-architecture-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="./docs/assets/stockly-system-architecture.png">
+  <img src="./docs/assets/stockly-system-architecture.png" alt="Stockly system architecture">
+</picture>
 
 ## Service Responsibilities & Ports
 

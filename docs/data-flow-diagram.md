@@ -6,7 +6,11 @@ This document traces how credentials, customer PII, and order data move across S
 
 ## Level 0 & Level 1 Security Data-Flow Diagram
 
-![Stockly Secure Data-Flow Diagram](./assets/stockly-data-flow-diagram.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./assets/stockly-data-flow-diagram-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="./assets/stockly-data-flow-diagram.png">
+  <img src="./assets/stockly-data-flow-diagram.png" alt="Stockly secure data flow at Levels 0 and 1">
+</picture>
 
 ---
 
